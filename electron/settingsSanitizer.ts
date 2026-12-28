@@ -7,8 +7,11 @@
  *
  * This module runs in the main process (Node) and has no renderer deps.
  */
-import { resolveAutoTcyDigitRange } from "../src/editor-core/features/autoTcy";
+import { resolveAutoTcyDigitRange } from "../src/editor-core/io/autoTcy";
 import { normalizeHeadingFontScale } from "../src/settings/headingFontScale";
+import { DEFAULT_RECOVERY_SNAPSHOTS_ENABLED } from "../src/settings/defaults";
+import { DOCUMENT_THEME_VALUES } from "../src/settings/themeUtils";
+import { normalizeDocumentAutoSave } from "../src/settings/documentAutoSave";
 import { normalizeParagraphPlainBehavior } from "../src/settings/paragraphPlainBehavior";
 import { normalizeExperimentalInputSurfacePreeditDisplay } from "../src/settings/inputSurfacePreeditDisplay";
 import {
@@ -53,6 +56,7 @@ import {
 } from "../src/settings/pageViewerReadingSurfaceSettings";
 import { isWritingMode } from "../src/settings/writingModeDefaults";
 import { normalizeExternalExportOptionsDefaults } from "../src/settings/externalExportOptionsDefaults";
+import { normalizePdfPresets } from "../src/settings/pdfPresets";
 
 // ---- Constants ----
 
@@ -63,7 +67,7 @@ export const MAX_SETTINGS_FILE_SIZE = 512 * 1024;
 const MAX_PRESET_COUNT = 50;
 
 /** Max length for a string-type custom font value (after "custom:" prefix). */
-const MAX_CUSTOM_FONT_LENGTH = 200;
+export const MAX_CUSTOM_FONT_LENGTH = 200;
 
 /** Max number of registered fonts. */
 const MAX_REGISTERED_FONTS = 200;
@@ -124,7 +128,10 @@ const VALID_APP_TITLE_PRESETS = new Set([
   "custom",
 ]);
 
-const VALID_DOC_THEMES = new Set(["ui-linked", "paper-light", "paper-dark"]);
+// SETTINGS-WRITE-ATOMIC1: 文書のテーマの値は renderer の一覧（`DOCUMENT_THEME_VALUES`）を正本にする。
+// 以前は 3 つだけを書いていて、`bow`・`wob`・`soft-neutral`（とそれを元にした自分のテーマ）を保存の時に落としていた。
+// そのため、起動のたびに移行の処理が文書のテーマの一覧を足し直して `settings.json` を書き直し、自分のテーマは消えた。
+const VALID_DOC_THEMES: ReadonlySet<string> = new Set<string>(DOCUMENT_THEME_VALUES);
 
 const VALID_LINE_BREAK_POLICIES = new Set([
   "obsidian-paragraph",
@@ -477,6 +484,18 @@ export function sanitizeSettingsJson(
     out.disableRendererAccessibilityOnWindows =
       raw.disableRendererAccessibilityOnWindows;
 
+  // DIAG-LOG1: 診断ログを記録するか（既定 true）。boolean 以外は保持しない（起動時の判定も同じ sanitizer を通す）。
+  if (typeof raw.diagnosticsLogEnabled === "boolean")
+    out.diagnosticsLogEnabled = raw.diagnosticsLogEnabled;
+
+  if (Object.prototype.hasOwnProperty.call(raw, "recoverySnapshotsEnabled"))
+    out.recoverySnapshotsEnabled = typeof raw.recoverySnapshotsEnabled === "boolean"
+      ? raw.recoverySnapshotsEnabled : DEFAULT_RECOVERY_SNAPSHOTS_ENABLED;
+
+  // DOCUMENT-AUTOSAVE1: 値の一覧は renderer（`DOCUMENT_AUTOSAVE_VALUES`）が正本。一覧にない値・型の違いは `'off'`。
+  if (Object.prototype.hasOwnProperty.call(raw, "documentAutoSave"))
+    out.documentAutoSave = normalizeDocumentAutoSave(raw.documentAutoSave);
+
   if (raw.typewriterModeEnabled !== undefined) {
     out.typewriterModeEnabled = normalizeTypewriterModeEnabled(
       raw.typewriterModeEnabled,
@@ -775,6 +794,12 @@ export function sanitizeSettingsJson(
     if (Object.keys(externalExportOptionsDefaults).length > 0) {
       out.externalExportOptionsDefaults = externalExportOptionsDefaults;
     }
+  }
+
+  // PUBLICATION-EXPORT-PV-2b-2: PDF の自分のプリセット（編集の窓の読み込み・main の検査と同じ正規化。壊れた項目は捨てる）。
+  if (raw.pdfPresets !== undefined) {
+    const pdfPresets = normalizePdfPresets(raw.pdfPresets);
+    if (pdfPresets.length > 0) out.pdfPresets = pdfPresets;
   }
 
   return out;

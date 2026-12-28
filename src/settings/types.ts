@@ -1,5 +1,7 @@
 import type { ParagraphPlainBehavior } from './paragraphPlainBehavior'
 import type { ExternalExportOptionsDefaultsStore } from './externalExportOptionsDefaults'
+import type { PdfPreset } from './pdfPresets'
+import type { DocumentAutoSaveMode } from './documentAutoSave'
 
 export type { ParagraphPlainBehavior } from './paragraphPlainBehavior'
 
@@ -245,6 +247,15 @@ export type SettingsJson = {
    */
   disableRendererAccessibilityOnWindows?: boolean
   /**
+   * DIAG-LOG1: 診断ログ（`<userData>/diagnostics/`。手元にだけ置き、送らない）を記録するか。既定 true。
+   * main は起動の前に settings.json から同期で読み、実行中の変更は `settings:write` で受ける。
+   */
+  diagnosticsLogEnabled?: boolean
+  /** 未保存の原稿の控えを手元に残す。既定 true。 */
+  recoverySnapshotsEnabled?: boolean
+  /** DOCUMENT-AUTOSAVE1: 元のファイルへの自動保存。既定 `'off'`。一覧は `documentAutoSave.ts`。 */
+  documentAutoSave?: DocumentAutoSaveMode
+  /**
    * App-wide Paragraph Plain responsiveness vs following content visibility.
    * Legacy `settings.json` value `comfortable-no-scroll-reposition` is normalized to `comfortable` on read.
    * @see normalizeParagraphPlainBehavior
@@ -311,6 +322,11 @@ export type SettingsJson = {
    * frontmatter / books.json には保存しない。
    */
   externalExportOptionsDefaults?: ExternalExportOptionsDefaultsStore
+  /**
+   * PUBLICATION-EXPORT-PV-2b-2: PDF の自分のプリセット（保存した順、上限 20。正規化は `normalizePdfPresets`）。
+   * 書き手は編集の窓だけ（プレビューの窓の保存・消すは、main が編集の窓へ頼む）。
+   */
+  pdfPresets?: PdfPreset[]
   /**
    * PV-SET-4A: Page Viewer（active document / Book Viewer 共通）の読書用
    * pagination default「見出しの前で改ページ」。既定 false。外部 export の

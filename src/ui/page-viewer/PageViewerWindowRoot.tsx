@@ -71,7 +71,7 @@ import {
   resolveAutoTcyDigitRange,
   resolveAutoTcyNumbersOnly,
   shouldEnableAutoTcyDisplay,
-} from '../../editor-core/features/autoTcy'
+} from '../../editor-core/io/autoTcy'
 import { deriveDocThemeTokens } from '../../theme/deriveDocThemeTokens'
 import { useWindowControlsOverlayReservation } from '../hooks/useWindowControlsOverlayReservation'
 import { detectRuntimePlatform } from '../utils/platform'
@@ -2891,7 +2891,7 @@ function PageViewerFlowFrame({
       aria-hidden={!isActive}
       ref={frameRef}
     >
-      <div className="page-viewer-window__page-flow" ref={flowRef}>
+      <div className="page-viewer-window__page-flow" role="group" ref={flowRef}>
         <PageViewerSectionView
           item={item}
           headingAnchorIdsByBlockId={headingAnchorIdsByBlockId}

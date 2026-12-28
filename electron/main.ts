@@ -1,10 +1,23 @@
 import { readStartupClassicInputEnabled } from './classicInputStartup';
+import { registerRecoveryMain } from './recovery/recoveryMain';
+import { createDiagnosticsMain } from './diagnostics/diagnosticsMainWiring';
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 import fs from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createFileExplorerDeleteConfirmation } from './fileExplorerDeleteConfirmation';
+import { installPdfPrintE2eEntry } from './pdfPrintE2eEntry';
+import { installExportPreview } from './exportPreviewMain';
+import { buildExportSubmenu, EXPORT_BOOK_MENU_ITEM_IDS } from './exportMenuTemplate';
+import { installExportPreviewE2eEntry, type ExportPreviewE2eRecorder } from './exportPreviewE2eEntry';
+import { createPdfPrintJobRunner } from './pdfPrintJob';
+import {
+  createPdfPrintEnvironment,
+  filterAppWindows,
+  installPdfPrintWindowLifecycle,
+  PDF_PRINT_SCHEME_REGISTRATION,
+} from './pdfPrintWindow';
 import {
   validatePathArg,
   validateNameArg,
@@ -33,7 +46,9 @@ import {
   sanitizeSettingsJson,
   MAX_SETTINGS_FILE_SIZE,
 } from "./settingsSanitizer";
-import { atomicWriteFile, classifySaveError } from "./atomicSave";
+import { atomicWriteFile, atomicWriteFileSync, classifySaveError } from "./atomicSave";
+import { backupBeforeOverwrite } from "./backupSpacing";
+import { createLatestWinsWriter } from "./latestWinsWriter";
 import type { SaveResult, SaveAsResult } from "./atomicSave";
 import {
   EDITOR_SESSION_FILE_NAME,
@@ -52,23 +67,25 @@ import {
   type EditorSessionRestoreResult,
   type EditorSessionWriteResult,
 } from "../src/session/editorSessionTypes";
-import { writeAozoraTextExportFile } from "./aozoraTextExportWrite";
-import { writeLeMEMarkdownExportFile } from "./lemeMarkdownExportWrite";
-import { writeDendenMarkdownExportFile } from "./dendenMarkdownExportWrite";
+import { runSingleDocumentTextExportOperation } from "./singleDocumentTextExportOperation";
+import type { SingleDocumentTextFormat } from "../src/editor-core/export/singleDocumentTextExport";
 import { writeHtmlExportFile } from "./htmlExportWrite";
-import { normalizeWebBookPaletteSnapshot } from "../src/editor-core/export/webBookPaletteSnapshot";
-import { normalizeWebBookTypographySnapshot } from "../src/editor-core/export/webBookTypographySnapshot";
-import { normalizeWebBookAutoTcySnapshot } from "../src/editor-core/export/webBookAutoTcySnapshot";
 import {
   parseBookExportIpcPayload,
   runBookExportOperation,
+  type BookExportFormat,
   type BookExportIpcResult,
+  type BookExportOperationDeps,
 } from "./bookExportOperation";
-import {
-  parseWebBookDocumentExportPayload,
-  runWebBookDocumentExportOperation,
-  type WebBookDocumentExportIpcResult,
-} from "./webBookExportOperation";
+import { type WebBookDocumentExportOperationDeps } from "./webBookExportOperation";
+import { chooseEpubCover, createEpubCoverStore, readEpubCoverFile } from "./epubCover";
+import { type EpubExportDeps } from "./publicationExportOperation";
+import { type PdfExportDeps } from "./publicationPdfExportOperation";
+import { runBookManuscriptCount, runDocumentManuscriptCount } from "./manuscriptCountOperation";
+import { createPublicationExportJobs, webContentsExportJobDeps } from "./publicationExportJobs";
+import { createExportCloseGuard } from "./exportCloseGuard";
+import { createEditorRendererLossMain } from "./editorRendererLossMain";
+import { resolveLicenseFolder } from "./licenseFolder";
 import {
   parseBookPageViewerRequest,
   runBookPageViewerOperation,
@@ -138,6 +155,8 @@ import {
   type LibraryUnregisterResult,
 } from "../src/settings/libraryRegistry";
 import { resolveUserDataPathSpec } from "./resolveUserDataPath";
+import { createDialogInitialFolders } from "./dialogInitialFolders";
+import { DIALOG_FOLDERS_FILE_NAME } from "./dialogFolderMemory";
 import {
   DISABLE_RENDERER_ACCESSIBILITY_SWITCH,
   resolveStartupDisableRendererAccessibility,
@@ -154,12 +173,10 @@ import {
 } from "./appWindowBounds";
 import {
   IDLE_APP_QUIT_INTENT,
-  buildDirtyCloseDialogCopy,
   currentQuitAttemptId,
   isExplicitQuitAttempt,
   isQuitResumingAttempt,
   reduceAppQuitIntent,
-  resolveDirtyCloseIntent,
   type AppQuitIntentEvent,
   type AppQuitIntentState,
 } from "./appQuitIntent";
@@ -177,21 +194,17 @@ import {
 } from "./e2eBootstrapTheme";
 import {
   INPUT_STRATEGY_CHANNEL,
-  INPUT_STRATEGY_ENV,
   INPUT_SURFACE_ENV,
   LOCAL_IME_EXPERIMENTAL_PREVIEW_TEST_CAPABILITY_ENV,
+  RETIRED_INPUT_STRATEGY_ENVS,
   resolveInputStrategyCapability,
 } from "./inputStrategyGate";
-import {
-  LOCAL_IME_PILOT_AVAILABILITY_CHANNEL,
-  LOCAL_IME_PILOT_ENV,
-  resolveLocalImePilotAvailability,
-} from "./localImePilotGate";
 import {
   RUBY_OVERLAY_CHANNEL,
   RUBY_OVERLAY_ENV,
   resolveRubyOverlayMode,
 } from "./rubyOverlayGate";
+import { buildExportPreviewWindowQueryString, EXPORT_PREVIEW_EDITOR_CHANNELS } from "../src/ui/export-preview/exportPreviewProtocol";
 import {
   buildPageViewerWindowQueryString,
   validatePageViewerImageScope,
@@ -203,7 +216,7 @@ import {
 } from "../src/ui/page-viewer/pageViewerTypes";
 
 const require = createRequire(import.meta.url);
-const { app, BrowserWindow, ipcMain, dialog, Menu, globalShortcut, shell, session, protocol, net } =
+const { app, BrowserWindow, WebContentsView, ipcMain, dialog, Menu, globalShortcut, shell, session, protocol, net, webContents } =
   require("electron") as typeof import("electron");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -230,7 +243,8 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 const APP_DISPLAY_NAME = "Nyoze";
 const APP_DESCRIPTION = "Vertical writing Markdown editor for Japanese writing";
 const APP_AUTHOR = "Nyoze Project";
-const APP_COPYRIGHT = `Copyright © ${new Date().getFullYear()} ${APP_AUTHOR}`;
+// 起動した年ではなく、最初に公開した年で固定する。
+const APP_COPYRIGHT = `Copyright © 2026 ${APP_AUTHOR}`;
 const APP_ID = "com.nyoze.editor";
 const APP_ICON_PNG_PATH = path.join(process.env.APP_ROOT, "build", "icons", "icon.png");
 const APP_ICON_ICO_PATH = path.join(process.env.APP_ROOT, "build", "icons", "icon.ico");
@@ -255,38 +269,22 @@ if (!MAIN_E2E_ENABLED) {
 }
 
 /**
- * P3-A1a: 作者限定 internal pilot（局所 IME slot safety shell）の availability。
- *
- * **`NYOZE_E2E` とは独立した別 gate**で、E2E 診断入口を pilot の製品経路にしない。
- * packaged build では要求値に関わらず false になり、env 自体もここで落とす
- * （preload は sandbox 実行で `app.isPackaged` を判定できないため）。
- * `available` は「HUD と手動 arm 導線を出してよい」だけで、初期 `enabled` は必ず false。
- */
-const LOCAL_IME_PILOT_AVAILABLE = resolveLocalImePilotAvailability({
-  isPackaged: app.isPackaged,
-  flagValue: process.env[LOCAL_IME_PILOT_ENV],
-});
-if (!LOCAL_IME_PILOT_AVAILABLE) {
-  delete process.env[LOCAL_IME_PILOT_ENV];
-}
-/**
  * PIS-S10-ENTRY1a: 入力の方式の正本。
  *
- * 製品の入口が選ぶ方式（Persistent Input Surface / 開発用の指定で戻したLocal Window / なし）、
- * 作者Pilot、開発用の強制ONを、mainがここで1回だけ決める。有効化ではない。実効の方式は
- * settings.jsonの設定（既定OFF）とrendererのpureな決定関数が決める。
- * 開発用の指定は非packagedだけで効き、作者Pilotと同時ならPilotを優先する。
- * preloadはsandbox実行で`app.isPackaged`を判定できないため、効かない指定のenvはここで落とす。
+ * 製品の入口が選ぶ方式（Persistent Input Surface / なし）と開発用の強制ONを、mainがここで1回だけ決める。
+ * 有効化ではない。実効の方式はsettings.jsonの設定とrendererのpureな決定関数が決める。
+ * 開発用の強制ONは非packagedだけで効く。preloadはsandbox実行で`app.isPackaged`を判定できないため、
+ * 効かない指定のenvはここで落とす。
+ * LOCAL-WINDOW-RETIRE1: 撤去した開発用の指定（`NYOZE_INPUT_STRATEGY`・`NYOZE_LOCAL_IME_PILOT`）は、
+ * 非packagedでも使わず、ここで必ず消す（rendererに見せない）。
  */
 const INPUT_STRATEGY_CAPABILITY = resolveInputStrategyCapability({
   platform: process.platform,
   isPackaged: app.isPackaged,
-  pilotFlagValue: process.env[LOCAL_IME_PILOT_ENV],
   forceFlagValue: process.env[INPUT_SURFACE_ENV],
-  strategyFlagValue: process.env[INPUT_STRATEGY_ENV],
 });
 if (!INPUT_STRATEGY_CAPABILITY.forced) delete process.env[INPUT_SURFACE_ENV];
-if (INPUT_STRATEGY_CAPABILITY.productStrategy !== "local-window") delete process.env[INPUT_STRATEGY_ENV];
+for (const envName of RETIRED_INPUT_STRATEGY_ENVS) delete process.env[envName];
 delete process.env[LOCAL_IME_EXPERIMENTAL_PREVIEW_TEST_CAPABILITY_ENV];
 /** EDITOR-RUBY-OVERLAY-P1: main が表示を起動時に決め、renderer へ同期 IPC で渡す。 */
 const RUBY_OVERLAY_MODE = resolveRubyOverlayMode({
@@ -349,6 +347,14 @@ if (_userDataSpec.kind === "e2e") {
 
 const userDataPath = app.getPath("userData");
 const settingsJsonPath = path.join(userDataPath, "settings.json");
+// SETTINGS-WRITE-ATOMIC1: 書く中身がファイルの今の中身と同じなら書かない（起動のたびに、renderer が同じ設定を
+// 書き直していた）。比べるのは、書く直前に読んだディスクの中身（外で書き換えられていれば、違うので書く）。
+const writeSettingsJsonIfChanged = async (content: string): Promise<void> => {
+  const current = await fs.promises.readFile(settingsJsonPath, "utf-8").catch(() => null);
+  if (current === content) return;
+  await atomicWriteFile(settingsJsonPath, content);
+};
+const settingsJsonWriter = createLatestWinsWriter(writeSettingsJsonIfChanged);
 // PIS-DEFAULT-ON1: 起動時の互換設定は、rendererの起動ごと（preloadの同期IPC）に、その時点のsettings.jsonから読む。
 // アプリの起動時に1回だけ読んで固定すると、macOSで窓を閉じてDockから開き直したとき（同じmainで新しい窓を作る）や
 // 再読み込みのときに、使っている間に変えた設定ではなく古い値で始まり、従来の入力の起動で入力面を作ってしまう。
@@ -376,6 +382,65 @@ if (
   })
 ) {
   app.commandLine.appendSwitch(DISABLE_RENDERER_ACCESSIBILITY_SWITCH);
+}
+
+// DIAG-LOG1: 診断ログ（手元にだけ置く記録。`<userData>/diagnostics/`）。処理は `electron/diagnostics/` に置き、ここは呼び出しだけ。
+// 記録を始める（`start()`）のは、多重起動の錠を取った後。
+const diagnostics = createDiagnosticsMain({
+  electron: require("electron") as typeof import("electron"),
+  userDataPath,
+  settingsJsonPath,
+  e2e: MAIN_E2E_ENABLED,
+  disableRendererAccessibilitySwitch: DISABLE_RENDERER_ACCESSIBILITY_SWITCH,
+  classify: {
+    isEditorWebContents: (contents) => dirtyStateByWebContentsId.has(contents.id),
+    isPageViewerWebContents: (contents) => isLiveWindowContents(pageViewerWindow, contents),
+    isExportPreviewWebContents: (contents) => exportPreview.environment.isPreviewWebContents(contents)
+      || isLiveWindowContents(exportPreview.previewWindow(), contents)
+      || exportPreview.tooltipView()?.view.webContents === contents,
+    isPrintWindow: (window) => pdfPrintEnvironment.isPrintWindow(window),
+  },
+  isEditorSender: (event) => isEditorMainFrame(event),
+});
+
+const recoveryMain = registerRecoveryMain({
+  app,
+  ipcMain, userDataPath, appVersion: app.getVersion(), diagnostics, isEditorMainFrame,
+  readPins: id => pinnedOpenDocumentPathsByWindow.get(id), openFolder: openTrustedDirectoryInFileManager,
+  allowDocumentPath: realPath => { allowedDocumentPaths.add(realPath); }, trashItem: file => shell.trashItem(file),
+});
+
+function isLiveWindowContents(window: InstanceType<typeof BrowserWindow> | null, contents: Electron.WebContents): boolean {
+  return window !== null && !window.isDestroyed() && window.webContents === contents;
+}
+
+// 特権つきの scheme の登録。`app` の `ready` の前に、ここで 1 回だけ呼ぶ（この関数は 1 回しか呼べない）。
+// 将来ほかの scheme を足すときも、この配列へ足す。`nyoze-img:` は登録しない（既定の session の handler だけ）。
+protocol.registerSchemesAsPrivileged([PDF_PRINT_SCHEME_REGISTRATION]);
+
+// PUBLICATION-EXPORT-S5a: PDF の組版に使う、印刷用の session・窓（`pdfPrintWindow.ts`）と job（`pdfPrintJob.ts`）。
+// 窓は最初の job のときに作る。ホストのファイルは build の出力（packaged では asar の中の `dist/print-host`）。
+const pdfPrintEnvironment = createPdfPrintEnvironment({
+  electron: {
+    fromPartition: (partition) => session.fromPartition(partition),
+    createWindow: (options) => new BrowserWindow(options),
+  },
+  hostDir: path.join(RENDERER_DIST, "print-host"),
+  randomUuid: () => randomUUID(),
+});
+const pdfPrintJobRunner = createPdfPrintJobRunner({ open: pdfPrintEnvironment.open });
+// PUBLICATION-EXPORT-S5b: PDF の書き出しの job（同時に 1 つ。進み具合は持ち主の窓へだけ。持ち主の窓が閉じたら止める）。
+const publicationExportJobs = createPublicationExportJobs(webContentsExportJobDeps(() => randomUUID()));
+/** 印刷用の窓を除いた窓の一覧。窓を数える処理は、`BrowserWindow.getAllWindows()` をそのまま数えずに、これを通す。 */
+const listAppWindows = () => filterAppWindows(BrowserWindow.getAllWindows(), pdfPrintEnvironment.isPrintWindow);
+installPdfPrintWindowLifecycle({
+  onWindowCreated: (listener) => app.on("browser-window-created", (_event, created) => listener(created)),
+  getAllWindows: () => BrowserWindow.getAllWindows(),
+  environment: pdfPrintEnvironment,
+});
+// S5a は PDF をどの入口にもつながない。試験と見本の PDF の道具は、E2E の起動のときだけ置くこの入口から呼ぶ。
+if (MAIN_E2E_ENABLED) {
+  installPdfPrintE2eEntry({ environment: pdfPrintEnvironment, runner: pdfPrintJobRunner });
 }
 
 // アプリ表示名を設定する (macOS メニューバー等に反映)。
@@ -493,7 +558,7 @@ function persistMainWindowState(): void {
   const state = buildWindowStateForPersist(mainWindowRuntimeState);
   if (!state) return;
   try {
-    fs.writeFileSync(windowStatePath, JSON.stringify(state), "utf-8");
+    atomicWriteFileSync(windowStatePath, JSON.stringify(state));
     mainWindowStateDirty = false;
   } catch {
     // Best-effort — window preference persistence is never a quit blocker.
@@ -535,10 +600,9 @@ function persistWorkspaceRoot(realRoot: string | null): void {
         },
         { markActiveOpenedAt: new Date().toISOString() },
       );
-      fs.writeFileSync(
+      atomicWriteFileSync(
         workspaceStatePath,
         JSON.stringify({ workspaceRoot: realRoot, ...registry }),
-        "utf-8",
       );
     } else {
       fs.unlinkSync(workspaceStatePath);
@@ -562,7 +626,7 @@ function reconcilePersistedLibraryRegistry(): void {
     const prev = readWorkspaceStateRaw();
     const update = computeWorkspaceStateUpdate(prev);
     if (!update) return;
-    fs.writeFileSync(workspaceStatePath, JSON.stringify(update.next), "utf-8");
+    atomicWriteFileSync(workspaceStatePath, JSON.stringify(update.next));
   } catch {
     // Best-effort — failure here is non-critical.
   }
@@ -593,28 +657,75 @@ let activeDocumentDir: string | undefined;
 // Validated absolute path of the currently active file (null when unsaved/untitled).
 // Used to locate the per-file backup directory from the File menu.
 let activeDocumentFilePath: string | null = null;
+// PUBLICATION-EXPORT-E1-DIALOG: dialog の初期のフォルダ（今の文書 → 種類ごとの前回 → 書類）。
+// defaultPath は初期の表示だけで、境界・許可の判定は変えない。
+const dialogInitialFolders = createDialogInitialFolders({
+  dialog,
+  memoryFilePath: path.join(userDataPath, DIALOG_FOLDERS_FILE_NAME),
+  getCurrentDocumentDir: () => activeDocumentDir,
+  getDocumentsDir: () => app.getPath("documents"),
+  // SETTINGS-WRITE-ATOMIC1: `dialog-folders.json` も一時ファイル経由で書く。
+  fs: { readFileSync: fs.readFileSync, statSync: fs.statSync, writeFileSync: (filePath, data) => atomicWriteFileSync(filePath, data) },
+});
 let bookExportMenuAvailable = false;
-const BOOK_EXPORT_MENU_ITEM_IDS = [
-  "export-book-leme",
-  "export-book-denden",
-  "export-book-aozora",
-  "export-book-web-book",
-  "book-page-viewer",
-] as const;
+// PUBLICATION-EXPORT-PV-4c: 書き出しの Book の項目の id は、サブメニューの module（`exportMenuTemplate.ts`）が持つ。
+const BOOK_EXPORT_MENU_ITEM_IDS = ["book-page-viewer", ...EXPORT_BOOK_MENU_ITEM_IDS] as const;
+// PUBLICATION-EXPORT-S4b: EPUB の表紙の画像（window ごとに 1 つの枠。`epubCover.ts`）。PV-4c から、表紙を選ぶのは
+// プレビューの窓だけ（枠の持ち主はプレビューの窓の UI の webContents。`installExportPreview` の `clearEpubCover` が消す）。
+const epubCoverStore = createEpubCoverStore(() => randomUUID());
 const dirtyStateByWebContentsId = new Map<number, boolean>();
 const forceCloseWindowIds = new Set<number>();
-const pendingSaveBeforeCloseRequests = new Map<number, (ok: boolean) => void>();
-let saveBeforeCloseRequestSeq = 1;
 
 // APP-MAC-DIRTY-QUIT-CONTINUATION1: 明示 app quit の intent は main process だけが持つ。
 // renderer 側に quit state machine は作らない。
 let appQuitIntent: AppQuitIntentState = IDLE_APP_QUIT_INTENT;
 let appQuitAttemptSeq = 1;
-// dirty dialog が開いている window。再入した close で 2 枚目を開かないための latch。
-const dirtyCloseDialogWindowIds = new Set<number>();
 
 function dispatchAppQuitIntent(event: AppQuitIntentEvent): void {
   appQuitIntent = reduceAppQuitIntent(appQuitIntent, event);
+}
+
+// RECOVERY-RENDERER-GONE1: 編集の窓の閉じる流れ（未保存の確認 → 保存・破棄を頼む → 閉じる）と、編集画面が落ちた・止まった時の
+// 確認（G・L・W）。判断は pure な `editorRendererLoss.ts`、Electron とのつなぎは `editorRendererLossMain.ts`。ここは渡すだけ。
+// 再入した close で 2 つ目の確認を出さない判定、15 秒の待ち、答えの受け口（save-before-close と破棄の後始末で共通）もそこにある。
+const editorRendererLoss = createEditorRendererLossMain({
+  platform: process.platform,
+  uiLanguageMode: () => currentMenuUiLanguageMode,
+  now: () => new Date(),
+  showMessageBox: (parent, options) => dialog.showMessageBox(parent, options),
+  quit: {
+    explicitAttemptId: () => (isExplicitQuitAttempt(appQuitIntent) ? currentQuitAttemptId(appQuitIntent) : null),
+    // cancel / 保存失敗 / Save As キャンセル / conflict キャンセル / dialog 失敗の共通後始末。既に resume が受理されている
+    // attempt は取り消さない（`app.quit()` が進行中で、window close も latch 済みのため）。
+    abandon: (attemptId) => {
+      if (isQuitResumingAttempt(appQuitIntent, attemptId)) return;
+      dispatchAppQuitIntent({ type: "attempt-abandoned", attemptId });
+    },
+    // 明示 quit だけ、保存成功・明示破棄・「控えを残して終了」のあとに app quit を再開する。dialog 待機中の再入 close などで
+    // attempt が失効していることがあるので、reducer が resume を受理したことを確認できたときだけ、呼び出し側が
+    // force-close latch と `app.quit()` へ進む（失効 / 別 attempt では window を閉じず quit も再開しない）。
+    resume: (attemptId) => {
+      dispatchAppQuitIntent({ type: "resume-quit", attemptId });
+      return isQuitResumingAttempt(appQuitIntent, attemptId);
+    },
+    isResuming: () => appQuitIntent.kind === "quit-resuming",
+    quitApp: () => app.quit(),
+  },
+  otherOpenWindowCount: (window) => listAppWindows().filter((other) => other !== window && !other.isDestroyed()).length,
+  clearDirty: (webContentsId) => {
+    if (dirtyStateByWebContentsId.has(webContentsId)) dirtyStateByWebContentsId.set(webContentsId, false);
+  },
+  forceClose: { has: (windowId) => forceCloseWindowIds.has(windowId), add: (windowId) => { forceCloseWindowIds.add(windowId); } },
+  captureWindowState: (window) => captureMainWindowRuntimeState(window),
+  summarize: (webContentsId) => recoveryMain.summarize(webContentsId),
+  diagnostics,
+  warn: (message) => console.warn("[Nyoze]", message),
+});
+if (MAIN_E2E_ENABLED) {
+  // 試験用の読み取り（窓ごとの流れ・答えの受け口の数・未保存の印）。製品の bridge・preload には載せない。
+  (globalThis as unknown as Record<string, unknown>).__nyozeRendererLossE2e = {
+    state: () => ({ ...editorRendererLoss.snapshot(), dirty: [...dirtyStateByWebContentsId.values()] }),
+  };
 }
 
 // Light Page Viewer: snapshot payloads for independent viewer BrowserWindows,
@@ -967,8 +1078,25 @@ function createWindow() {
     });
   }
   win = currentWindow;
+  const recoveryWindow = recoveryMain.bind(currentWindow);
   const webContentsId = currentWindow.webContents.id;
   dirtyStateByWebContentsId.set(webContentsId, false);
+  // 編集画面の読み込み。作る時と、RECOVERY-RENDERER-GONE1 の「読み込み直す」が同じ関数を使う。
+  const loadEditorRenderer = () =>
+    VITE_DEV_SERVER_URL
+      ? currentWindow.loadURL(VITE_DEV_SERVER_URL)
+      : currentWindow.loadFile(path.join(RENDERER_DIST, "index.html"));
+  // RECOVERY-RENDERER-GONE1: `render-process-gone` を受けるのは、ここで登録した編集の窓だけ。
+  const rendererLossWindow = editorRendererLoss.bind({
+    window: currentWindow,
+    isDirty: () => dirtyStateByWebContentsId.get(webContentsId) === true,
+    beginRecoveryAttempt: () => recoveryWindow.beginAttempt(),
+    reload: () => {
+      void loadEditorRenderer().catch((error: unknown) => {
+        console.warn("[Nyoze] editor reload failed:", error instanceof Error ? error.message : String(error));
+      });
+    },
+  });
 
   // APP-WINDOW-BOUNDS-RESTORE1: 通常 bounds を先に in-memory 正本へ入れてから
   // （必要なら）最大化する。最大化中も通常 bounds を失わない。
@@ -996,12 +1124,7 @@ function createWindow() {
     currentWindow.setMenuBarVisibility(false);
   }
 
-  if (VITE_DEV_SERVER_URL) {
-    currentWindow.loadURL(VITE_DEV_SERVER_URL);
-  } else {
-    // win.loadFile('dist/index.html')
-    currentWindow.loadFile(path.join(RENDERER_DIST, "index.html"));
-  }
+  loadEditorRenderer();
 
   // --- SEC-3: navigation & window-creation controls ---
 
@@ -1039,133 +1162,21 @@ function createWindow() {
       return;
     }
 
+    // PUBLICATION-EXPORT-PV-CLOSE1: PDF の書き出し中に、閉じると書き出しが止まる窓を閉じるときは、未保存の確かめの前に
+    // 書き出しの確認を出す（force-close の latch の確かめの後。`exportCloseGuard.ts`）。確認を出す・再入のときは、ここで止める。
+    // 「止めて閉じる」の後は、job が終わってから `close()` をやり直し、この handler をもう一度通る（latch は付けない）。
+    if (exportCloseGuard.interceptEditorWindowClose({ windowId, webContentsId })) {
+      event.preventDefault();
+      return;
+    }
+
     const isDirty = dirtyStateByWebContentsId.get(webContentsId);
-    if (!isDirty) {
-      // 明示 quit はここで中断しない（Electron が quit sequence を続行する）。
-      return;
-    }
-
-    // APP-MAC-DIRTY-QUIT-CONTINUATION1: dirty guard は必ず quit sequence を中止する。
-    // どの操作から来た close なのかを、ここで一度だけ確定させる。
-    event.preventDefault();
-
-    if (dirtyCloseDialogWindowIds.has(windowId)) {
-      // 既に dirty dialog が開いている。2 枚目を開かず、この close で新たに
-      // 立った quit attempt も破棄して stale intent を残さない
-      // （進行中 dialog は自分が確定した intent のまま結論を出す）。
-      const reentrantAttemptId = currentQuitAttemptId(appQuitIntent);
-      if (reentrantAttemptId !== null && isExplicitQuitAttempt(appQuitIntent)) {
-        dispatchAppQuitIntent({
-          type: "attempt-abandoned",
-          attemptId: reentrantAttemptId,
-        });
-      }
-      return;
-    }
-
-    const explicitQuitRequested = isExplicitQuitAttempt(appQuitIntent);
-    const quitAttemptId = explicitQuitRequested
-      ? currentQuitAttemptId(appQuitIntent)
-      : null;
-    const closeIntent = resolveDirtyCloseIntent({
-      explicitQuitRequested,
-      platform: process.platform,
-      otherOpenWindowCount: BrowserWindow.getAllWindows().filter(
-        (other) => other !== currentWindow && !other.isDestroyed(),
-      ).length,
-    });
-    const copy = buildDirtyCloseDialogCopy(closeIntent, process.platform);
-
-    /**
-     * cancel / 保存失敗 / Save As キャンセル / conflict キャンセル / dialog 失敗の
-     * 共通後始末。既に resume が受理されている attempt は取り消さない
-     * （`app.quit()` が進行中で、window close も latch 済みのため）。
-     */
-    const abandonQuitAttempt = () => {
-      if (quitAttemptId === null) return;
-      if (isQuitResumingAttempt(appQuitIntent, quitAttemptId)) return;
-      dispatchAppQuitIntent({ type: "attempt-abandoned", attemptId: quitAttemptId });
-    };
-
-    dirtyCloseDialogWindowIds.add(windowId);
-    dialog
-      .showMessageBox(currentWindow, {
-        type: "warning",
-        buttons: [...copy.buttons],
-        defaultId: copy.defaultId,
-        cancelId: copy.cancelId,
-        title: copy.title,
-        message: copy.message,
-        detail: copy.detail,
-      })
-      .then(async (result) => {
-        if (currentWindow.isDestroyed()) {
-          abandonQuitAttempt();
-          return;
-        }
-        // APP-DIRTY-DIALOG-FOCUS1: `response` の意味は platform ごとの並び（copy.buttonIndex）で
-        // 決める。文字列では判定せず、cancel / save / discard のどれにも当たらない値は
-        // 破棄として扱わずキャンセルへ倒す（fail-closed）。
-        if (result.response === copy.buttonIndex.cancel) {
-          abandonQuitAttempt();
-          return;
-        }
-        if (result.response === copy.buttonIndex.save) {
-          const saved = await requestSaveBeforeClose(currentWindow);
-          if (currentWindow.isDestroyed()) {
-            abandonQuitAttempt();
-            return;
-          }
-          if (!saved) {
-            // 保存失敗 / Save As キャンセル / conflict キャンセル。quit は再開しない。
-            abandonQuitAttempt();
-            return;
-          }
-        } else if (result.response === copy.buttonIndex.discard) {
-          // STICKY-NOTE-DISCARD-CONSISTENCY1: 明示的な破棄。未保存 anchor に対応する
-          // provisional 付箋を取り除いてからでないと close / quit を完了させない。
-          const cleaned = await requestDiscardBeforeClose(currentWindow);
-          if (currentWindow.isDestroyed()) {
-            abandonQuitAttempt();
-            return;
-          }
-          if (!cleaned) {
-            abandonQuitAttempt();
-            return;
-          }
-        } else {
-          abandonQuitAttempt();
-          return;
-        }
-        if (quitAttemptId !== null) {
-          // 明示 quit だけ、保存成功または明示破棄のあとに app quit を再開する。
-          // ただし dialog 待機中の再入 close などでこの attempt が既に失効して
-          // いることがある。reducer が resume を受理したことを確認できたときだけ
-          // force-close latch と `app.quit()` を実行し、失効 / 別 attempt では
-          // window を閉じず quit も再開しない（原稿と window はそのまま残す）。
-          dispatchAppQuitIntent({ type: "resume-quit", attemptId: quitAttemptId });
-          if (!isQuitResumingAttempt(appQuitIntent, quitAttemptId)) return;
-          // window close は `app.quit()` が行い、force latch が dirty guard を通す
-          // ので、同じ dialog / save request が二重に始まることはない。
-          forceCloseWindowIds.add(windowId);
-          app.quit();
-          return;
-        }
-        forceCloseWindowIds.add(windowId);
-        currentWindow.close();
-      })
-      .catch((error: unknown) => {
-        // dialog / 保存要求が失敗した場合は fail-closed。window も dirty 内容も
-        // 保持し、quit intent を残さない（次の通常 close を明示 quit と誤認しない）。
-        abandonQuitAttempt();
-        console.warn(
-          "[Nyoze] dirty close dialog failed:",
-          error instanceof Error ? error.message : String(error),
-        );
-      })
-      .finally(() => {
-        dirtyCloseDialogWindowIds.delete(windowId);
-      });
+    // RECOVERY-RENDERER-GONE1: ここから先（未保存の確認 → 保存・破棄を頼む → 閉じる。落ちた・止まった時の確認）は、
+    // `editorRendererLoss.ts` の reducer が決める。未保存が無い・編集画面が落ちている窓は止めない（明示 quit もここで
+    // 中断しない。Electron が quit sequence を続行する）。止める時は必ず `preventDefault()`（APP-MAC-DIRTY-QUIT-CONTINUATION1:
+    // dirty guard は quit sequence を中止する。その attempt の intent は reducer が持ち、保存成功 / 明示破棄 /
+    // 「控えを残して終了」のあとにだけ `app.quit()` を再開する）。
+    if (rendererLossWindow.closeRequested(isDirty === true)) event.preventDefault();
   });
 
   currentWindow.on("closed", () => {
@@ -1174,10 +1185,11 @@ function createWindow() {
     pinnedOpenDocumentPathsByWindow = remainingPins;
     dirtyStateByWebContentsId.delete(webContentsId);
     forceCloseWindowIds.delete(currentWindow.id);
-    dirtyCloseDialogWindowIds.delete(currentWindow.id);
     if (win === currentWindow) {
       win = null;
     }
+    // PUBLICATION-EXPORT-PV-1a: 編集の窓が 1 つも残っていなければ、従う窓（PDF のプレビュー・ページビューア）を閉じる。
+    closeCompanionWindowsWhenNoEditorRemains();
     // 実 close 到達時にだけ永続化する（force-close 経路も同じここを通る）。
     persistMainWindowState();
   });
@@ -1561,59 +1573,6 @@ async function openFileBackupFolder(
   }
 }
 
-/**
- * renderer へ close 前の処理を 1 回だけ依頼し、その結果を待つ共通実装。
- *
- * save-before-close と、STICKY-NOTE-DISCARD-CONSISTENCY1 の discard cleanup が
- * 同じ pending map / seq / timeout を共有する（第二の handshake 機構を作らない）。
- * 応答なし・送信失敗は false（fail-closed）で、close / quit を成功扱いにしない。
- */
-function requestRendererBeforeClose(
-  targetWindow: InstanceType<typeof BrowserWindow>,
-  channel: "app:requestSaveBeforeClose" | "app:requestDiscardBeforeClose",
-): Promise<boolean> {
-  if (targetWindow.isDestroyed() || targetWindow.webContents.isDestroyed()) {
-    return Promise.resolve(false);
-  }
-
-  const requestId = saveBeforeCloseRequestSeq++;
-  return new Promise((resolve) => {
-    const timeout = setTimeout(() => {
-      pendingSaveBeforeCloseRequests.delete(requestId);
-      resolve(false);
-    }, 15000);
-
-    pendingSaveBeforeCloseRequests.set(requestId, (ok) => {
-      clearTimeout(timeout);
-      resolve(ok);
-    });
-    try {
-      targetWindow.webContents.send(channel, { requestId });
-    } catch {
-      pendingSaveBeforeCloseRequests.delete(requestId);
-      clearTimeout(timeout);
-      resolve(false);
-    }
-  });
-}
-
-function requestSaveBeforeClose(
-  targetWindow: InstanceType<typeof BrowserWindow>,
-): Promise<boolean> {
-  return requestRendererBeforeClose(targetWindow, "app:requestSaveBeforeClose");
-}
-
-/**
- * STICKY-NOTE-DISCARD-CONSISTENCY1: 明示的な破棄で close / quit する前に、
- * 未保存 anchor に対応する provisional 付箋の cleanup を renderer へ依頼する。
- * false（失敗 / 未応答）なら window も process も閉じない。
- */
-function requestDiscardBeforeClose(
-  targetWindow: InstanceType<typeof BrowserWindow>,
-): Promise<boolean> {
-  return requestRendererBeforeClose(targetWindow, "app:requestDiscardBeforeClose");
-}
-
 // WORKSPACE-SWITCH-OPEN-DOCS1: full tab report, verified and replaced synchronously.
 ipcMain.on("document:setOpenDocumentPaths", (event, rawPaths: unknown): void => {
   // Only editor windows may report tabs (Page Viewer windows cannot mint pins).
@@ -1668,10 +1627,9 @@ ipcMain.on(
   ): void => {
     const requestId = payload?.requestId;
     if (typeof requestId !== "number") return;
-    const resolver = pendingSaveBeforeCloseRequests.get(requestId);
-    if (!resolver) return;
-    pendingSaveBeforeCloseRequests.delete(requestId);
-    resolver(coerceSaveBeforeCloseOk(payload));
+    // 答えの受け口（save-before-close と、STICKY-NOTE-DISCARD-CONSISTENCY1 の破棄の後始末で共通）は
+    // `editorRendererLossMain.ts` が持つ。受け口が無い番号は何もしない。
+    editorRendererLoss.answer(requestId, coerceSaveBeforeCloseOk(payload));
   },
 );
 
@@ -1727,9 +1685,7 @@ ipcMain.handle(
   async (event): Promise<string | null> => {
     const targetWindow = resolveTargetWindow(event);
     const opts: Electron.OpenDialogOptions = { properties: ["openDirectory"] };
-    const result = targetWindow
-      ? await dialog.showOpenDialog(targetWindow, opts)
-      : await dialog.showOpenDialog(opts);
+    const result = await dialogInitialFolders.showOpen("folder", targetWindow, opts);
     if (result.canceled || result.filePaths.length === 0) return null;
     const selectedPath = result.filePaths[0];
     // SEC-1: track workspace root via realpath (symlink-resolved).
@@ -1776,9 +1732,7 @@ ipcMain.handle(
         { name: "All Files", extensions: ["*"] },
       ],
     };
-    const result = targetWindow
-      ? await dialog.showOpenDialog(targetWindow, opts)
-      : await dialog.showOpenDialog(opts);
+    const result = await dialogInitialFolders.showOpen("document", targetWindow, opts);
     if (result.canceled || result.filePaths.length === 0) return null;
     const selectedPath = result.filePaths[0];
     try {
@@ -1847,7 +1801,7 @@ ipcMain.handle(
     // 永続化: workspaceRoot は registry の stored rootPath (reconcile 整合)、
     // activeWorkspaceRoot は realpath (SEC 境界)。restore と同じ分離。
     try {
-      fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+      atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
     } catch {
       return { ok: false, error: "write-failed" };
     }
@@ -1870,9 +1824,7 @@ ipcMain.handle(
     // folder picker を main 側で開く (Load の dialog:openFolder とは別 handler)。
     const targetWindow = resolveTargetWindow(event);
     const opts: Electron.OpenDialogOptions = { properties: ["openDirectory"] };
-    const dialogResult = targetWindow
-      ? await dialog.showOpenDialog(targetWindow, opts)
-      : await dialog.showOpenDialog(opts);
+    const dialogResult = await dialogInitialFolders.showOpen("folder", targetWindow, opts);
     if (dialogResult.canceled || dialogResult.filePaths.length === 0) {
       return { ok: false, error: "canceled" };
     }
@@ -1901,7 +1853,7 @@ ipcMain.handle(
     }
 
     try {
-      fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+      atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
     } catch {
       return { ok: false, error: "write-failed" };
     }
@@ -1937,7 +1889,7 @@ ipcMain.handle(
     const result = renameLibraryById(raw, libraryId, name);
     if (!result.ok) return { ok: false, error: result.error };
     try {
-      fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+      atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
     } catch {
       return { ok: false, error: "write-failed" };
     }
@@ -1972,7 +1924,7 @@ ipcMain.handle(
         return { ok: false, error: "not-found" };
       }
       try {
-        fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+        atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
       } catch {
         return { ok: false, error: "write-failed" };
       }
@@ -1980,7 +1932,7 @@ ipcMain.handle(
       activeRootForRenderer = realRoot;
     } else {
       try {
-        fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+        atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
       } catch {
         return { ok: false, error: "write-failed" };
       }
@@ -2038,9 +1990,7 @@ ipcMain.handle(
       properties: ["openDirectory", "createDirectory"],
       title: "書庫を作成する親フォルダを選択",
     };
-    const dialogResult = targetWindow
-      ? await dialog.showOpenDialog(targetWindow, opts)
-      : await dialog.showOpenDialog(opts);
+    const dialogResult = await dialogInitialFolders.showOpen("folder", targetWindow, opts, { selectionIsContainer: true });
     if (dialogResult.canceled || dialogResult.filePaths.length === 0) {
       return { ok: false, error: "canceled" };
     }
@@ -2134,7 +2084,7 @@ ipcMain.handle(
     }
 
     try {
-      fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+      atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
     } catch {
       return { ok: false, error: "write-failed" };
     }
@@ -2369,7 +2319,7 @@ ipcMain.handle(
         errorMessage: "ワークスペース外のファイルは開けません。",
       };
     }
-    return await readDocumentForEditor(checkedPath);
+    return await diagnostics.measureDocOpen(checkedPath, () => readDocumentForEditor(checkedPath));
   },
 );
 
@@ -2401,20 +2351,9 @@ ipcMain.on("e2e:bootstrapTheme", (event) => {
 });
 
 /**
- * P3-A1a: 作者限定 pilot の availability を renderer へ同期で渡す唯一の正本。
- *
- * `e2e:isEnabled` と同じ理由で同期 IPC（preload の bridge 構築前に確定させる必要が
- * ある）。返すのは boolean 1 個だけで、任意設定・本文・path は一切載せない。
- * packaged build では `LOCAL_IME_PILOT_AVAILABLE` が必ず false になるため、
- * preload は `nyozeBridge.localImePilot` を expose せず HUD も手動 arm 入口も存在しない。
- */
-ipcMain.on(LOCAL_IME_PILOT_AVAILABILITY_CHANNEL, (event) => {
-  event.returnValue = LOCAL_IME_PILOT_AVAILABLE;
-});
-/**
  * PIS-S10-ENTRY1a: 入力の方式のread-onlyな固定値。
  *
- * 返すのは{@link InputStrategyCapability}の3つの値だけで、session操作・本文・path・診断・
+ * 返すのは{@link InputStrategyCapability}の値（製品の入口・強制ON・起動時の互換設定）だけで、session操作・本文・path・診断・
  * 任意payloadは載せない。設定はsettings.json側が正本なので、このchannelには現れない。
  */
 ipcMain.on(INPUT_STRATEGY_CHANNEL, (event) => {
@@ -2522,7 +2461,7 @@ ipcMain.handle(
       });
       if (!result.ok) return { ok: false, error: result.error };
       try {
-        fs.writeFileSync(workspaceStatePath, JSON.stringify(result.next), "utf-8");
+        atomicWriteFileSync(workspaceStatePath, JSON.stringify(result.next));
       } catch {
         return { ok: false, error: "write-failed" };
       }
@@ -2540,7 +2479,7 @@ ipcMain.handle(
     });
     if (!switchResult.ok) return { ok: false, error: switchResult.error };
     try {
-      fs.writeFileSync(workspaceStatePath, JSON.stringify(switchResult.next), "utf-8");
+      atomicWriteFileSync(workspaceStatePath, JSON.stringify(switchResult.next));
     } catch {
       return { ok: false, error: "write-failed" };
     }
@@ -2718,6 +2657,7 @@ ipcMain.handle(
       validOptions.expectedStat,
       currentStat,
     );
+    diagnostics.recordDocSaveConflict(checkedPath, Boolean(conflictKind) && !validOptions.allowConflictOverwrite, validOptions.automatic);
     if (conflictKind && !validOptions.allowConflictOverwrite) {
       return { saved: false, conflictKind };
     }
@@ -2725,7 +2665,12 @@ ipcMain.handle(
     // SEC-9: backup failure must not block save; track separately.
     let backupWarning: string | undefined;
     try {
-      await createBackupBeforeOverwrite(checkedPath);
+      // DOCUMENT-AUTOSAVE1: 省略（手動の保存）は毎回。`'spaced'` は最も新しいバックアップから 10 分たった時だけ。
+      await backupBeforeOverwrite(validOptions.backup, {
+        backupDirPath: getBackupDirectoryPathForFile(checkedPath),
+        isBackupFileName: (name) => getBackupTimestampFromFileName(name) !== null,
+        create: () => createBackupBeforeOverwrite(checkedPath),
+      });
     } catch (error) {
       backupWarning =
         `pre-save backup failed: ${error instanceof Error ? error.message : String(error)}`;
@@ -2733,10 +2678,13 @@ ipcMain.handle(
     }
 
     // SEC-9: atomic save — temp → fsync → rename.
+    const docSaveRecord = diagnostics.beginDocSave(checkedPath, validContent, false, validOptions.automatic);
     try {
       await atomicWriteFile(checkedPath, validContent);
+      docSaveRecord.finish();
       return { saved: true, backupWarning };
     } catch (error) {
+      docSaveRecord.finish(error);
       const { errorKind, errorMessage } = classifySaveError(error);
       return { saved: false, backupWarning, errorKind, errorMessage };
     }
@@ -2929,9 +2877,7 @@ ipcMain.handle(
         { name: "All Files", extensions: ["*"] },
       ],
     };
-    const dialogResult = targetWindow
-      ? await dialog.showSaveDialog(targetWindow, opts)
-      : await dialog.showSaveDialog(opts);
+    const dialogResult = await dialogInitialFolders.showSave("document", targetWindow, opts);
     if (dialogResult.canceled || !dialogResult.filePath)
       return { saved: false, errorKind: "canceled" };
 
@@ -2946,269 +2892,243 @@ ipcMain.handle(
     }
 
     // SEC-9: atomic save — temp → fsync → rename.
+    const docSaveRecord = diagnostics.beginDocSave(dialogResult.filePath, validContent, true);
     try {
       await atomicWriteFile(dialogResult.filePath, validContent);
+      docSaveRecord.finish();
       // SEC-1: register the saved path so subsequent writeFile calls are allowed.
       await trackDocumentPath(dialogResult.filePath);
       return { saved: true, filePath: dialogResult.filePath, backupWarning };
     } catch (error) {
+      docSaveRecord.finish(error);
       const { errorKind, errorMessage } = classifySaveError(error);
       return { saved: false, backupWarning, errorKind, errorMessage };
     }
   },
 );
 
-ipcMain.handle(
-  "dialog:exportAozoraText",
-  async (
-    event,
-    payload: unknown,
-  ): Promise<SaveAsResult> => {
-    if (payload === null || typeof payload !== "object" || Array.isArray(payload))
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し情報が不正です。",
-      };
-    const payloadObj = payload as Record<string, unknown>;
-    const validContent = validateContentArg(payloadObj.text);
-    if (validContent === null)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出す内容が不正です。",
-      };
-    const rawSuggested = payloadObj.suggestedPath;
-    const validSuggested =
-      rawSuggested === undefined ? undefined : validatePathArg(rawSuggested);
-    if (rawSuggested !== undefined && !validSuggested)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し先の既定パスが不正です。",
-      };
+function handleSingleDocumentTextExport(
+  event: Electron.IpcMainInvokeEvent,
+  format: SingleDocumentTextFormat,
+  payload: unknown,
+) {
+  return runSingleDocumentTextExportOperation(isEditorMainFrame(event), format, payload, {
+    createBackupBeforeOverwrite,
+    showSaveDialog: (opts) => {
+      const targetWindow = resolveTargetWindow(event);
+      return dialogInitialFolders.showSave("export", targetWindow, opts);
+    },
+  });
+}
 
-    const targetWindow = resolveTargetWindow(event);
-    const opts: Electron.SaveDialogOptions = {
-      defaultPath: validSuggested ?? undefined,
-      filters: [
-        { name: "Text", extensions: ["txt"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    };
-    const dialogResult = targetWindow
-      ? await dialog.showSaveDialog(targetWindow, opts)
-      : await dialog.showSaveDialog(opts);
-    if (dialogResult.canceled || !dialogResult.filePath)
-      return { saved: false, errorKind: "canceled" };
+ipcMain.handle("dialog:exportAozoraText", (event, payload: unknown) =>
+  handleSingleDocumentTextExport(event, "aozora", payload));
+ipcMain.handle("dialog:exportLeMEMarkdown", (event, payload: unknown) =>
+  handleSingleDocumentTextExport(event, "leme", payload));
+ipcMain.handle("dialog:exportDendenMarkdown", (event, payload: unknown) =>
+  handleSingleDocumentTextExport(event, "denden", payload));
 
-    let backupWarning: string | undefined;
-    try {
-      await createBackupBeforeOverwrite(dialogResult.filePath);
-    } catch (error) {
-      backupWarning =
-        `pre-save backup failed: ${error instanceof Error ? error.message : String(error)}`;
-      console.warn("[Nyoze]", backupWarning);
-    }
-
-    try {
-      await writeAozoraTextExportFile(dialogResult.filePath, validContent);
-      return { saved: true, filePath: dialogResult.filePath, backupWarning };
-    } catch (error) {
-      const { errorKind, errorMessage } = classifySaveError(error);
-      return { saved: false, backupWarning, errorKind, errorMessage };
-    }
-  },
-);
-
-ipcMain.handle(
-  "dialog:exportLeMEMarkdown",
-  async (
-    event,
-    payload: unknown,
-  ): Promise<SaveAsResult> => {
-    if (payload === null || typeof payload !== "object" || Array.isArray(payload))
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し情報が不正です。",
-      };
-    const payloadObj = payload as Record<string, unknown>;
-    const validContent = validateContentArg(payloadObj.text);
-    if (validContent === null)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出す内容が不正です。",
-      };
-    const rawSuggested = payloadObj.suggestedPath;
-    const validSuggested =
-      rawSuggested === undefined ? undefined : validatePathArg(rawSuggested);
-    if (rawSuggested !== undefined && !validSuggested)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し先の既定パスが不正です。",
-      };
-
-    const targetWindow = resolveTargetWindow(event);
-    const opts: Electron.SaveDialogOptions = {
-      defaultPath: validSuggested ?? undefined,
-      // LeME export v1 は `.md` + HTML 併用出力を標準とする。
-      filters: [
-        { name: "Markdown", extensions: ["md"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    };
-    const dialogResult = targetWindow
-      ? await dialog.showSaveDialog(targetWindow, opts)
-      : await dialog.showSaveDialog(opts);
-    if (dialogResult.canceled || !dialogResult.filePath)
-      return { saved: false, errorKind: "canceled" };
-
-    let backupWarning: string | undefined;
-    try {
-      await createBackupBeforeOverwrite(dialogResult.filePath);
-    } catch (error) {
-      backupWarning =
-        `pre-save backup failed: ${error instanceof Error ? error.message : String(error)}`;
-      console.warn("[Nyoze]", backupWarning);
-    }
-
-    try {
-      await writeLeMEMarkdownExportFile(dialogResult.filePath, validContent);
-      return { saved: true, filePath: dialogResult.filePath, backupWarning };
-    } catch (error) {
-      const { errorKind, errorMessage } = classifySaveError(error);
-      return { saved: false, backupWarning, errorKind, errorMessage };
-    }
-  },
-);
-
-ipcMain.handle(
-  "dialog:exportDendenMarkdown",
-  async (
-    event,
-    payload: unknown,
-  ): Promise<SaveAsResult> => {
-    if (payload === null || typeof payload !== "object" || Array.isArray(payload))
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し情報が不正です。",
-      };
-    const payloadObj = payload as Record<string, unknown>;
-    const validContent = validateContentArg(payloadObj.text);
-    if (validContent === null)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出す内容が不正です。",
-      };
-    const rawSuggested = payloadObj.suggestedPath;
-    const validSuggested =
-      rawSuggested === undefined ? undefined : validatePathArg(rawSuggested);
-    if (rawSuggested !== undefined && !validSuggested)
-      return {
-        saved: false,
-        errorKind: "validation",
-        errorMessage: "書き出し先の既定パスが不正です。",
-      };
-
-    const targetWindow = resolveTargetWindow(event);
-    const opts: Electron.SaveDialogOptions = {
-      defaultPath: validSuggested ?? undefined,
-      filters: [
-        { name: "Markdown", extensions: ["md"] },
-        { name: "All Files", extensions: ["*"] },
-      ],
-    };
-    const dialogResult = targetWindow
-      ? await dialog.showSaveDialog(targetWindow, opts)
-      : await dialog.showSaveDialog(opts);
-    if (dialogResult.canceled || !dialogResult.filePath)
-      return { saved: false, errorKind: "canceled" };
-
-    let backupWarning: string | undefined;
-    try {
-      await createBackupBeforeOverwrite(dialogResult.filePath);
-    } catch (error) {
-      backupWarning =
-        `pre-save backup failed: ${error instanceof Error ? error.message : String(error)}`;
-      console.warn("[Nyoze]", backupWarning);
-    }
-
-    try {
-      await writeDendenMarkdownExportFile(dialogResult.filePath, validContent);
-      return { saved: true, filePath: dialogResult.filePath, backupWarning };
-    } catch (error) {
-      const { errorKind, errorMessage } = classifySaveError(error);
-      return { saved: false, backupWarning, errorKind, errorMessage };
-    }
-  },
-);
+// PUBLICATION-EXPORT-PV-4c: 編集の窓からの Web Book の書き出しの受け口（`dialog:exportWebBook`）は消した。Web Book は
+// プレビューの窓の「出力」だけ（`exportPreviewMain.ts` が同じ本体 `runWebBookDocumentExportOperation` を呼ぶ）。
 
 /**
- * Web Book は別IPCにし、palette / typography snapshot を
- * main境界でも strict 検証してから既存HTML write/backup経路を再利用する。
- *
- * WB-IMG-1: `text`（完成 HTML 文字列）は受け取らない。renderer は
- * semantic content の template artifact（asset hole 付き）と
- * `WebBookAssetRequest[]` だけを送り、main が `documentPath` の境界内で
- * 画像を検証・読込み・hash 化して data URL へ materialize する
- * （`webBookExportOperation.ts` / `webBookAssetResolution.ts`）。
+ * PUBLICATION-EXPORT-PV-4a: Web Book の書き出しの deps を、保存の dialog の親（`targetWindow`）から作る（S7a の handler の中身を、
+ * 動きを変えずに分けた。プレビューの窓の Web Book のタブの「出力」も使う）。
  */
-ipcMain.handle(
-  "dialog:exportWebBook",
-  async (event, payload: unknown): Promise<WebBookDocumentExportIpcResult> => {
-    if (payload === null || typeof payload !== "object" || Array.isArray(payload)) {
-      return { saved: false, errorKind: "validation", errorMessage: "Web Book 書き出し情報が不正です。" };
-    }
-    const payloadObj = payload as Record<string, unknown>;
-    const parsed = parseWebBookDocumentExportPayload(payloadObj);
-    if (!parsed) {
-      return { saved: false, errorKind: "validation", errorMessage: "書き出す内容が不正です。" };
-    }
-    try {
-      normalizeWebBookPaletteSnapshot(payloadObj.authorPaletteSnapshot);
-    } catch {
-      return { saved: false, errorKind: "validation", errorMessage: "Web Book の配色情報が不正です。" };
-    }
-    try {
-      normalizeWebBookTypographySnapshot(payloadObj.typographySnapshot);
-    } catch {
-      return { saved: false, errorKind: "validation", errorMessage: "Web Book の見出し表示情報が不正です。" };
-    }
-    try {
-      normalizeWebBookAutoTcySnapshot(payloadObj.autoTcySnapshot);
-    } catch {
-      return { saved: false, errorKind: "validation", errorMessage: "Web Book の自動TCY情報が不正です。" };
-    }
+function createWebBookExportDepsFor(targetWindow: InstanceType<typeof BrowserWindow> | null): WebBookDocumentExportOperationDeps {
+  return {
+    createBackupBeforeOverwrite,
+    showSaveDialog: async (opts) => {
+      const dialogResult = await dialogInitialFolders.showSave("export", targetWindow, opts);
+      return { canceled: dialogResult.canceled, filePath: dialogResult.filePath };
+    },
+    showOpenDialog: async (opts) => {
+      const dialogResult = await dialogInitialFolders.showOpen("export", targetWindow, opts);
+      return { canceled: dialogResult.canceled, filePaths: dialogResult.filePaths };
+    },
+    writeHtmlExportFile,
+    classifySaveError,
+  };
+}
 
-    const targetWindow = resolveTargetWindow(event);
-    return runWebBookDocumentExportOperation(
-      {
-        createBackupBeforeOverwrite,
-        showSaveDialog: async (opts) => {
-          const dialogResult = targetWindow
-            ? await dialog.showSaveDialog(targetWindow, opts)
-            : await dialog.showSaveDialog(opts);
-          return { canceled: dialogResult.canceled, filePath: dialogResult.filePath };
-        },
-        showOpenDialog: async (opts) => {
-          const dialogResult = targetWindow
-            ? await dialog.showOpenDialog(targetWindow, opts)
-            : await dialog.showOpenDialog(opts);
-          return { canceled: dialogResult.canceled, filePaths: dialogResult.filePaths };
-        },
-        writeHtmlExportFile,
-        classifySaveError,
-      },
-      projectIpcBoundary,
-      parsed,
-    );
+// PUBLICATION-EXPORT-PV-4c: 編集の窓からの EPUB・PDF の書き出しの受け口（`dialog:exportDocumentPublication`・
+// `dialog:chooseEpubCover`・`export:cancel`、`dialog:exportBook` の `epub`・`pdf`）は消した。EPUB・PDF はプレビューの窓の
+// 「出力」だけ（`exportPreviewMain.ts` が同じ本体を、下の `createEpubExportDepsFor`・`createPdfExportDepsFor` の deps で呼ぶ）。
+
+/**
+ * PUBLICATION-EXPORT-PV-1b: EPUB・PDF の deps を、保存の dialog の親（`targetWindow`）と表紙の枠の窓の id から作る
+ * （`createEpubExportDeps` の中身を、動きを変えずに分けた。PDF のプレビューの窓の「書き出す…」も使う）。
+ */
+function createEpubExportDepsFor(targetWindow: InstanceType<typeof BrowserWindow> | null, windowId: number): EpubExportDeps {
+  return {
+    createBackupBeforeOverwrite,
+    showSaveDialog: async (opts) => {
+      const dialogResult = await dialogInitialFolders.showSave("export", targetWindow, opts);
+      return { canceled: dialogResult.canceled, filePath: dialogResult.filePath };
+    },
+    resolveCover: (token) => epubCoverStore.resolve(windowId, token),
+  };
+}
+
+/** editor の window の main frame から来た要求か（ページビューアの window・subframe を受けない）。 */
+function isEditorMainFrame(event: Electron.IpcMainInvokeEvent | Electron.IpcMainEvent): boolean {
+  return dirtyStateByWebContentsId.has(event.sender.id) && event.senderFrame === event.sender.mainFrame;
+}
+
+ipcMain.handle("manuscriptCount:document", (event, request: unknown) =>
+  isEditorMainFrame(event) ? runDocumentManuscriptCount(request) : { kind: "validation-failed" });
+ipcMain.handle("manuscriptCount:book", (event, filePath: unknown, request: unknown) =>
+  isEditorMainFrame(event) ? runBookManuscriptCount(projectIpcBoundary, filePath, request) : { kind: "validation-failed" });
+
+/**
+ * PUBLICATION-EXPORT-PV-1b: PDF の deps を、保存の dialog の親（`targetWindow`）と job の持ち主（`owner`。進み具合の
+ * 送り先・キャンセルを受ける相手）から作る（`createPdfExportDeps` の中身を、動きを変えずに分けた）。
+ */
+function createPdfExportDepsFor(targetWindow: InstanceType<typeof BrowserWindow> | null, owner: Electron.WebContents): PdfExportDeps {
+  const { createBackupBeforeOverwrite, showSaveDialog } = createEpubExportDepsFor(targetWindow, owner.id);
+  return {
+    createBackupBeforeOverwrite, showSaveDialog, runner: pdfPrintJobRunner, beginJob: () => publicationExportJobs.begin(owner),
+    appVersion: app.getVersion(),
+  };
+}
+
+// PUBLICATION-EXPORT-PV-1a: PDF のプレビューの窓（窓の UI は専用の preload、中身は専用の session の view）。開く要求は
+// 編集の窓の main frame から、操作はプレビューの窓の main frame からだけ受ける（`exportPreviewMain.ts`）。書き出しの
+// job・印刷用の session・書き出しの IPC には触れない。
+const exportPreviewE2eRecorder: ExportPreviewE2eRecorder | null = MAIN_E2E_ENABLED ? { prepared: [] } : null;
+const exportPreview = installExportPreview({
+  ipcMain,
+  createBrowserWindow: (options) => new BrowserWindow(options),
+  createView: (options) => new WebContentsView(options),
+  fromPartition: (partition) => session.fromPartition(partition),
+  // PV-1d 追記 12: 見えない view の出入りの後に、focus の行き場を確かめる（Windows・Linux では aura の focus と同じ）。
+  focusedWebContentsId: () => webContents.getFocusedWebContents()?.id ?? null,
+  hostDir: path.join(RENDERER_DIST, "print-host"),
+  preloadPath: path.join(__dirname, "exportPreviewPreload.mjs"),
+  // PV-1c 追記 1: 上の帯のチップを描く透明な view の preload（`contextBridge` で何も公開しない）。
+  tooltipPreloadPath: path.join(__dirname, "exportPreviewTooltipPreload.mjs"),
+  windowUrl: buildExportPreviewWindowUrl(),
+  isAllowedNavigation: (url) => isAllowedNavigationUrl(url, VITE_DEV_SERVER_URL, buildExportPreviewWindowUrl()),
+  presentation: windowPresentationPolicy,
+  windowTitle: APP_DISPLAY_NAME,
+  isEditorMainFrame,
+  boundary: projectIpcBoundary,
+  uiLanguageMode: () => currentMenuUiLanguageMode,
+  randomUuid: () => randomUUID(),
+  platform: process.platform,
+  onPrepared: exportPreviewE2eRecorder ? (record) => exportPreviewE2eRecorder.prepared.push(record) : undefined,
+  // PV-1b: 読み直しの写し・既定として保存は、開いた編集の窓（`dirtyStateByWebContentsId` に登録した窓）の main frame へ
+  // だけ頼む。答えは `exportPreview:editorResponse` で、`isEditorMainFrame` と頼みの id で受ける。
+  sendToEditor: (webContentsId, request) => {
+    if (!dirtyStateByWebContentsId.has(webContentsId)) return false;
+    const target = webContents.fromId(webContentsId);
+    if (!target || target.isDestroyed()) return false;
+    target.mainFrame.send(EXPORT_PREVIEW_EDITOR_CHANNELS.request, request);
+    return true;
   },
-);
+  isEditorDirty: (webContentsId) => dirtyStateByWebContentsId.get(webContentsId) === true,
+  // PV-1b: 「書き出す…」の deps。保存の dialog の親はプレビューの窓、job の持ち主はプレビューの窓の UI の webContents。
+  // PV-4a2: `book` は Book の窓の Web Book のタブの「出力」（Book の書き出しの本体の deps。dialog の親はプレビューの窓）。
+  createExportDeps: (window, owner) => ({ epub: createEpubExportDepsFor(window, owner.id), pdf: createPdfExportDepsFor(window, owner), webBook: createWebBookExportDepsFor(window), book: createBookExportDepsFor(window) }),
+  cancelExportJob: (senderId, jobId) => publicationExportJobs.cancel(senderId, jobId),
+  // PV-CLOSE1: プレビューの窓の `close`（書き出しの持ち主なら、書き出しの確認）。
+  interceptWindowClose: (window) => exportCloseGuard.interceptPreviewWindowClose(window),
+  // PV-4b: EPUB のタブの表紙。dialog は編集の窓と同じく `dialogInitialFolders` を通し、bytes はプレビューの窓の UI の webContents の
+  // id の枠に置く（編集の窓の枠とは別。窓を閉じたら消す）。
+  chooseEpubCover: (window, ownerId) => chooseEpubCover(
+    {
+      showOpenDialog: async (opts) => {
+        const dialogResult = await dialogInitialFolders.showOpen("image", window, opts);
+        return { canceled: dialogResult.canceled, filePaths: dialogResult.filePaths };
+      },
+      readFile: readEpubCoverFile,
+      basename: (filePath) => path.basename(filePath),
+      store: epubCoverStore,
+    },
+    ownerId,
+  ),
+  resolveEpubCover: (ownerId, token) => epubCoverStore.resolve(ownerId, token),
+  clearEpubCover: (ownerId) => epubCoverStore.clear(ownerId),
+});
+if (MAIN_E2E_ENABLED && exportPreviewE2eRecorder) {
+  installExportPreviewE2eEntry({ ...exportPreview, recorder: exportPreviewE2eRecorder });
+}
+
+/**
+ * PUBLICATION-EXPORT-PV-CLOSE1: PDF の書き出し中に窓を閉じる・アプリを終了するときの確認（判定・文言・調整は
+ * `exportCloseGuard.ts`。main だけで完結し、renderer・preload・IPC には何も足さない）。編集の窓の `close`・プレビューの窓の
+ * `close`・`before-quit` の 3 か所から呼ぶ。
+ */
+const exportCloseGuard = createExportCloseGuard({
+  platform: process.platform,
+  uiLanguageMode: () => currentMenuUiLanguageMode,
+  currentJob: () => publicationExportJobs.current(),
+  abortJob: (jobId) => publicationExportJobs.abort(jobId),
+  whenJobEnded: (jobId) => publicationExportJobs.whenEnded(jobId),
+  quitIntentKind: () => appQuitIntent.kind,
+  isForceCloseLatched: (windowId) => forceCloseWindowIds.has(windowId),
+  isDirtyDialogOpen: (windowId) => editorRendererLoss.isCloseFlowOpen(windowId),
+  editorWindowCount: () => dirtyStateByWebContentsId.size,
+  previewWebContentsId: () => exportPreview.controller.windowWebContentsId(),
+  windowIdOfWebContents: (webContentsId) => {
+    const contents = webContents.fromId(webContentsId);
+    if (!contents || contents.isDestroyed()) return null;
+    const owner = BrowserWindow.fromWebContents(contents);
+    return owner && !owner.isDestroyed() ? owner.id : null;
+  },
+  otherOpenWindowCount: (windowId) => listAppWindows().filter((other) => other.id !== windowId && !other.isDestroyed()).length,
+  isWindowDestroyed: (windowId) => BrowserWindow.fromId(windowId)?.isDestroyed() ?? true,
+  revealWindow: (windowId) => {
+    const target = BrowserWindow.fromId(windowId);
+    // E2E の background mode では OS focus を要求しない（ほかの窓の前面化と同じ規則）。
+    if (!target || target.isDestroyed() || !windowPresentationPolicy.allowReuseActivation) return;
+    if (target.isMinimized()) target.restore();
+    target.show();
+    target.focus();
+  },
+  showMessageBox: (parentWindowId, options) => {
+    const parent = BrowserWindow.fromId(parentWindowId);
+    if (!parent || parent.isDestroyed()) return Promise.reject(new Error("export close dialog: parent window is gone"));
+    return dialog.showMessageBox(parent, options);
+  },
+  closeWindow: (windowId) => {
+    const target = BrowserWindow.fromId(windowId);
+    if (target && !target.isDestroyed()) target.close();
+  },
+  quitApp: () => app.quit(),
+  warn: (message) => console.warn("[Nyoze]", message),
+});
+if (MAIN_E2E_ENABLED) {
+  // 試験用の読み取り（確認が開いているか・終了の意図・latch・未保存の確認・今の job）。製品の bridge・preload には載せない。
+  (globalThis as unknown as Record<string, unknown>).__nyozeExportCloseGuardE2e = {
+    state: () => ({
+      prompt: exportCloseGuard.promptState(),
+      quitIntent: appQuitIntent.kind,
+      forceCloseLatches: [...forceCloseWindowIds],
+      dirtyDialogs: editorRendererLoss.openCloseFlowWindowIds(),
+      job: publicationExportJobs.current(),
+    }),
+  };
+}
+
+/**
+ * 編集の窓が 1 つも残っていなければ、編集の窓に従う窓（PDF のプレビュー・ページビューア）を閉じる（PUBLICATION-EXPORT-PV-1a。
+ * 作者の確認で見つかった）。従う窓が残ると、macOS では Dock を押しても編集の窓を作り直さず（`activate` は窓が 1 つも無いとき
+ * だけ作る）、Windows では `window-all-closed` が来ずに、編集の窓の無いままアプリが残る。編集の窓は `createWindow` が
+ * `dirtyStateByWebContentsId` に登録した窓だけ（閉じた窓は、呼ぶ前に登録から消してある）。
+ */
+function closeCompanionWindowsWhenNoEditorRemains(): void {
+  if (dirtyStateByWebContentsId.size > 0) return;
+  exportPreview.controller.close();
+  if (pageViewerWindow && !pageViewerWindow.isDestroyed()) pageViewerWindow.close();
+}
+
+/** PDF のプレビューの窓の UI の URL（dev と build）。 */
+function buildExportPreviewWindowUrl(): string {
+  const query = buildExportPreviewWindowQueryString();
+  if (VITE_DEV_SERVER_URL) return `${VITE_DEV_SERVER_URL}?${query}`;
+  return `${pathToFileURL(path.join(RENDERER_DIST, "index.html")).href}?${query}`;
+}
 
 ipcMain.handle(
   "dialog:exportBook",
@@ -3218,26 +3138,14 @@ ipcMain.handle(
       return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
     }
 
-    const targetWindow = resolveTargetWindow(event);
+    // PUBLICATION-EXPORT-PV-4c: 編集の窓から受けるのは、テキストの 3 形式だけ（Web Book・EPUB・PDF はプレビューの窓の
+    // 「出力」が、同じ本体を直接呼ぶ。入力の検査 `parseBookExportIpcPayload` はプレビューと共有なので変えない）。
+    if (!isEditorTextBookExportFormat(parsed.request.format)) {
+      return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
+    }
+
     return runBookExportOperation(
-      {
-        createBackupBeforeOverwrite,
-        showSaveDialog: async (opts) => {
-          const dialogResult = targetWindow
-            ? await dialog.showSaveDialog(targetWindow, opts)
-            : await dialog.showSaveDialog(opts);
-          return {
-            canceled: dialogResult.canceled,
-            filePath: dialogResult.filePath,
-          };
-        },
-        showOpenDialog: async (opts) => {
-          const dialogResult = targetWindow
-            ? await dialog.showOpenDialog(targetWindow, opts)
-            : await dialog.showOpenDialog(opts);
-          return { canceled: dialogResult.canceled, filePaths: dialogResult.filePaths };
-        },
-      },
+      createBookExportDepsFor(resolveTargetWindow(event)),
       projectIpcBoundary,
       event,
       parsed.filePath,
@@ -3245,6 +3153,32 @@ ipcMain.handle(
     );
   },
 );
+
+/** PUBLICATION-EXPORT-PV-4c: 編集の窓の `dialog:exportBook` が受ける形式（テキストの 3 形式）。 */
+function isEditorTextBookExportFormat(format: BookExportFormat): boolean {
+  return format === "leme" || format === "denden" || format === "aozora";
+}
+
+/**
+ * Book の書き出し（青空文庫・LeME・でんでん・Web Book）の deps。保存の dialog は `dialogInitialFolders` の「書き出し」の種類。
+ * PUBLICATION-EXPORT-PV-4a2: プレビューの窓の Book の Web Book のタブの「出力」も、この関数で作る（dialog の親はプレビューの窓）。
+ */
+function createBookExportDepsFor(targetWindow: InstanceType<typeof BrowserWindow> | null): BookExportOperationDeps {
+  return {
+    createBackupBeforeOverwrite,
+    showSaveDialog: async (opts) => {
+      const dialogResult = await dialogInitialFolders.showSave("export", targetWindow, opts);
+      return {
+        canceled: dialogResult.canceled,
+        filePath: dialogResult.filePath,
+      };
+    },
+    showOpenDialog: async (opts) => {
+      const dialogResult = await dialogInitialFolders.showOpen("export", targetWindow, opts);
+      return { canceled: dialogResult.canceled, filePaths: dialogResult.filePaths };
+    },
+  };
+}
 
 // --- Settings JSON persistence ---
 
@@ -3359,12 +3293,6 @@ async function isProdDevToolsEnabledByDebugSetting(): Promise<boolean> {
 function configureMacApplicationPresentation(): void {
   if (process.platform !== "darwin") return;
 
-  app.setAboutPanelOptions({
-    applicationName: APP_DISPLAY_NAME,
-    applicationVersion: app.getVersion(),
-    copyright: APP_COPYRIGHT,
-  });
-
   if (app.dock && fs.existsSync(APP_ICON_PNG_PATH)) {
     app.dock.setIcon(APP_ICON_PNG_PATH);
   }
@@ -3389,17 +3317,14 @@ ipcMain.handle(
     // SEC-6: sanitize before persisting — strip unknown keys, clamp values.
     const sanitized = sanitizeSettingsJson(validData);
     if (!sanitized) return false;
-    try {
-      await fs.promises.writeFile(
-        settingsJsonPath,
-        JSON.stringify(sanitized, null, 2),
-        "utf-8",
-      );
-      rebuildApplicationMenu(resolveEffectiveUiLanguageMode(sanitized.uiLanguageMode));
-      return true;
-    } catch {
-      return false;
-    }
+    // SETTINGS-WRITE-ATOMIC1: 一時ファイル経由で書き（途中で落ちても壊れない）、書き込みを重ねず、待ちの間に来た依頼は
+    // 最新の 1 つだけを書く。メニューは言語が変わった時だけ作り直す（メニューの中身は言語と main の状態だけで決まる）。
+    const written = await diagnostics.measureSettingsWrite(sanitized, async () => await settingsJsonWriter.write(JSON.stringify(sanitized, null, 2)));
+    if (!written) return false;
+    diagnostics.applySettings(sanitized);
+    const menuUiLanguageMode = resolveEffectiveUiLanguageMode(sanitized.uiLanguageMode);
+    if (menuUiLanguageMode !== currentMenuUiLanguageMode) rebuildApplicationMenu(menuUiLanguageMode);
+    return true;
   },
 );
 
@@ -3657,71 +3582,24 @@ function buildAppMenuTemplate(
     },
     {
       label: t("menu.export"),
-      submenu: [
-        {
-          label: withEllipsis(t("menu.exportAozoraText")),
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-aozora-text");
-          },
-        },
-        {
-          label: withEllipsis(t("menu.exportLeMEMarkdown")),
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-leme-markdown");
-          },
-        },
-        {
-          label: withEllipsis(t("menu.exportDendenMarkdown")),
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-denden-markdown");
-          },
-        },
-        {
-          label: withEllipsis(t("menu.exportWebBook")),
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-web-book");
-          },
-        },
-        { type: "separator" },
-        {
-          id: "export-book-leme",
-          label: withEllipsis(t("menu.exportBookLeME")),
-          enabled: bookExportMenuAvailable,
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-book-leme");
-          },
-        },
-        {
-          id: "export-book-denden",
-          label: withEllipsis(t("menu.exportBookDenden")),
-          enabled: bookExportMenuAvailable,
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-book-denden");
-          },
-        },
-        {
-          id: "export-book-aozora",
-          label: withEllipsis(t("menu.exportBookAozora")),
-          enabled: bookExportMenuAvailable,
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-book-aozora");
-          },
-        },
-        {
-          id: "export-book-web-book",
-          label: withEllipsis(t("menu.exportBookWebBook")),
-          enabled: bookExportMenuAvailable,
-          click: (_item, focusedWindow) => {
-            sendToRenderer(focusedWindow, "menu:export-book-web-book");
-          },
-        },
-      ],
+      // PUBLICATION-EXPORT-PV-4c: 形は `exportMenuTemplate.ts`（純粋な module）が決める。
+      submenu: buildExportSubmenu({
+        t,
+        withEllipsis,
+        bookAvailable: bookExportMenuAvailable,
+        send: (focusedWindow, command) => sendToRenderer(focusedWindow, command),
+      }),
     },
     {
       label: t("menu.openBackupFolder"),
       click: (_item, focusedWindow) => {
         void openBackupFolder(focusedWindow);
       },
+    },
+    {
+      id: "open-recovery-folder",
+      label: t("menu.openRecoveryFolder"),
+      click: () => { void recoveryMain.openFolder(); },
     },
     {
       id: "open-file-backup",
@@ -3824,6 +3702,12 @@ function buildAppMenuTemplate(
             sendToRenderer(focusedWindow, "menu:view-settings");
           },
         },
+        {
+          label: withEllipsis(t("menu.manuscriptCount")),
+          click: (_item, focusedWindow) => {
+            sendToRenderer(focusedWindow, "menu:manuscript-count");
+          },
+        },
         { type: "separator" },
         { label: t("menu.resetZoom"), role: "resetZoom" },
         { label: t("menu.zoomIn"), role: "zoomIn" },
@@ -3882,6 +3766,23 @@ function buildAppMenuTemplate(
         sendToRenderer(focusedWindow, "menu:feedback");
       },
     },
+    { type: "separator" },
+    {
+      // PUBLICATION-EXPORT-S5b: ライセンスの本文のフォルダを開く（path は main が決める。renderer から受けない）。
+      id: "help-licenses",
+      label: t("help.licenses"),
+      click: () => {
+        void shell.openPath(resolveLicenseFolder({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot: process.env.APP_ROOT ?? "" }));
+      },
+    },
+    {
+      // DIAG-LOG1: 診断情報のフォルダーを開く（path は main が決める）。
+      id: "help-diagnostics-folder",
+      label: t("help.openDiagnosticsFolder"),
+      click: () => {
+        void diagnostics.openFolder();
+      },
+    },
   ];
 
   if (!isMacPlatform) {
@@ -3896,7 +3797,7 @@ function buildAppMenuTemplate(
             type: "info",
             title: `About ${APP_DISPLAY_NAME}`,
             message: APP_DISPLAY_NAME,
-            detail: `Version ${app.getVersion()}\n${APP_DESCRIPTION}\n${APP_COPYRIGHT}`,
+            detail: `Version ${app.getVersion()}\n${APP_DESCRIPTION}\n${APP_COPYRIGHT}\n${buildAboutLicenseLines(uiLanguageMode)}`,
           });
         },
       },
@@ -3927,10 +3828,29 @@ function resolveEffectiveUiLanguageMode(value: unknown): UiLanguageMode {
   return normalizeUiLanguageMode(value) ?? resolveSystemDefaultUiLanguageMode();
 }
 
+/** 「このアプリについて」のライセンスの 2 行（ライセンス名と、本文の場所）。 */
+function buildAboutLicenseLines(uiLanguageMode: UiLanguageMode): string {
+  return `${getUiText(uiLanguageMode, "help.aboutLicenseName")}\n${getUiText(uiLanguageMode, "help.aboutLicenses")}`;
+}
+
+/** macOS の標準の「このアプリについて」。`credits` は表示の言語で変わるので、メニューを作り直すたびに設定し直す。 */
+function applyMacAboutPanelOptions(uiLanguageMode: UiLanguageMode): void {
+  if (process.platform !== "darwin") return;
+  app.setAboutPanelOptions({
+    applicationName: APP_DISPLAY_NAME,
+    applicationVersion: app.getVersion(),
+    copyright: APP_COPYRIGHT,
+    credits: buildAboutLicenseLines(uiLanguageMode),
+  });
+}
+
 function rebuildApplicationMenu(uiLanguageMode: UiLanguageMode): void {
-  currentMenuUiLanguageMode = uiLanguageMode;
-  const appMenu = Menu.buildFromTemplate(buildAppMenuTemplate(uiLanguageMode));
-  Menu.setApplicationMenu(appMenu);
+  diagnostics.measureMenuRebuild(() => {
+    currentMenuUiLanguageMode = uiLanguageMode;
+    applyMacAboutPanelOptions(uiLanguageMode);
+    const appMenu = Menu.buildFromTemplate(buildAppMenuTemplate(uiLanguageMode));
+    Menu.setApplicationMenu(appMenu);
+  });
 }
 
 async function loadMenuUiLanguageModeFromSettings(): Promise<UiLanguageMode> {
@@ -3955,6 +3875,8 @@ ipcMain.handle("menu:openAppMenu", (event, uiLanguageMode: unknown) => {
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
+  // DIAG-LOG1: 錠を取った後にだけ、動いている印と記録を始める（錠を取れなかった 2 つ目の起動は、印に触らない）。
+  diagnostics.start();
   app.on("second-instance", () => {
     if (win && !win.isDestroyed()) {
       if (win.isMinimized()) win.restore();
@@ -3968,7 +3890,14 @@ if (!app.requestSingleInstanceLock()) {
 // dirty guard が close を `preventDefault()` すると Electron は quit sequence を
 // 中止するので、その attempt の intent をここで覚えておき、保存成功 / 明示破棄の
 // あとにだけ `app.quit()` を再開する。
-app.on("before-quit", () => {
+app.on("before-quit", (event) => {
+  // PUBLICATION-EXPORT-PV-CLOSE1: PDF の書き出し中の終了は、窓を 1 つも閉じる前に書き出しの確認を出す。止めたときは
+  // `quit-requested` を dispatch しない（`will-quit` が来ないので、dispatch すると古い終了の意図が残る）。確認が開いている
+  // 間の終了も、止めて何もしない。「止めて終了」の後は、job が終わってから `app.quit()` が新しい試みとしてここを通る。
+  if (exportCloseGuard.interceptBeforeQuit()) {
+    event.preventDefault();
+    return;
+  }
   dispatchAppQuitIntent({
     type: "quit-requested",
     attemptId: appQuitAttemptSeq++,
@@ -3988,7 +3917,7 @@ app.on("window-all-closed", () => {
 app.on("activate", () => {
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
-  if (BrowserWindow.getAllWindows().length === 0) {
+  if (listAppWindows().length === 0) {
     createWindow();
   }
 });
@@ -4098,7 +4027,7 @@ app.on("will-quit", () => {
   // APP-WINDOW-BOUNDS-RESTORE1: window を閉じずに quit へ入る経路の保険。
   // 失敗しても quit を止めない（helper 内で握りつぶす）。
   persistMainWindowState();
-  pendingSaveBeforeCloseRequests.clear();
+  editorRendererLoss.forgetAllRequests();
   // APP-MAC-DIRTY-QUIT-CONTINUATION1: quit が確定したので intent を残さない。
   dispatchAppQuitIntent({ type: "quit-settled" });
   globalShortcut.unregisterAll();

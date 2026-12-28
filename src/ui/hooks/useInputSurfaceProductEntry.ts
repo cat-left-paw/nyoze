@@ -9,7 +9,7 @@
  * - Local Windowのruntime（AUTOARM、recovery port）には触れない。
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { requestLocalImeDocumentActionWithOwner } from '../../editor-core/features/localImeDocumentActionBarrier'
+import { requestDocumentActionWithOwner } from '../../editor-core/features/documentActionBarrier'
 import {
   readClassicInputPathPreference,
   resolveInputPathDecision,
@@ -24,16 +24,16 @@ import {
 } from '../../editor-core/features/inputSurface/inputPathRuntime'
 import { getInputSurfaceNoticeSnapshot } from '../../editor-core/features/inputSurface/documentAction'
 import { setInputSurfaceAccessibleName, setInputSurfacePreeditDisplay } from '../../editor-core/features/inputSurface/surfacePreferences'
-import type { LocalImeExperimentalPreviewControls } from '../../editor-core/features/localImeExperimentalPreviewState'
+import type { InputMethodSettingControls } from '../../editor-core/features/inputMethodSettingState'
 import { getUiText } from '../i18n/uiText'
 import { resolveInputPathSwitchBlocked, type InputPathSwitchBlockedInput, type InputPathSwitchBlockedReason } from './inputPathSwitchNotice'
 import {
-  LOCAL_IME_EXPERIMENTAL_PREVIEW_DISABLE_REASON,
-  type LocalImeExperimentalPreviewView,
+  INPUT_METHOD_SETTING_DISABLE_REASON,
+  type InputMethodSettingView,
   type ProductEntryOptions,
-} from './localImeExperimentalPreviewView'
+} from './inputMethodSettingView'
 
-const NO_CONTROLS: LocalImeExperimentalPreviewControls = {
+const NO_CONTROLS: InputMethodSettingControls = {
   showStop: false,
   showRetry: false,
   showForceReset: false,
@@ -43,7 +43,7 @@ const NO_CONTROLS: LocalImeExperimentalPreviewControls = {
 }
 const noop = () => undefined
 
-export function useInputSurfaceProductEntry(options: ProductEntryOptions): LocalImeExperimentalPreviewView {
+export function useInputSurfaceProductEntry(options: ProductEntryOptions): InputMethodSettingView {
   const { preferenceEnabled, setPreferenceEnabled, preeditDisplay, setPreeditDisplay, uiLanguageMode } = options
   const [capability] = useState(readInputStrategyCapability)
   // ENTRY-UI1: 止めた理由（文を選ぶ）。止めていなければnull。
@@ -107,7 +107,7 @@ export function useInputSurfaceProductEntry(options: ProductEntryOptions): Local
     if (!next) {
       // 入力面で変換中・保持文字あり・文書の操作の途中は、既存のbarrierが止めて、入力面のnoticeを出す。
       // 自動では続けない。
-      const preparation = requestLocalImeDocumentActionWithOwner(LOCAL_IME_EXPERIMENTAL_PREVIEW_DISABLE_REASON)
+      const preparation = requestDocumentActionWithOwner(INPUT_METHOD_SETTING_DISABLE_REASON)
       if (preparation.result.status !== 'ready') {
         // 保持文字のない変換は、同じ変換のまま2回目のOFFで、破棄して切り替えるかを確認する（E4）。
         // 保持文字と同居している変換は、E4では破棄できない。確認を出さず、止められた切り替えのnoticeにする。

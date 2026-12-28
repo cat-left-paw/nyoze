@@ -9,7 +9,10 @@
  * - **No auto-detect**: unknown / missing language renders as plain text.
  */
 
+import { isNodeActive } from '@tiptap/core'
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight'
+import { replaceInlineNodesWithCodeText, textblocksHaveNoteAnchor } from '../features/codeBlockText'
+import { notifyEditorAction } from '../features/editorActionNotice'
 import { createDocumentNodeIndex } from '../features/documentNodeIndex'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
@@ -195,6 +198,23 @@ function NoAutoDetectLowlightPlugin({ name }: { name: string }): Plugin {
  * to suppress highlightAuto fallback for unknown/missing languages.
  */
 export const NyozeCodeBlockHighlight = CodeBlockLowlight.extend({
+  addCommands() {
+    // RELEASE-FIX1-C C5: コードブロックにする前に、ルビ・縦中横・画像・inline HTML を、保存と同じ書き方の文字にする
+    // （同じ transaction）。付箋のマーカーを含む段落は変えずに知らせる。メニュー・ツールバー・Mod-Alt-c が同じ命令を通る。
+    return {
+      ...this.parent?.(),
+      toggleCodeBlock: (attributes) => ({ commands, dispatch, editor, state, tr }) => {
+        if (isNodeActive(state, this.name, attributes)) return commands.toggleNode(this.name, 'paragraph', attributes)
+        const { from, to } = state.selection
+        if (textblocksHaveNoteAnchor(state.doc, from, to)) {
+          if (dispatch) notifyEditorAction(editor.view, { kind: 'code-block-note-anchor' })
+          return false
+        }
+        if (dispatch) replaceInlineNodesWithCodeText(tr, from, to)
+        return commands.toggleNode(this.name, 'paragraph', attributes)
+      },
+    }
+  },
   addNodeView() {
     return ({ node, view, getPos }) => createCodeBlockNodeView(node, view, getPos)
   },
@@ -213,6 +233,9 @@ export const NyozeCodeBlockHighlight = CodeBlockLowlight.extend({
     class: 'tategaki-code-block',
   },
   languageClassPrefix: 'language-',
+  // PUBLICATION-EXPORT-S1-DEPS: Tiptap 3.29.0 から既定で有効。文書の先頭のコードブロックの先頭で ArrowUp を押すと、
+  // その前に段落を足す（移動のキーで文書が変わる）。更新の前の動きに保つ（`tiptapBehaviorPins.ts`）。
+  exitOnArrowUp: false,
 })
 
 // Re-export for tests

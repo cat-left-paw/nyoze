@@ -1,5 +1,6 @@
 import { Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { textblockToCodeText } from './codeBlockText'
 import { collectNoteAnchorIdsInRange } from './noteAnchorProtection'
 
 type Dispatch = (tr: Transaction) => void
@@ -139,7 +140,8 @@ function splitInlineContentByHardBreak(content: Fragment): Fragment[] {
 
 /**
  * Merge every top-level paragraph/heading textblock touched by the selection
- * into a single codeBlock, joining their plain text with `\n`. Returns false
+ * into a single codeBlock, joining their text with `\n`. Ruby / TCY / images /
+ * inline HTML are kept as the text the Markdown save writes. Returns false
  * (no-op) when the selection doesn't cleanly span 2+ paragraph/heading blocks,
  * so callers can fall back to the standard `toggleCodeBlock` command.
  */
@@ -153,7 +155,7 @@ export function applyObsidianParagraphCodeBlockTransform(
   const codeBlockType = state.schema.nodes.codeBlock
   if (!codeBlockType) return false
 
-  const text = range.nodes.map((node) => node.textContent).join('\n')
+  const text = range.nodes.map(textblockToCodeText).join('\n')
   const content = text.length > 0 ? state.schema.text(text) : undefined
   const codeBlockNode = codeBlockType.create(null, content)
 

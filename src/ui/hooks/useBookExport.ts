@@ -1,13 +1,7 @@
 import { useCallback, useMemo } from 'react'
-import type { BookExportFormat } from '../../../electron/bookExportOperation'
 import type { EditorTab } from './useAppUiState'
 import type { SaveFailureAction, SaveFailureInfo } from '../components/SaveFailureModal'
-import type { UiLanguageMode, WritingMode, DisplaySettings, DocumentHeadingFont } from '../../settings/types'
-import type { DocumentColorSettings } from '../../settings/types'
-import { normalizeWebBookPaletteSnapshot } from '../../editor-core/export/webBookPaletteSnapshot'
-import { resolveWebBookTypographySnapshotFromDisplay } from '../../editor-core/export/webBookTypographySnapshot'
-import { resolveWebBookAutoTcySnapshotFromDisplay } from '../../editor-core/export/webBookAutoTcySnapshot'
-import type { WebBookOutputProfile } from '../../editor-core/export/webBookAssetPlan'
+import type { UiLanguageMode } from '../../settings/types'
 import { getUiText } from '../i18n/uiText'
 import {
   mapBookExportLoaderFailureToKey,
@@ -18,14 +12,18 @@ import { resolveBookExportTarget } from '../utils/resolveBookExportTarget'
 import {
   mapBookExportChapterLoadWarningsToDisplayItems,
   mapBookExportConversionWarningsToDisplayItems,
-  mapWebBookAssetFailuresToDisplayItems,
 } from '../utils/mapBookExportWarningsToDisplayItems'
-import type { ExternalExportOptionsSelection } from './useExternalExportOptionsPrompt'
+import type { ExternalExportOptionsSelection, TextExportDialogFormat } from './useExternalExportOptionsPrompt'
 import type { BookExportResultDetailsPromptState } from './useBookExportResultDetailsPrompt'
-import type { WebBookCapacityConfirmDecision } from './useWebBookCapacityConfirmPrompt'
-import type { WebBookCapacityReport } from '../../../electron/webBookCapacity'
+
+/**
+ * この hook が扱う形式（テキストの 3 形式）。PUBLICATION-EXPORT-PV-4c: 編集の窓からの Book の Web Book・EPUB・PDF の
+ * 書き出しは消した（プレビューの窓の「出力」だけ）。
+ */
+type BookExportFormat = TextExportDialogFormat
 
 type UseBookExportInput = {
+  onRecoveryOutput?: (kind: 'export') => void
   activeTab: EditorTab
   internalDocActive: boolean
   uiLanguageMode: UiLanguageMode
@@ -34,15 +32,11 @@ type UseBookExportInput = {
   showBackupWarningIfPresent: (warning: string | undefined | null) => void
   requestSaveFailureAction: (info: SaveFailureInfo) => Promise<SaveFailureAction>
   requestBookExportOptions: (format: BookExportFormat) => Promise<ExternalExportOptionsSelection | null>
-  writingMode: WritingMode
-  docColorSettings: DocumentColorSettings
-  docHeadingFont: DocumentHeadingFont
-  displaySettings: DisplaySettings
   showBookExportResultDetails: (state: BookExportResultDetailsPromptState) => void
-  requestCapacityConfirm: (report: WebBookCapacityReport) => Promise<WebBookCapacityConfirmDecision>
 }
 
 export function useBookExport({
+  onRecoveryOutput,
   activeTab,
   internalDocActive,
   uiLanguageMode,
@@ -51,16 +45,12 @@ export function useBookExport({
   showBackupWarningIfPresent,
   requestSaveFailureAction,
   requestBookExportOptions,
-  writingMode,
-  docColorSettings,
-  docHeadingFont,
-  displaySettings,
   showBookExportResultDetails,
-  requestCapacityConfirm,
 }: UseBookExportInput) {
   const exportBookWithFormat = useCallback(
     async (format: BookExportFormat) => {
       if (internalDocActive) return
+      onRecoveryOutput?.('export')
 
       const filePath = activeTab.filePath
       if (!filePath) {
@@ -91,44 +81,8 @@ export function useBookExport({
       const selection = await requestBookExportOptions(format)
       if (!selection) return
 
-      let authorPaletteSnapshot
-      let typographySnapshot
-      let autoTcySnapshot
-      if (format === 'webBook') {
-        try {
-          authorPaletteSnapshot = normalizeWebBookPaletteSnapshot({
-            pageColor: docColorSettings.pageColor,
-            textColor: docColorSettings.textColor,
-            headingColor: docColorSettings.headingColor,
-          })
-        } catch {
-          showEditorInlineHint(getUiText(uiLanguageMode, 'export.webBookPaletteInvalid'))
-          return
-        }
-        try {
-          typographySnapshot = resolveWebBookTypographySnapshotFromDisplay({
-            docHeadingFont,
-            displaySettings,
-          })
-        } catch {
-          showEditorInlineHint(getUiText(uiLanguageMode, 'export.webBookTypographyInvalid'))
-          return
-        }
-        try {
-          autoTcySnapshot = resolveWebBookAutoTcySnapshotFromDisplay(displaySettings)
-        } catch {
-          showEditorInlineHint(getUiText(uiLanguageMode, 'export.webBookAutoTcyInvalid'))
-          return
-        }
-      }
-
       const exportBridge = window.nyozeBridge?.fs?.exportBook
       if (!exportBridge) return
-
-      // One-shot profile override for capacity "switch to package" — never writes defaults.
-      let effectiveWebBookProfile: WebBookOutputProfile | undefined =
-        format === 'webBook' ? selection.webBookOutputProfile : undefined
-      let capacityWarningsAcknowledged = false
 
       let retry = true
       while (retry) {
@@ -154,50 +108,11 @@ export function useBookExport({
                   }
                 : {}),
             },
-            ...(format === 'leme' || format === 'denden' || format === 'aozora'
-              ? {
-                  includeBookInfo: selection.includeBookInfo,
-                  includeChapterInfo: selection.includeChapterInfo,
-                  showRoleLabels: selection.showRoleLabels,
-                }
-              : {}),
-            ...(format === 'webBook'
-              ? {
-                  webBook: {
-                    includeDocumentInfo: selection.includeBookInfo,
-                    includeTableOfContents: selection.includeTableOfContents,
-                    tableOfContentsMaxLevel: selection.tableOfContentsMaxLevel,
-                    showRoleLabels: selection.showRoleLabels,
-                    includeChapterInfo: selection.includeChapterInfo,
-                    breakAfterDocumentInfo: selection.breakAfterDocumentInfo,
-                    documentInfoTitlePage: selection.documentInfoTitlePage,
-                    documentInfoTitlePageWritingMode: selection.documentInfoTitlePageWritingMode,
-                    documentInfoTitlePageLayout: selection.documentInfoTitlePageLayout,
-                    writingMode,
-                    outputProfile: effectiveWebBookProfile,
-                  },
-                  authorPaletteSnapshot,
-                  typographySnapshot,
-                  autoTcySnapshot,
-                  capacityWarningsAcknowledged,
-                }
-              : {}),
+            includeBookInfo: selection.includeBookInfo,
+            includeChapterInfo: selection.includeChapterInfo,
+            showRoleLabels: selection.showRoleLabels,
           },
         })
-
-        if (result.kind === 'needs-capacity-confirm') {
-          const decision = await requestCapacityConfirm(result.capacity)
-          if (decision.action === 'cancel') return
-          if (decision.action === 'switch-to-package') {
-            effectiveWebBookProfile = 'package'
-            capacityWarningsAcknowledged = false
-            retry = true
-            continue
-          }
-          capacityWarningsAcknowledged = true
-          retry = true
-          continue
-        }
 
         const notice = mapBookExportResultToNotice(result)
         if (notice.kind === 'canceled') return
@@ -235,15 +150,6 @@ export function useBookExport({
               totalChapterCount: result.plan.length,
             })
           }
-          if (result.kind === 'asset-error') {
-            showBookExportResultDetails({
-              format,
-              outcome: 'asset-error',
-              chapterWarnings: [],
-              conversionWarnings: [],
-              assetFailures: mapWebBookAssetFailuresToDisplayItems(result.failures),
-            })
-          }
           return
         }
 
@@ -259,24 +165,18 @@ export function useBookExport({
       }
     },
     [
+      onRecoveryOutput,
       activeTab.dirty,
       activeTab.filePath,
       activeTab.title,
-      docColorSettings.headingColor,
-      docColorSettings.pageColor,
-      docColorSettings.textColor,
-      docHeadingFont,
-      displaySettings,
       internalDocActive,
       requestBookExportOptions,
-      requestCapacityConfirm,
       requestSaveFailureAction,
       showBackupWarningIfPresent,
       showBookExportResultDetails,
       showEditorInlineHint,
       showGlobalNotice,
       uiLanguageMode,
-      writingMode,
     ],
   )
 
@@ -292,18 +192,13 @@ export function useBookExport({
     () => exportBookWithFormat('aozora'),
     [exportBookWithFormat],
   )
-  const exportBookAsWebBook = useCallback(
-    () => exportBookWithFormat('webBook'),
-    [exportBookWithFormat],
-  )
 
   return useMemo(
     () => ({
       exportBookAsLeME,
       exportBookAsDenden,
       exportBookAsAozora,
-      exportBookAsWebBook,
     }),
-    [exportBookAsAozora, exportBookAsDenden, exportBookAsWebBook, exportBookAsLeME],
+    [exportBookAsAozora, exportBookAsDenden, exportBookAsLeME],
   )
 }

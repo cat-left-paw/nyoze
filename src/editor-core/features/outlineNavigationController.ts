@@ -8,6 +8,7 @@ import {
   resolveFoldRange,
 } from '../extensions/headingFold'
 import type { HeadingInfo, HeadingUiSnapshot } from '../types'
+import { PM_SCROLL_MARGIN, revealCaret } from './inputSurface/navigation/scroll'
 
 type LogPush = (event: string, detail: string) => void
 
@@ -20,6 +21,14 @@ type CreateOutlineNavigationControllerOptions = {
   noteTypewriterProgrammaticJump?: () => void
   /** 見出し折りたたみトグル直前（UI / shortcut / クリック） */
   noteTypewriterFoldToggleJump?: () => void
+}
+
+export type ScrollToPosOptions = {
+  /**
+   * false: 本文・入力欄へ focus を移さず、選択と scroll だけを行う（検索の一致への移動。入力の方式に依らない。
+   * PUBLICATION-EXPORT-S1 の (7) と PIS-SEARCH-ENTER）。省略・true は今どおり focus する（アウトライン・付箋など）。
+   */
+  readonly focus?: boolean
 }
 
 export function createOutlineNavigationController({
@@ -37,7 +46,7 @@ export function createOutlineNavigationController({
   toggleHeadingFold: (pos: number) => void
   getFoldedHeadingPositions: () => Set<number>
   unfoldAll: () => void
-  scrollToPos: (pos: number) => void
+  scrollToPos: (pos: number, options?: ScrollToPosOptions) => void
   getHeadingPreview: (pos: number) => string
   jumpToPreviousHeading: () => boolean
   jumpToNextHeading: () => boolean
@@ -93,7 +102,15 @@ export function createOutlineNavigationController({
     emitFoldChange()
   }
 
-  function scrollToPos(pos: number): void {
+  /**
+   * `options.focus === false` のとき、本文・入力欄へ focus を移さない。focus すると、以前の入力方式では Tiptap の focus が
+   * requestAnimationFrame で本文へ、PIS では focus command が同期で入力欄へ focus し、検索欄は `setTimeout(0)` で focus を
+   * 取り戻すので、その間に押した Enter が本文・入力欄に届いて段落が分かれていた（続けて押した 2 回目の Enter。非干渉の起動で
+   * 確かめた）。focus の後に行っていた caret の reveal（以前の入力方式は PM の `scrollIntoView`、PIS は `caretReveal.ts`）は、
+   * DOM の選択が本文・入力欄にないと行われないので、どちらの方式も PM と同じ規則（`scrollMargin` 5 px）の `revealCaret` で行う。
+   * timer・rAF は足さない。
+   */
+  function scrollToPos(pos: number, options: ScrollToPosOptions = {}): void {
     noteTypewriterProgrammaticJump?.()
     const docSize = editor.state.doc.content.size
     const safePos = Math.max(0, Math.min(pos, docSize))
@@ -112,7 +129,8 @@ export function createOutlineNavigationController({
       const resolvedPos = editor.state.doc.resolve(safePos)
       const selection = Selection.near(resolvedPos, 1)
       editor.view.dispatch(editor.state.tr.setSelection(selection).scrollIntoView())
-      editor.commands.focus()
+      const focus = options.focus !== false
+      if (focus) editor.commands.focus()
       const targetNode = editor.view.nodeDOM(safePos)
       const targetElement =
         targetNode instanceof Element
@@ -126,6 +144,10 @@ export function createOutlineNavigationController({
 
       if (blockTarget) {
         blockTarget.scrollIntoView({ block: 'start', inline: 'nearest' })
+      }
+      if (!focus) {
+        const head = editor.state.selection.head
+        revealCaret(editor.view, editor.view.coordsAtPos(head, 1), head, { margin: PM_SCROLL_MARGIN })
       }
     } catch {
       // pos may be unreachable in some edge cases; silently ignore.

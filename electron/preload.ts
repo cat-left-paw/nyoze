@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { SingleDocumentTextExportPayload, SingleDocumentTextExportResult } from './singleDocumentTextExportPayload'
+import type { SingleDocumentAozoraOptions, SingleDocumentMarkdownTextOptions } from '../src/editor-core/export/singleDocumentTextExport'
 import {
   INPUT_STRATEGY_CHANNEL,
   INPUT_STRATEGY_NONE,
@@ -10,11 +12,6 @@ import type { UiLanguageMode } from '../src/settings/types'
 import type { NyozeNotesStore } from '../src/project/noteStore'
 import type { ProvisionalNoteCleanupRequest } from '../src/project/provisionalNoteCleanup'
 import type { TrackedNoteReconciliationRequest } from '../src/project/noteLifecycleTracking'
-import type {
-  HtmlTemplatePart,
-  WebBookAssetFailure,
-  WebBookAssetRequest,
-} from '../src/editor-core/export/webBookAssetPlan'
 import type {
   PageViewerSnapshotPayload,
   PageViewerSnapshotRequest,
@@ -108,34 +105,6 @@ function readE2eBootstrapTheme(): {
     return null
   }
 }
-
-/**
- * P3-A1a: 作者限定 pilot（局所 IME slot safety shell）の availability。
- *
- * **`NYOZE_E2E` を pilot gate として再利用しない。** E2E 診断入口とは独立した
- * hidden env（`NYOZE_LOCAL_IME_PILOT`、`electron/localImePilotGate.ts` が正本）で、
- * exact `'1'` 以外はすべて OFF。preload は sandbox 実行で `app.isPackaged` を
- * 判定できないため、main の同期 IPC を**必須条件**にする（main 側でも packaged 時に
- * env を落としているので二重防御）。
- *
- * renderer へ渡すのは main が認めた read-only boolean だけで、任意設定・本文・path・
- * session state は一切載せない。settings.json / localStorage へも保存しない。
- */
-function resolveLocalImePilotAvailable(): boolean {
-  if (process.env.NYOZE_LOCAL_IME_PILOT !== '1') return false
-  try {
-    return ipcRenderer.sendSync('localImePilot:isAvailable') === true
-  } catch {
-    // 応答が取れない場合は安全側で無効。
-    return false
-  }
-}
-
-const localImePilotBridge = resolveLocalImePilotAvailable()
-  ? {
-      available: true as const,
-    }
-  : undefined
 
 /**
  * PIS-S10-ENTRY1a: 入力の方式のread-onlyな固定値。
@@ -330,6 +299,9 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
       options?: {
         expectedStat?: { mtimeMs: number; size: number } | null
         allowConflictOverwrite?: boolean
+        /** DOCUMENT-AUTOSAVE1: 自動保存だけが渡す（手動の保存は省略 = 毎回バックアップ）。 */
+        backup?: 'always' | 'spaced'
+        automatic?: boolean
       },
     ) =>
       ipcRenderer.invoke('fs:writeFile', filePath, content, options) as Promise<
@@ -369,111 +341,17 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         filePath?: string
         backupWarning?: string
       }>,
-    exportAozoraText: (text: string, suggestedPath?: string) =>
-      ipcRenderer.invoke('dialog:exportAozoraText', { text, suggestedPath }) as Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>,
-    exportLeMEMarkdown: (text: string, suggestedPath?: string) =>
-      ipcRenderer.invoke('dialog:exportLeMEMarkdown', { text, suggestedPath }) as Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>,
-    exportDendenMarkdown: (text: string, suggestedPath?: string) =>
-      ipcRenderer.invoke('dialog:exportDendenMarkdown', { text, suggestedPath }) as Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>,
-      exportWebBook: (
-        template: readonly HtmlTemplatePart[],
-        assetRequests: readonly WebBookAssetRequest[],
-        documentPath: string | undefined,
-        authorPaletteSnapshot: { pageColor: string; textColor: string; headingColor: string },
-        typographySnapshot: {
-          headingFont: 'same-as-body' | 'mincho' | 'gothic'
-          headingAlignHorizontal: 'start' | 'center' | 'end'
-          headingAlignVertical: 'start' | 'center' | 'end'
-          headingMarginAfter: number
-          headingFontScale: number
-          headingDividerLevels: {
-            h1: boolean
-            h2: boolean
-            h3: boolean
-            h4: boolean
-            h5: boolean
-            h6: boolean
-          }
-        },
-        autoTcySnapshot: {
-          enabled: boolean
-          numbersOnly: boolean
-          minDigits: number
-          maxDigits: number
-        },
-        suggestedPath?: string,
-        outputProfile: 'singleHtml' | 'package' = 'singleHtml',
-        capacityWarningsAcknowledged = false,
-      ) =>
-      ipcRenderer.invoke('dialog:exportWebBook', {
-        template,
-        assetRequests,
-        documentPath,
-        authorPaletteSnapshot,
-        typographySnapshot,
-        autoTcySnapshot,
-        suggestedPath,
-        outputProfile,
-        capacityWarningsAcknowledged,
-      }) as Promise<{
-      saved: boolean
-      filePath?: string
-      backupWarning?: string
-      errorKind?:
-        | 'validation'
-        | 'parent-missing'
-        | 'permission'
-        | 'disk-full'
-        | 'write-failed'
-        | 'canceled'
-        | 'source-document-unavailable'
-        | 'asset-error'
-        | 'html-too-large'
-        | 'needs-capacity-confirm'
-      errorMessage?: string
-      assetFailures?: WebBookAssetFailure[]
-      capacity?: import('./webBookCapacity').WebBookCapacityReport
-    }>,
+    exportAozoraText: (payload: SingleDocumentTextExportPayload<SingleDocumentAozoraOptions>) =>
+      ipcRenderer.invoke('dialog:exportAozoraText', payload) as Promise<SingleDocumentTextExportResult>,
+    exportLeMEMarkdown: (payload: SingleDocumentTextExportPayload<SingleDocumentMarkdownTextOptions>) =>
+      ipcRenderer.invoke('dialog:exportLeMEMarkdown', payload) as Promise<SingleDocumentTextExportResult>,
+    exportDendenMarkdown: (payload: SingleDocumentTextExportPayload<SingleDocumentMarkdownTextOptions>) =>
+      ipcRenderer.invoke('dialog:exportDendenMarkdown', payload) as Promise<SingleDocumentTextExportResult>,
     exportBook: (request: {
       filePath: string
       selector: { bookId: string } | { bookName: string }
-      format: 'leme' | 'denden' | 'aozora' | 'webBook'
+      /** PUBLICATION-EXPORT-PV-4c: 編集の窓からの Book の書き出しは、テキストの 3 形式だけ（Web Book・EPUB・PDF はプレビューの窓）。 */
+      format: 'leme' | 'denden' | 'aozora'
       options?: {
         boundary?: {
           insertPageBreakBetweenChapters?: boolean
@@ -496,45 +374,46 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         includeBookInfo?: boolean
         includeChapterInfo?: boolean
         showRoleLabels?: boolean
-        webBook?: {
-          includeDocumentInfo?: boolean
-          includeTableOfContents?: boolean
-          tableOfContentsMaxLevel?: number
-          showRoleLabels?: boolean
-          includeChapterInfo?: boolean
-          breakAfterDocumentInfo?: boolean
-          documentInfoTitlePage?: boolean
-          documentInfoTitlePageWritingMode?: 'inherit' | 'vertical-rl' | 'horizontal-tb'
-          documentInfoTitlePageLayout?: 'normal' | 'center'
-          writingMode?: 'vertical-rl' | 'horizontal-tb'
-          outputProfile?: 'singleHtml' | 'package'
-        }
-        authorPaletteSnapshot?: { pageColor: string; textColor: string; headingColor: string }
-        typographySnapshot?: {
-          headingFont: 'same-as-body' | 'mincho' | 'gothic'
-          headingAlignHorizontal: 'start' | 'center' | 'end'
-          headingAlignVertical: 'start' | 'center' | 'end'
-          headingMarginAfter: number
-          headingFontScale: number
-          headingDividerLevels: {
-            h1: boolean
-            h2: boolean
-            h3: boolean
-            h4: boolean
-            h5: boolean
-            h6: boolean
-          }
-        }
-        autoTcySnapshot?: {
-          enabled: boolean
-          numbersOnly: boolean
-          minDigits: number
-          maxDigits: number
-        }
-        /** WB-IMG-3A: UX-only soft capacity ack for this attempt. */
-        capacityWarningsAcknowledged?: boolean
       }
     }) => ipcRenderer.invoke('dialog:exportBook', request) as Promise<import('./bookExportOperation').BookExportIpcResult>,
+  },
+  manuscriptCount: {
+    countDocument: (request: import('../src/editor-core/export/singleDocumentExportRequest').SingleDocumentExportRequest) =>
+      ipcRenderer.invoke('manuscriptCount:document', request) as Promise<import('./manuscriptCountOperation').DocumentManuscriptCountResult>,
+    countBook: (filePath: string, request: import('./manuscriptCountOperation').BookManuscriptCountRequest) =>
+      ipcRenderer.invoke('manuscriptCount:book', filePath, request) as Promise<import('./manuscriptCountOperation').BookManuscriptCountResult>,
+  },
+  /**
+   * PUBLICATION-EXPORT-PV-1a・PV-1b: PDF のプレビューの窓を開く。単体の文書は PDF の書き出しの要求と同じ形（設定は設定の欄の
+   * 値と開いたときのタブ）、Book は対象の Book と設定の欄の値。main は編集の窓の main frame からだけ受け、厳密に検査する。
+   * プレビューの窓の操作の channel は、ここには無い（プレビューの窓の専用の preload だけが持つ）。
+   */
+  exportPreview: {
+    openDocument: (payload: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewDocumentOpenPayload) =>
+      ipcRenderer.invoke('exportPreview:openDocument', payload) as Promise<import('./exportPreviewMain').ExportPreviewOpenResult>,
+    openBook: (payload: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewBookOpenPayload) =>
+      ipcRenderer.invoke('exportPreview:openBook', payload) as Promise<import('./exportPreviewMain').ExportPreviewOpenResult>,
+    /**
+     * PV-1b: main からの頼み（プレビューの「原稿を読み直す」の写し・「既定として保存」）。答えは `respond` で、頼みの id を
+     * 付けて返す。main は、頼んだ窓の main frame から来た、知っている id の最初の答えだけを受ける。
+     */
+    onRequest: (callback: (request: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewEditorRequest) => void) => {
+      const channel = 'exportPreview:editorRequest'
+      const handler = (_event: Electron.IpcRendererEvent, request: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewEditorRequest) => {
+        callback(request)
+      }
+      ipcRenderer.on(channel, handler)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+      }
+    },
+    respond: (response: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewEditorResponse) => {
+      ipcRenderer.send('exportPreview:editorResponse', response)
+    },
+    /** PV-1b: プレビューを開いたときのタブが閉じられた・別の文書に置き換わった（表示のための知らせ）。 */
+    notifySourceClosed: (tab: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewSourceTab) => {
+      ipcRenderer.send('exportPreview:sourceClosed', tab)
+    },
   },
   shell: {
     openExternal: (url: string) =>
@@ -555,14 +434,15 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         'menu:export-aozora-text',
         'menu:export-leme-markdown',
         'menu:export-denden-markdown',
-        'menu:export-web-book',
+        'menu:export-preview',
         'menu:export-book-leme',
         'menu:export-book-denden',
         'menu:export-book-aozora',
-        'menu:export-book-web-book',
+        'menu:export-book-preview',
         'menu:page-viewer',
         'menu:book-page-viewer',
         'menu:view-settings',
+        'menu:manuscript-count',
         'menu:manage-libraries',
         'menu:open-manual',
         'menu:show-shortcuts',
@@ -603,6 +483,28 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
       ipcRenderer.invoke('settings:read') as Promise<Record<string, unknown> | null>,
     write: (data: Record<string, unknown>) =>
       ipcRenderer.invoke('settings:write', data) as Promise<boolean>,
+  },
+  // DIAG-LOG1: 診断ログ。出来事を送る口は `record` の 1 つ（main が許可の一覧で確かめ、送り手の窓から `p` を決める）。
+  // `clear` は表示設定の「いまある診断情報を消す」だけ。記録の失敗で renderer の動きを変えないよう、送れなくても投げない。
+  recovery: {
+    write: (request: unknown) => ipcRenderer.invoke('recovery:write', request),
+    clear: (request: unknown) => ipcRenderer.invoke('recovery:clear', request),
+    // RECOVERY-RESTORE1: 控えから戻す。渡すのは main が一覧のために作った `id` と、新しい文書の `documentInstanceId` だけ。
+    list: () => ipcRenderer.invoke('recovery:list'),
+    open: (request: unknown) => ipcRenderer.invoke('recovery:open', request),
+    adopt: (request: unknown) => ipcRenderer.invoke('recovery:adopt', request),
+    trash: (request: unknown) => ipcRenderer.invoke('recovery:trash', request),
+    openFolder: () => ipcRenderer.invoke('recovery:openFolder'),
+  },
+  diagnostics: {
+    record: (event: string, fields?: Record<string, unknown>) => {
+      try {
+        ipcRenderer.send('diagnostics:record', event, fields)
+      } catch {
+        // 送れない値（複製できない値）でも、何もしない。
+      }
+    },
+    clear: () => ipcRenderer.invoke('diagnostics:clear') as Promise<boolean>,
   },
   appInfo: {
     windowsStore: Boolean(process.windowsStore),
@@ -770,10 +672,22 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         ipcRenderer.removeListener(channel, handler)
       }
     },
+    /**
+     * DOCUMENT-AUTOSAVE1: この窓の閉じる流れ（未保存の確認 → 保存・破棄 → 閉じる）が始まった（true）・
+     * 窓を閉じずに終わった（false）。編集画面は、その間は自動保存を始めない。答えは返さない。
+     */
+    onCloseFlow: (callback: (open: boolean) => void) => {
+      const channel = 'app:closeFlow'
+      const handler = (_event: Electron.IpcRendererEvent, payload: { open?: unknown }) => {
+        if (typeof payload?.open === 'boolean') callback(payload.open)
+      }
+      ipcRenderer.on(channel, handler)
+      return () => {
+        ipcRenderer.removeListener(channel, handler)
+      }
+    },
   },
   e2e: e2eBridge,
-  // P3-A1a: 作者限定 pilot の read-only capability。非 available 時は undefined。
-  localImePilot: localImePilotBridge,
   // PIS-S10-ENTRY1a: 入力の方式のread-onlyな固定値（mainが正本）。
   inputStrategy,
   // EDITOR-RUBY-OVERLAY-P1: 製品の既定の表示。非packagedの切る指定のときは存在しない。

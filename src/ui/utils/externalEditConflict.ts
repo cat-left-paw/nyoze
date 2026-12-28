@@ -8,7 +8,13 @@ export type ConflictKind = 'modified' | 'deleted'
 export type ConflictAwareWriteFileOptions = {
   expectedStat?: SavedFileStatValue | null
   allowConflictOverwrite?: boolean
+  /** DOCUMENT-AUTOSAVE1: 自動保存だけが渡す。手動の保存は省略（main の既定 = 毎回バックアップ）。 */
+  backup?: 'always' | 'spaced'
+  /** DOCUMENT-AUTOSAVE1: 自動保存の書き込み（main の記録のためだけ）。 */
+  automatic?: boolean
 }
+
+export type AutomaticWriteFileOptions = { backup: 'always' | 'spaced' }
 
 /**
  * R3.5-2: SaveErrorKind mirrors electron/atomicSave.ts SaveErrorKind so the
@@ -51,12 +57,18 @@ export function detectExternalEditConflict(
 export function buildConflictAwareWriteFileOptions(
   baseline: SavedFileStat,
   allowConflictOverwrite = false,
+  automatic?: AutomaticWriteFileOptions,
 ): ConflictAwareWriteFileOptions | undefined {
-  if (!baseline && !allowConflictOverwrite) return undefined
+  if (!baseline && !allowConflictOverwrite && !automatic) return undefined
 
   const options: ConflictAwareWriteFileOptions = {}
   if (baseline) options.expectedStat = baseline
   if (allowConflictOverwrite) options.allowConflictOverwrite = true
+  // 手動の保存（`automatic` なし）の options は今までと同じ形のまま。
+  if (automatic) {
+    options.backup = automatic.backup
+    options.automatic = true
+  }
   return options
 }
 

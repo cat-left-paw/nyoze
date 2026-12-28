@@ -31,7 +31,7 @@ export type OwnerPreeditContext = {
 
 /** Owner-neutral editing port. Document-action integration is reserved for S6. */
 export interface EditOwner {
-  readonly kind: 'host' | 'local-window'
+  readonly kind: 'host'
   readonly identity: string
   snapshotInsertion(): OwnerInsertionSnapshot | null
   proveSnapshot(snapshot: OwnerInsertionSnapshot): boolean

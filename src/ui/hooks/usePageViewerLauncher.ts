@@ -1,4 +1,5 @@
 import { useCallback, useMemo, type RefObject } from 'react'
+import { useExportDocumentActionGate } from './useExportDocumentActionGate'
 import type { EditorCoreHandle } from '../../editor-core/types'
 import type { EditorTab } from './useAppUiState'
 import type {
@@ -84,6 +85,7 @@ type PageViewerAppearanceInput = {
 }
 
 type UsePageViewerLauncherInput = {
+  onRecoveryOutput?: (kind: 'viewer') => void
   coreRef: RefObject<EditorCoreHandle | null>
   flushDeferredUiSync?: (reason: string) => unknown
   activeTab: EditorTab
@@ -268,6 +270,7 @@ export function buildPageViewerAppearanceSnapshot({
  */
 export function usePageViewerLauncher({
   coreRef,
+  onRecoveryOutput,
   flushDeferredUiSync,
   activeTab,
   internalDocActive,
@@ -282,11 +285,19 @@ export function usePageViewerLauncher({
   frontmatterShowTranslators,
   frontmatterShowRoleLabels,
 }: UsePageViewerLauncherInput) {
+  // PUBLICATION-EXPORT-S1: 組み込みの文書と document-action barrier の判定（保存と同じ）。本文を読む前に 1 回見る。
+  // ページビューアは、今どおり Source Mode・Paragraph Plain の判定を持たない（`EXPORT_GATE_REFUSES_PLAIN_MODE`）。
+  const checkExportGate = useExportDocumentActionGate('page-viewer', {
+    internalDocActive,
+    sourceModeActive: false,
+    paragraphPlainActive: false,
+  })
   const openPageViewer = useCallback(async () => {
-    if (internalDocActive) return
+    if (checkExportGate().kind !== 'ready') return
     const bridge = window.nyozeBridge?.pageViewer?.openSnapshot
     if (!bridge) return
     flushDeferredUiSync?.('page-viewer-open')
+    onRecoveryOutput?.('viewer')
     const markdown = coreRef.current?.peekMarkdown()
     if (markdown === undefined) return
 
@@ -343,6 +354,7 @@ export function usePageViewerLauncher({
       uiTheme: capturePageViewerUiThemeSnapshotFromMainWindow(),
     })
   }, [
+    onRecoveryOutput,
     flushDeferredUiSync,
     activeTab.frontmatterFields,
     activeTab.title,
@@ -368,7 +380,7 @@ export function usePageViewerLauncher({
     frontmatterShowRoleLabels,
     frontmatterShowTranslators,
     frontmatterVisible,
-    internalDocActive,
+    checkExportGate,
     selectedFont,
     writingMode,
   ])

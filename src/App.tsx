@@ -1,6 +1,11 @@
 import { useParagraphPlainCloseGuard } from "./ui/hooks/useParagraphPlainCloseGuard";
 import { hasDocumentCloseChanges, withParagraphPlainCloseContribution } from "./ui/utils/documentCloseGuard";
+import { useRightPaneLeaveGuard } from "./ui/hooks/useRightPaneLeaveGuard";
+import { requestRightPaneLeave } from "./ui/utils/rightPaneDraftGuard";
+import { focusPlainEditingField } from "./ui/utils/plainEditingFieldFocus";
 import { useSourceModeDraftGuard } from "./ui/hooks/useSourceModeDraftGuard";
+import { useRecoverySnapshots } from "./ui/hooks/useRecoverySnapshots";
+import { useDocumentAutoSave } from "./ui/hooks/useDocumentAutoSave";
 import { useSaveTargetIdentity } from "./ui/hooks/useSaveTargetIdentity";
 import { canFinalizeDocumentSave, type DocumentIdentity, type SaveIdentityRefusal } from "./ui/utils/saveTargetIdentity";
 import { isSameCommandAvailability } from "./ui/utils/commandAvailabilityEqual";
@@ -93,13 +98,11 @@ import { useParagraphReparseCommand } from "./ui/hooks/useParagraphReparseComman
 import { useAozoraTextExport } from "./ui/hooks/useAozoraTextExport";
 import { useLeMEMarkdownExport } from "./ui/hooks/useLeMEMarkdownExport";
 import { useDendenMarkdownExport } from "./ui/hooks/useDendenMarkdownExport";
-import { useWebBookExport } from "./ui/hooks/useWebBookExport";
 import { usePageViewerLauncher } from "./ui/hooks/usePageViewerLauncher";
 import { useBookPageViewerLauncher } from "./ui/hooks/useBookPageViewerLauncher";
 import { useExternalExportOptionsRouting } from "./ui/hooks/useExternalExportOptionsRouting";
 import { useBookExport } from "./ui/hooks/useBookExport";
 import { useBookExportResultDetailsPrompt } from "./ui/hooks/useBookExportResultDetailsPrompt";
-import { useWebBookCapacityConfirmPrompt } from "./ui/hooks/useWebBookCapacityConfirmPrompt";
 import { useBookExportMenuAvailability } from "./ui/hooks/useBookExportMenuAvailability";
 import { useGlobalShortcuts } from "./ui/hooks/useGlobalShortcuts";
 import { useUndoRedoRouting } from "./ui/hooks/useUndoRedoRouting";
@@ -109,11 +112,10 @@ import { useImeProfiler } from "./ui/hooks/useImeProfiler";
 import type { ImeProfilerSessionSummary } from "./ui/hooks/useImeProfiler";
 import { useImePhaseAUpdateGate } from "./ui/hooks/useImePhaseAUpdateGate";
 import { useImePhaseBRubySuspend } from "./ui/hooks/useImePhaseBRubySuspend";
-import { isLocalImeDocumentActionAllowed, isLocalImeDocumentActionPending, requestLocalImeDocumentAction } from "./editor-core/features/localImeDocumentActionBarrier";
-import { getLocalImeDraftDirtyNotice } from "./editor-core/features/localImePilotRuntime";
-import { useLocalImeDraftDirtyTabId } from "./ui/hooks/useLocalImeDraftDirty";
-import { runLocalImeUiTransitionCommand } from "./ui/utils/localImeUiTransitionPreflight";
-import { runLocalImeHostCommand } from "./ui/utils/localImeHostCommandPreflight";
+import { isDocumentActionAllowed, isDocumentActionPending, requestDocumentAction } from "./editor-core/features/documentActionBarrier";
+import { readNoLocalImeDraftDirtyNotice } from "./ui/hooks/documentLeaveSafety";
+import { runUiTransitionCommand } from "./ui/utils/uiTransitionPreflight";
+import { runHostCommand } from "./ui/utils/hostCommandPreflight";
 import {
   appendImeProfilerJsonLogEntry,
   readImeProfilerJsonLogs,
@@ -121,7 +123,7 @@ import {
 } from "./ui/hooks/imeProfilerJsonLog";
 import { useTabManager, MAX_OPEN_TABS } from "./ui/hooks/useTabManager";
 import { useEditorSession } from "./ui/hooks/useEditorSession";
-import { applySuccessfulSaveToCloseTab, prepareSaveBeforeCloseTabsSnapshot, saveAllDirtyTabsBeforeCloseDetailed, saveTabWithSaveAsDetailed } from "./ui/hooks/saveBeforeClose";
+import { applySuccessfulSaveToCloseTab, describeSaveBeforeCloseStop, prepareSaveBeforeCloseTabsSnapshot, saveAllDirtyTabsBeforeCloseDetailed, saveTabWithSaveAsDetailed } from "./ui/hooks/saveBeforeClose";
 import type { ActiveTabSaveOutcome } from "./ui/hooks/saveBeforeClose";
 import {
   EMPTY_COMMAND_AVAILABILITY,
@@ -170,8 +172,15 @@ import {
 } from "./ui/components/SaveFailureModal";
 import { BackupWarningNotice } from "./ui/components/BackupWarningNotice";
 import { ExportOptionsModal } from "./ui/components/ExportOptionsModal";
+import { useExportPreviewLauncher } from "./ui/hooks/useExportPreviewLauncher";
+import { useManuscriptCount } from "./ui/hooks/useManuscriptCount";
+import { ManuscriptCountModal } from "./ui/components/ManuscriptCountModal";
+import { RecoveryRestoreModal } from "./ui/components/RecoveryRestoreModal";
+import { useRecoveryRestore } from "./ui/hooks/useRecoveryRestore";
+import { clearSaveAsHint, resolveSaveAsDefaultPath } from "./ui/utils/saveAsDefaultPath";
+import { useExportPreviewEditorPort } from "./ui/hooks/useExportPreviewEditorPort";
+import { usePdfPresets } from "./ui/hooks/usePdfPresets";
 import { BookExportResultDetailsModal } from "./ui/components/BookExportResultDetailsModal";
-import { WebBookCapacityConfirmModal } from "./ui/components/WebBookCapacityConfirmModal";
 import {
   buildConflictAwareWriteFileOptions,
   detectExternalEditConflict,
@@ -189,8 +198,8 @@ import { countBodyCharacters as countDocumentBodyCharacters } from "./ui/utils/c
 // BETA-SP11: EOL fidelity — 保存時に元の改行種別へ戻す
 import { applyEol } from "./editor-core/io/eolHelper";
 import { awaitSaveCompletionHoldForE2e, awaitSavedStatPatchHoldForE2e } from "./ui/utils/savedStatPatchLatchForE2e";
-import { beginSaveDocumentFirstWins, buildExpectedDiskMarkdown, type SaveDocumentTarget } from "./ui/utils/saveDocumentFirstWins";
-import { shouldEnableAutoTcyDisplay } from "./editor-core/features/autoTcy";
+import { beginSaveDocumentFirstWins, buildExpectedDiskMarkdown, captureSaveDocumentTarget, type SaveDocumentTarget } from "./ui/utils/saveDocumentFirstWins";
+import { shouldEnableAutoTcyDisplay } from "./editor-core/io/autoTcy";
 import { isEditingFocusVacant } from "./editor-core/features/editingFocusOwnerRestore";
 import { resolveCaretColor, resolveUiThemeAccentColor } from "./theme/caretColor";
 import { PromptModal } from "./ui/components/PromptModal";
@@ -230,6 +239,7 @@ import { MissingFileNotesSection } from "./ui/components/MissingFileNotesSection
 import { useMissingFileNotes } from "./ui/hooks/useMissingFileNotes";
 import { useNoteFileRelocation } from "./ui/hooks/useNoteFileRelocation";
 import { useNoteAnchorProtectionNotice } from "./ui/hooks/useNoteAnchorProtectionNotice";
+import { useSelectionCharacterCountStore } from "./ui/hooks/useSelectionCharacterCountStore";
 import { noteAnchorIdsRemoved } from "./project/noteLifecycleTracking";
 import { useExplorerMetadataBridge } from "./ui/hooks/useExplorerMetadataBridge";
 import { useActiveFileProjectMembership } from "./ui/hooks/useActiveFileProjectMembership";
@@ -241,10 +251,8 @@ import { ToolbarChapterNavContainer } from "./ui/components/ToolbarChapterNavCon
 import { EditorChapterBoundaryNavContainer } from "./ui/components/EditorChapterBoundaryNavContainer";
 import { SearchBar } from "./ui/components/SearchBar";
 import { ImeProfilerHud } from "./ui/components/ImeProfilerHud";
-import { LocalImePilotHud } from "./ui/components/LocalImePilotHud";
-import { useLocalImePilot } from "./ui/hooks/useLocalImePilot";
-import { useLocalImeExperimentalPreview } from "./ui/hooks/useLocalImeExperimentalPreview";
-import { InputMethodNotice } from "./ui/components/InputMethodSwitchNotice";
+import { useInputMethodSetting } from "./ui/hooks/useInputMethodSetting";
+import { InputMethodSwitchNotice } from "./ui/components/InputMethodSwitchNotice";
 import { InputSurfaceDocumentActionNotice } from "./ui/components/InputSurfaceDocumentActionNotice";
 import { useInputSurfaceDocumentShortcuts } from "./ui/hooks/useInputSurfaceDocumentShortcuts";
 import { allowInputSurfaceDocumentMutation, isInputSurfacePayloadBearing } from "./editor-core/features/inputSurface/documentAction";
@@ -430,6 +438,9 @@ function App() {
 
   const uiSyncBoundary = useDeferredUiSyncBoundary();
   const ui = useAppUiState({ coreRef, flushDeferredCoreUiSync: uiSyncBoundary.flush, invalidateDeferredCoreUiSnapshot: uiSyncBoundary.invalidateSnapshot });
+  const { planner: recoveryPlanner, setting: recoverySetting } = useRecoverySnapshots(ui, coreRef, sourceModeController);
+  const { recovery, autoSave, autoSaveSetting } = useDocumentAutoSave(ui, coreRef, sourceModeController, recoveryPlanner);
+  const { setRightPaneTab, blocksWindowClose: rightPaneBlocksWindowClose } = useRightPaneLeaveGuard(ui);
   const { readTabs, readActiveTabId, documentIdentity } = ui;
   const paragraphPlainClose = useParagraphPlainCloseGuard(coreRef, readActiveTabId, (message) => ui.showLineBreakPolicyNotice(message, false));
 
@@ -504,12 +515,8 @@ function App() {
     logSummary: ui.imeProfilerLogSummary,
     onSessionSummary: handleImeProfilerSessionSummary,
   });
-  // P3-A1a: 作者限定 pilot。hidden gate が閉じていれば null で HUD の DOM も出ない。
-  const localImePilot = useLocalImePilot();
-  // PUBLIC-ENTRY1: Local Window Experimental（既定OFF、capabilityはmain authority）。
-  const localImeExperimentalPreview = useLocalImeExperimentalPreview({
-    preferenceEnabled: ui.experimentalLocalImeEnabled,
-    setPreferenceEnabled: ui.setExperimentalLocalImeEnabled,
+  // 入力の方式の設定の入口（PIS。capabilityはmain authority、希望の方式は互換設定`classicInputEnabled`）。
+  const inputMethodSetting = useInputMethodSetting({
     preeditDisplay: ui.experimentalInputSurfacePreeditDisplay, setPreeditDisplay: ui.setExperimentalInputSurfacePreeditDisplay,
     uiLanguageMode: ui.uiLanguageMode,
   });
@@ -628,7 +635,7 @@ function App() {
   } = useProvisionalNotes({
     tabs: ui.tabs, activeDocument: { tabId: ui.activeTabId, filePath: ui.activeTab.filePath },
     recalcDirtyFromCore: ui.recalcDirtyFromCore, discardParagraphPlain: () => coreRef.current?.discardParagraphPlainIfActive(),
-    showNotice: (message) => showNoteAnchorNoticeRef.current?.(message),
+    showNotice: (message) => showNoteAnchorNoticeRef.current?.(message), blocksWindowClose: rightPaneBlocksWindowClose,
     refreshNoteViews: () => { void refreshNoteAnchorPreviews(); void refreshDocumentNotes(); },
   });
 
@@ -675,18 +682,19 @@ function App() {
     ui.showEditorInlineHint,
   );
 
-  const search = useSearchUiState({ coreRef });
+  const replaceBlocked = ui.fullPlainEditActive || ui.paragraphPlainModeActive;
+  const search = useSearchUiState({ coreRef, replaceBlocked });
   // P2-G2b: armed 局所 IME slot 中の window shortcut (Mod+F / Mod+H) は、既存
   // document-action barrier を通してから Search UI を 1 回だけ開く（composing /
   // busy / recovery-required 中は開かない。fallback しない）。toolbar の Search
   // ボタン（search.openSearch を直接使う既存導線）はこの preflight の対象外。
   const handleOpenSearchShortcut = useCallback(() => {
-    runLocalImeUiTransitionCommand("search-open", () => {
+    runUiTransitionCommand("search-open", () => {
       search.openSearch();
     });
   }, [search]);
   const handleOpenSearchReplaceShortcut = useCallback(() => {
-    runLocalImeUiTransitionCommand("search-replace-open", () => {
+    runUiTransitionCommand("search-replace-open", () => {
       if (ui.activeTab.internalDocId) {
         search.openSearch();
         return;
@@ -738,7 +746,7 @@ function App() {
   // ActiveTabSaveOutcome を構成する。
   const saveDocumentDetailRef = useRef<SaveDocumentDetail | null>(null);
   const deferredSaveDocumentRef = useRef<
-    ((forceSaveAs: boolean, target?: SaveDocumentTarget, localImeDocumentActionPrepared?: boolean, proveBeforeDiskWrite?: () => boolean) => Promise<boolean>) | null
+    ((forceSaveAs: boolean, target?: SaveDocumentTarget, documentActionPrepared?: boolean, proveBeforeDiskWrite?: () => boolean) => Promise<boolean>) | null
   >(null);
 
   const toggleParagraphPlainMode = useCallback(() => {
@@ -748,7 +756,7 @@ function App() {
     // 移すため、未確定 payload があるうちは切り替えない。P2-G2b でもこの実経路
     // （barrier → toggleParagraphPlainMode）をそのまま対象固定する。既存の
     // paragraph-plain-toggle barrier 自体は変更しない。
-    if (!isLocalImeDocumentActionAllowed("paragraph-plain-toggle")) return;
+    if (!isDocumentActionAllowed("paragraph-plain-toggle")) return;
     uiSyncBoundary.flush("paragraph-plain-toggle");
     const core = coreRef.current;
     if (!core) return;
@@ -761,15 +769,16 @@ function App() {
   // document-action barrier を通してから 1 回だけ切り替える（composing / busy /
   // recovery-required 中は切り替えない。fallback しない）。
   const handleToggleLeftPane = useCallback(() => {
-    runLocalImeUiTransitionCommand("pane-toggle-left", () => {
+    runUiTransitionCommand("pane-toggle-left", () => {
       setLeftPaneOpen((v) => !v);
     });
   }, [setLeftPaneOpen]);
   const handleToggleRightPane = useCallback(() => {
-    runLocalImeUiTransitionCommand("pane-toggle-right", () => {
+    runUiTransitionCommand("pane-toggle-right", () => {
+      if (rightPaneOpen && requestRightPaneLeave()) return;
       setRightPaneOpen((v) => !v);
     });
-  }, [setRightPaneOpen]);
+  }, [rightPaneOpen, setRightPaneOpen]);
   const handleInputSurfaceDisplayChanged = useCallback(() => {
     coreRef.current?.scheduleVisualFocusCurrentLineUpdate(); coreRef.current?.refreshInputSurfaceDisplay();
   }, []);
@@ -780,7 +789,7 @@ function App() {
   const handleCtxHeading = useCallback(
     (level: number) => {
       if (ui.activeTab.internalDocId) return;
-      runLocalImeHostCommand("host-command-heading", () => coreRef.current?.toggleHeading(level));
+      runHostCommand("host-command-heading", () => coreRef.current?.toggleHeading(level));
     },
     [ui.activeTab.internalDocId],
   );
@@ -845,14 +854,16 @@ function App() {
 
   // P3-A1-PERF1: timelineがactiveな局所IME確定dispatch中だけ、既知UI同期を
   // 計測する。capture OFF / 通常編集では内部portがそのままrunを返す。
-  const runLocalImePerfSpan = useCallback(<T,>(span: "markdown-serialize" | "app-derived-ui", run: () => T): T => {
+  const runEditorPerfSpan = useCallback(<T,>(span: "markdown-serialize" | "app-derived-ui", run: () => T): T => {
     const core = coreRef.current;
-    return core ? core.runWithLocalImePerfSpan(span, run) : run();
+    return core ? core.runWithEditorPerfSpan(span, run) : run();
   }, []);
 
   const performFullCoreUiSync = useCallback(() => {
-    const currentMarkdown = runLocalImePerfSpan("markdown-serialize", () => coreRef.current?.peekMarkdown());
-    return runLocalImePerfSpan("app-derived-ui", () => {
+    const started = performance.now();
+    const currentMarkdown = runEditorPerfSpan("markdown-serialize", () => coreRef.current?.peekMarkdown());
+    if (currentMarkdown !== undefined) recovery.fullSync(currentMarkdown, undefined, performance.now() - started);
+    return runEditorPerfSpan("app-derived-ui", () => {
       const synchronized = onCoreUpdate(currentMarkdown);
       if (synchronized && currentMarkdown !== undefined) uiSyncBoundary.publishSnapshot(ui.activeTab, currentMarkdown);
       syncCommandAvailability();
@@ -866,17 +877,18 @@ function App() {
     });
   }, [
     coreRef,
-    onCoreUpdate,
+    onCoreUpdate, recovery,
     ui.activeTab, uiSyncBoundary,
-    runLocalImePerfSpan,
+    runEditorPerfSpan,
     syncCommandAvailability,
   ]);
 
   const performLightCoreUiSync = useCallback(() => {
+    recovery.changed();
     return onCoreUpdateLight();
     // syncCommandAvailability intentionally omitted during light sync (IME composition).
     // Toolbar state is not needed while composing; it is flushed on compositionend via full sync.
-  }, [onCoreUpdateLight]);
+  }, [onCoreUpdateLight, recovery]);
   const {
     handleCoreLog: handleImePhaseALog,
     handleCoreUpdate: handleImePhaseAUpdate,
@@ -943,15 +955,15 @@ function App() {
     // expensive in long documents and unnecessary mid-composition.
     // Full sync fires on compositionend via performFullCoreUiSync.
     if (imeComposingRef.current) return;
-    runLocalImePerfSpan("app-derived-ui", () => {
+    runEditorPerfSpan("app-derived-ui", () => {
       onCoreSelectionUpdate();
       syncCommandAvailability();
     });
-  }, [imeComposingRef, onCoreSelectionUpdate, runLocalImePerfSpan, syncCommandAvailability]);
+  }, [imeComposingRef, onCoreSelectionUpdate, runEditorPerfSpan, syncCommandAvailability]);
 
   const handleCoreUpdate = useCallback((docChanged?: boolean) => {
     uiSyncBoundary.invalidateSnapshot();
-    runLocalImePerfSpan("app-derived-ui", () => {
+    runEditorPerfSpan("app-derived-ui", () => {
       handleImeProfilerUpdate();
       handleImePhaseAUpdate(docChanged);
       syncAnchoredNoteIds();
@@ -960,7 +972,7 @@ function App() {
     handleImePhaseAUpdate,
     handleImeProfilerUpdate,
     uiSyncBoundary,
-    runLocalImePerfSpan,
+    runEditorPerfSpan,
     syncAnchoredNoteIds,
   ]);
 
@@ -1040,13 +1052,14 @@ function App() {
       try {
         const stat = await window.nyozeBridge?.fs?.getFileStat?.(filePath).catch(() => null);
         const result = await open(stat ? { mtimeMs: stat.mtimeMs, size: stat.size } : null);
+        if (succeeded(result) && focusPlainEditingField(documentIdentity.readSource() ? sourceModeController : null, handoffFrom)) return result;
         if (succeeded(result)) coreRef.current?.focusCurrentEditingOwner(handoffFrom);
         return result;
       } catch {
         return "failed";
       }
     },
-    [flushImeCompositionSideEffects],
+    [flushImeCompositionSideEffects, documentIdentity, sourceModeController],
   );
 
   const {
@@ -1197,12 +1210,13 @@ function App() {
 
   useEffect(() => {
     coreRef.current?.nudgeDecorationsRefresh();
-  }, [ui.visualFocusBlockHighlightEnabled, ui.visualFocusDimNonFocusedBlocksEnabled]);
+  }, [ui.visualFocusBlockHighlightEnabled]);
 
   useEffect(() => {
     coreRef.current?.scheduleVisualFocusCurrentLineUpdate();
   }, [
     ui.visualFocusCurrentLineHighlightEnabled,
+    ui.visualFocusDimNonFocusedBlocksEnabled,
     ui.visualFocusCurrentLineHighlightColor,
     ui.visualFocusCurrentLineHighlightOpacity,
   ]);
@@ -1231,10 +1245,12 @@ function App() {
   useEffect(() => {
     const onWindowBlur = () => {
       flushImeCompositionSideEffects("window-blur");
+      recovery.blurred();
     };
     const onVisibilityChange = () => {
       if (document.visibilityState !== "hidden") return;
       flushImeCompositionSideEffects("visibility-hidden");
+      recovery.hidden();
     };
     const onBeforeUnload = () => {
       flushImeCompositionSideEffects("beforeunload");
@@ -1249,7 +1265,7 @@ function App() {
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
   }, [
-    flushImeCompositionSideEffects,
+    flushImeCompositionSideEffects, recovery,
     ui.imePhaseAEnabled,
     ui.imePhaseBRubySuspendEnabled,
   ]);
@@ -1258,14 +1274,14 @@ function App() {
   // 設定が有効なときしか登録されない（既定は両方 OFF）ため、未確定 payload の
   // 保護だけは無条件の独立 effect にする。session が無ければ常に ready。
   useEffect(() => {
-    const onBeforeUnloadForLocalIme = (event: BeforeUnloadEvent) => {
-      if (isLocalImeDocumentActionAllowed("beforeunload")) return;
+    const onBeforeUnloadForDocumentAction = (event: BeforeUnloadEvent) => {
+      if (isDocumentActionAllowed("beforeunload")) return;
       event.preventDefault();
       event.returnValue = "";
     };
-    window.addEventListener("beforeunload", onBeforeUnloadForLocalIme);
+    window.addEventListener("beforeunload", onBeforeUnloadForDocumentAction);
     return () => {
-      window.removeEventListener("beforeunload", onBeforeUnloadForLocalIme);
+      window.removeEventListener("beforeunload", onBeforeUnloadForDocumentAction);
     };
   }, []);
 
@@ -1319,7 +1335,7 @@ function App() {
     // forceReset まで進むため、未確定 payload があるときに通すと原稿が消える。
     // fullPlain と同じく flag を立てずに戻り、mismatch を残したまま再適用を保留する。
     if (isInputSurfacePayloadBearing()) return;
-    if (!isLocalImeDocumentActionAllowed("ruby-visibility-reload")) return;
+    if (!isDocumentActionAllowed("ruby-visibility-reload")) return;
     flushImeCompositionSideEffects("ruby-toggle");
     const md = core.saveMarkdown();
     const previousRubyEnabled = core.isRubyEnabled();
@@ -1441,19 +1457,22 @@ function App() {
   );
 
   const saveIdentity = useSaveTargetIdentity(ui, coreRef, sourceModeController, detail => { saveDocumentDetailRef.current = detail; });
+  autoSave.bind({ reconcileNotes: reconcileNotesAfterSave, complete: saveIdentity.complete, refreshActiveStat: refreshActiveDocumentStat, patchSavedStat: fetchAndPatchSavedStat });
   const saveDocument = useCallback(
     async (
-      forceSaveAs: boolean, targetTabOverride?: SaveDocumentTarget, localImeDocumentActionPrepared = false, proveBeforeDiskWrite?: () => boolean,
-    ): Promise<boolean> => {
+      forceSaveAs: boolean, pressedTarget?: SaveDocumentTarget, documentActionPrepared = false, proveBeforeDiskWrite?: () => boolean,
+    ): Promise<boolean> => autoSave.gate.runManualSave(async () => {
       saveDocumentDetailRef.current = null;
       const active = saveIdentity.active();
       if (!active) return saveIdentity.refuse('target-missing');
+      // DOCUMENT-AUTOSAVE1: 保存先は押した時点で固定し、進行中の自動保存の終わりを待ってから stat と本文を読む。
+      const targetTabOverride = autoSave.gate.isWriting() ? await autoSave.gate.settledWith(captureSaveDocumentTarget(pressedTarget, active)) : pressedTarget;
       const {
         capturedTarget, targetTabId, currentFilePath, currentTabTitle, currentSavedStat,
         lastKnownSavedMarkdown, tabEol, isInternalDoc,
       } = beginSaveDocumentFirstWins(targetTabOverride, readActiveTabId(), active, readTabs());
       const targetIdentity: DocumentIdentity = { tabId: targetTabId, documentInstanceId: capturedTarget.documentInstanceId ?? saveIdentity.row(targetTabId)?.documentInstanceId ?? "" };
-      if (!localImeDocumentActionPrepared && !isLocalImeDocumentActionAllowed("save-document", () => {
+      if (!documentActionPrepared && !isDocumentActionAllowed("save-document", () => {
         void deferredSaveDocumentRef.current?.(forceSaveAs, capturedTarget, true, proveBeforeDiskWrite);
       })) {
         saveDocumentDetailRef.current = { canceled: true };
@@ -1522,9 +1541,8 @@ function App() {
           // STICKY-NOTE-DISCARD-CONSISTENCY1 / LIFECYCLE1: disk write 成功後、保存本文の anchor の有無で
           // provisional を durable に、仮の削除を deleted / open に確定する。
           await awaitSaveCompletionHoldForE2e();
-          await reconcileNotesAfterSave({ tabId: targetTabId, filePath: savedFilePath, markdown: mdToWrite });
-          saveIdentity.complete(targetIdentity, md);
-          await Promise.all([refreshActiveDocumentStat(savedFilePath, targetIdentity), fetchAndPatchSavedStat(targetTabId, savedFilePath, targetIdentity)]);
+          // DOCUMENT-AUTOSAVE1: 付箋 → clean → stat の完了の処理は、自動保存と共有する 1 つの定義（documentSaveCompletion.ts）。
+          await autoSave.completeManualSave({ identity: targetIdentity, filePath: savedFilePath, markdown: md, diskMarkdown: mdToWrite });
           showBackupWarningIfPresent(backupWarning);
           saveDocumentDetailRef.current = { backupWarning, savedFilePath };
           return true;
@@ -1539,13 +1557,15 @@ function App() {
             saveDocumentDetailRef.current = { canceled: true };
             return false;
           }
-          const defaultPath = currentFilePath ?? currentTabTitle ?? "document.md";
+          const hinted = readTabs().find((tab) => tab.id === targetTabId);
+          const defaultPath = resolveSaveAsDefaultPath({ filePath: currentFilePath, title: currentTabTitle, saveAsHint: hinted?.saveAsHint });
           if (!authorizeDiskWrite()) return false;
           const saveAsResult = await bridge.saveAs(mdToWrite, defaultPath);
           if (saveAsResult?.saved && saveAsResult.filePath) {
             saveIdentity.patch(targetIdentity, {
               title: getPathBaseName(saveAsResult.filePath),
               filePath: saveAsResult.filePath,
+              ...clearSaveAsHint(hinted),
             });
             const result = await finalizeSuccessfulSave(
               saveAsResult.filePath,
@@ -1745,17 +1765,15 @@ function App() {
       URL.revokeObjectURL(url);
       saveIdentity.complete(targetIdentity, md);
       return true;
-    },
+    }),
     [
-      fetchAndPatchSavedStat, saveIdentity, documentIdentity, readActiveTabId, readTabs,
+      autoSave, saveIdentity, documentIdentity, readActiveTabId, readTabs,
       flushImeCompositionSideEffects,
       markNoteAnchorsDetachedByEdit, syncAnchoredNoteIds,
       notifyFileExplorerFileSaved,
-      refreshActiveDocumentStat,
       requestConflictAction,
       hasProvisionalNotesForDocument,
       requestSaveFailureAction,
-      reconcileNotesAfterSave,
       showBackupWarningIfPresent,
       sourceModeController,
       ui,
@@ -1770,22 +1788,25 @@ function App() {
   // export hook itself (each already knows its own format).
   const {
     prompt: externalExportOptionsPrompt, resolveInitialSelection, confirmExportOptions,
-    cancelExportOptions,
+    cancelExportOptions, saveDefault: saveExternalExportOptionsDefault, readSavedSelection: readSavedExportSelection,
     requestDocumentExportOptions,
     requestBookExportOptions: requestBookExportOptionsForBook,
   } = useExternalExportOptionsRouting();
 
-  // Aozora / LeME export hooks share an identical input surface (active doc,
-  // plain-mode gates, notice + save-failure plumbing, options confirm UI).
+  // 単体の文書のテキスト書き出しとプレビューで、文書の写しを作るための入口を共有する。
   const documentExportInput = {
+    onRecoveryOutput: recovery.startingOutput,
     coreRef,
+    readTabs,
+    readActiveTabId,
+    readEditorDocument: documentIdentity.readEditor,
+    flushDeferredUiSync: flushImeCompositionSideEffects,
     activeTab: ui.activeTab,
     internalDocActive: Boolean(ui.activeTab.internalDocId),
     fullPlainEditActive: ui.fullPlainEditActive,
     paragraphPlainModeActive: ui.paragraphPlainModeActive,
     uiLanguageMode: ui.uiLanguageMode,
-    // HTML系 export は現在の実効書字方向を `HtmlExportOptions` /
-    // `WebBookExportOptions` へ渡す。青空文庫風 / LeME / でんでんのhookは使わない。
+    // 各入口の S1 の要求に、現在の実効書字方向を入れる。
     writingMode: ui.writingMode,
     showGlobalNotice: (message: string) => ui.showLineBreakPolicyNotice(message, false),
     showEditorInlineHint: ui.showEditorInlineHint,
@@ -1804,21 +1825,8 @@ function App() {
     showBookExportResultDetails,
     closeBookExportResultDetails,
   } = useBookExportResultDetailsPrompt();
-  const {
-    capacity: webBookCapacityConfirm,
-    requestCapacityConfirm,
-    resolveCapacityConfirm,
-  } = useWebBookCapacityConfirmPrompt();
-  const { exportActiveDocument: exportWebBookDocument } =
-    useWebBookExport({
-      ...documentExportInput,
-      docColorSettings: ui.docColorSettings,
-      docHeadingFont: ui.docHeadingFont,
-      displaySettings: ui.displaySettings,
-      showBookExportResultDetails,
-      requestCapacityConfirm,
-    });
   const { openPageViewer } = usePageViewerLauncher({
+    onRecoveryOutput: recovery.startingOutput,
     coreRef,
     flushDeferredUiSync: flushImeCompositionSideEffects,
     activeTab: ui.activeTab,
@@ -1835,6 +1843,7 @@ function App() {
     frontmatterShowRoleLabels: ui.frontmatterShowRoleLabels,
   });
   const { openBookPageViewer } = useBookPageViewerLauncher({
+    onRecoveryOutput: recovery.startingOutput,
     activeTab: ui.activeTab,
     internalDocActive: Boolean(ui.activeTab.internalDocId),
     uiLanguageMode: ui.uiLanguageMode,
@@ -1855,6 +1864,7 @@ function App() {
   });
 
   const bookExportInput = {
+    onRecoveryOutput: recovery.startingOutput,
     activeTab: ui.activeTab,
     internalDocActive: Boolean(ui.activeTab.internalDocId),
     uiLanguageMode: ui.uiLanguageMode,
@@ -1863,15 +1873,46 @@ function App() {
     showBackupWarningIfPresent,
     requestSaveFailureAction,
     requestBookExportOptions: requestBookExportOptionsForBook,
-    writingMode: ui.writingMode, // Book HTML / Web Book: options.*.writingMode.
-    docColorSettings: ui.docColorSettings,
-    docHeadingFont: ui.docHeadingFont,
-    displaySettings: ui.displaySettings,
     showBookExportResultDetails,
-    requestCapacityConfirm,
   };
-  const { exportBookAsLeME, exportBookAsDenden, exportBookAsAozora, exportBookAsWebBook } =
+  // PUBLICATION-EXPORT-PV-4c: 編集の窓の書き出しの対話はテキストの 3 形式だけ。Web Book・EPUB・PDF は、下の
+  // プレビューの窓（「PDF・EPUB・Web Book に書き出す…」）の「出力」だけ。
+  const { exportBookAsLeME, exportBookAsDenden, exportBookAsAozora } =
     useBookExport(bookExportInput);
+  // PUBLICATION-EXPORT-PV-1a: PDF のプレビューの窓（保存してある PDF の設定で、組み上がりを見る。読むだけ）。
+  const pdfPresets = usePdfPresets();
+  const { handleMenuCommand: handleExportPreviewMenuCommand, previewSourceRef: exportPreviewSourceRef } = useExportPreviewLauncher({
+    ...documentExportInput,
+    displaySettings: ui.displaySettings,
+    docFontPreset: ui.docFontPreset,
+    selectedFont: ui.selectedFont,
+    docHeadingFont: ui.docHeadingFont, docColorSettings: ui.docColorSettings,
+    defaultLineBreakPolicy: ui.defaultLineBreakPolicy,
+    readTabs,
+    readActiveTabId,
+    readEditorDocument: documentIdentity.readEditor,
+    flushDeferredUiSync: flushImeCompositionSideEffects,
+    readSavedPdfSelection: (scope) => readSavedExportSelection({ scope, format: "pdf" }), readSavedWebBookSelection: (scope) => readSavedExportSelection({ scope, format: "webBook" }), readSavedEpubSelection: (scope) => readSavedExportSelection({ scope, format: "epub" }),
+    readPdfPresets: pdfPresets.readPresets,
+  });
+  const { state: manuscriptCountState, close: closeManuscriptCount, handleMenuCommand: handleManuscriptCountMenuCommand } = useManuscriptCount({
+    ...documentExportInput,
+    defaultLineBreakPolicy: ui.defaultLineBreakPolicy,
+    readTabs, readActiveTabId, readEditorDocument: documentIdentity.readEditor,
+    flushDeferredUiSync: flushImeCompositionSideEffects,
+  });
+  // PUBLICATION-EXPORT-PV-1b: プレビューの「原稿を読み直す」の写し・「既定として保存」に答え、開いたときのタブを見張る。
+  useExportPreviewEditorPort({
+    ...documentExportInput,
+    tabs: ui.tabs, displaySettings: ui.displaySettings, docHeadingFont: ui.docHeadingFont, docColorSettings: ui.docColorSettings,
+    readTabs,
+    readActiveTabId,
+    readEditorDocument: documentIdentity.readEditor,
+    flushDeferredUiSync: flushImeCompositionSideEffects,
+    saveDefault: saveExternalExportOptionsDefault,
+    previewSourceRef: exportPreviewSourceRef,
+    pdfPresets,
+  });
   const bookPageViewerToolbarAvailability = useBookExportMenuAvailability({
     activeTab: ui.activeTab,
     internalDocActive: Boolean(ui.activeTab.internalDocId),
@@ -1943,9 +1984,10 @@ function App() {
   const confirmContinueWithUnsavedChanges = useCallback(
     async (options?: {
       forcePrompt?: boolean;
+      onDiscard?: () => void;
       saveTargetTab?: SaveDocumentTarget;
-      localImeDocumentActionPrepared?: boolean; proveBeforeDiskWrite?: () => boolean;
-    }): Promise<boolean> => {
+      documentActionPrepared?: boolean; proveBeforeDiskWrite?: () => boolean;
+    }): Promise<boolean> => autoSave.gate.holdDuring(async () => {
       flushImeCompositionSideEffects("confirm-document-leave");
       const target = options?.saveTargetTab ?? saveIdentity.active();
       if (!target) return saveIdentity.refuse('target-missing');
@@ -1957,16 +1999,17 @@ function App() {
         // STICKY-NOTE-DISCARD-CONSISTENCY1: 明示的な破棄なので、この document の
         // 未保存 anchor に対応する provisional note だけを取り除いてから離脱する。
         // cleanup が失敗したら fail-closed（離脱を成功扱いにしない）。
+        options?.onDiscard?.(); autoSave.gate.discarding(expected);
         return await discardProvisionalNotesForLeave({
           tabId: target.id,
           filePath: target.filePath,
         });
       }
-      const saved = await deferredSaveDocumentRef.current?.(false, { ...target, documentInstanceId: expected.documentInstanceId }, options?.localImeDocumentActionPrepared, options?.proveBeforeDiskWrite);
+      const saved = await deferredSaveDocumentRef.current?.(false, { ...target, documentInstanceId: expected.documentInstanceId }, options?.documentActionPrepared, options?.proveBeforeDiskWrite);
       return saved === true && canFinalizeDocumentSave(expected, saveIdentity.row(target.id)) && saveIdentity.isClean(target.id);
-    },
+    }),
     [
-      discardProvisionalNotesForLeave,
+      autoSave, discardProvisionalNotesForLeave,
       requestUnsavedContinueAction,
       saveIdentity,
       flushImeCompositionSideEffects,
@@ -2040,7 +2083,8 @@ function App() {
     requestUnsavedContinueAction, () => coreRef.current?.peekMarkdown() ?? null);
   const guardSourceModeDraftFn = sourceDraftGuard.guard;
 
-  const localImeDraftDirtyTabId = useLocalImeDraftDirtyTabId(ui.activeTabId); const tabManager = useTabManager({
+  const tabManager = useTabManager({
+    recovery,
     coreRef, documentIdentity, readActiveTabId,
     tabs: ui.tabs, readSynchronizedTabs: () => uiSyncBoundary.readTabs(readTabs(), readActiveTabId()),
     activeTabId: ui.activeTabId,
@@ -2064,15 +2108,16 @@ function App() {
     captureEditorScroll,
     resetEditorScroll,
     restoreEditorScroll,
-    defaultWritingMode: ui.defaultWritingMode, effectiveWritingMode: ui.writingMode,
+    defaultWritingMode: ui.defaultWritingMode,
     defaultLineBreakPolicy: ui.defaultLineBreakPolicy,
-    guardSourceModeDraft: guardSourceModeDraftFn,
-    localImeDraftDirtyOwnerTabId: localImeDraftDirtyTabId, hasActiveDocumentUncommittedDraft, readLocalImeDraftDirtyNotice: getLocalImeDraftDirtyNotice, flushDeferredUiSync: flushImeCompositionSideEffects, prepareLocalImeDocumentAction: (reason) => requestLocalImeDocumentAction(reason), isLocalImeDocumentActionPending,
+    guardSourceModeDraft: guardSourceModeDraftFn, hasUnappliedSourceDraft: sourceDraftGuard.hasDraft,
+    localImeDraftDirtyOwnerTabId: null, hasActiveDocumentUncommittedDraft, readLocalImeDraftDirtyNotice: readNoLocalImeDraftDirtyNotice, flushDeferredUiSync: flushImeCompositionSideEffects, prepareDocumentAction: (reason) => requestDocumentAction(reason), isDocumentActionPending,
   });
 
   const {
     flush: flushEditorSession,
     getStatusForE2e: getEditorSessionStatusForE2e,
+    status: editorSessionStatus,
   } = useEditorSession({
     documentIdentity, coreReady: editorCoreReady,
     settingsReady: ui.settingsSyncReady,
@@ -2094,6 +2139,7 @@ function App() {
     },
     onActiveContentLoaded: setActiveDocumentCharacterCount,
   });
+  const recoveryRestore = useRecoveryRestore({ ui, planner: recovery, hydrated: editorSessionStatus.hydrated, openRecoveredInTab: tabManager.openRecoveredInTab });
 
   const sendBugReport = useCallback(async () => {
     const ok = await window.nyozeBridge?.shell?.openExternal(BUG_REPORT_URL);
@@ -2183,7 +2229,7 @@ function App() {
     membershipPending: activeFileMembership.pending,
     documentContext: documentContextInfo,
     setRightPaneOpen,
-    setRightPaneTab: ui.setRightPaneTab,
+    setRightPaneTab,
     setDisplaySettingsOpen: ui.setDisplaySettingsOpen,
     isDirty: ui.activeTab.dirty,
     saveDocument,
@@ -2286,14 +2332,15 @@ function App() {
     reloadLibraryRegistryForE2e: reloadLibraryRegistry,
     inspectSpecialInlineAdjacentCaretPm: () => coreRef.current?.inspectSpecialInlineAdjacentCaretPm() ?? null,
     peekCoreMarkdownForE2e: () => coreRef.current?.peekMarkdown() ?? null,
-    routeLocalImeEditMenuCommandForE2e: (op) => coreRef.current?.routeLocalImeEditMenuCommand(op) ?? null, runEditorUndoRedoForE2e: (op) => op === 'undo' ? coreRef.current?.undo() ?? false : coreRef.current?.redo() ?? false,
-    getLocalImeLocalWindowSnapshotForE2e: () => coreRef.current?.getLocalImeLocalWindowSnapshotForE2e() ?? null, getLocalImeNavigationPerformanceSnapshotForE2e: () => coreRef.current?.getLocalImeNavigationPerformanceSnapshotForE2e() ?? null, getHostImeCompositionActiveForE2e: () => coreRef.current?.isHostImeComposing() ?? false, setLocalImeLocalWindowFailureForE2e: (failure) => coreRef.current?.setLocalImeLocalWindowFailureForE2e(failure), injectLocalImeLocalWindowRestartStartFailureForE2e: (kind) => coreRef.current?.injectLocalImeLocalWindowRestartStartFailureForE2e(kind), dispatchLocalImeLocalWindowHostContentChangeForE2e: (kind) => coreRef.current?.dispatchLocalImeLocalWindowHostContentChangeForE2e(kind) ?? false, setLocalImeLocalWindowSelectionForE2e: (anchor, head) => coreRef.current?.setLocalImeLocalWindowSelectionForE2e(anchor, head) ?? false, dispatchLocalImeLocalWindowGrowthForE2e: (additionalBlocks, text) => coreRef.current?.dispatchLocalImeLocalWindowGrowthForE2e(additionalBlocks, text) ?? false,
+    routeEditMenuCommandForE2e: (op) => coreRef.current?.routeEditMenuCommand(op) ?? null, runEditorUndoRedoForE2e: (op) => op === 'undo' ? coreRef.current?.undo() ?? false : coreRef.current?.redo() ?? false,
+    getNavigationPerformanceSnapshotForE2e: () => coreRef.current?.getNavigationPerformanceSnapshotForE2e() ?? null, getHostImeCompositionActiveForE2e: () => coreRef.current?.isHostImeComposing() ?? false,
     openOrFocusShortcutReferenceTab: tabManager.openOrFocusShortcutReferenceTab,
     documentLeaveTabsForE2e: { tabs: ui.tabs, activeTabId: ui.activeTabId, switchTo: tabManager.switchTab, add: tabManager.addNewTab, close: tabManager.closeTab },
     getEditorSessionStatusForE2e,
     readDocumentStateDiagnosticsForE2e: () => coreRef.current?.readDocumentStateDiagnosticsForE2e() ?? null,
     injectDocumentStateRestoreFailureForE2e: (kind) => coreRef.current?.injectDocumentStateRestoreFailureForE2e(kind),
     readSourcePreservationDiagnosticsForE2e: () => coreRef.current?.readSourcePreservationDiagnosticsForE2e() ?? null,
+    readExportReadSettingsForE2e: () => (coreRef.current ? { lineBreakPolicy: coreRef.current.getLineBreakPolicy(), markdownOptions: { ...coreRef.current.getDocumentMarkdownOptions() }, enableRuby: coreRef.current.isRubyEnabled() } : null),
     setPseudoCaretEnabledForE2e: ui.setPseudoCaretEnabled,
     setPseudoCaretThicknessForE2e: ui.setPseudoCaretThickness,
     setPseudoCaretBlinkEnabledForE2e: ui.setPseudoCaretBlinkEnabled,
@@ -2310,7 +2357,11 @@ function App() {
     if (!bridge?.onMenuCommand) return;
     return bridge.onMenuCommand((command: string) => {
       // P2-G1b: Edit Undo / Redo / Select All は専用 hook へ委譲（詳細は hook 内）。
-      if (editMenuHandleChannelRef.current(command)) return;
+      if (
+        editMenuHandleChannelRef.current(command) ||
+        handleManuscriptCountMenuCommand(command) ||
+        handleExportPreviewMenuCommand(command)
+      ) return;
       switch (command) {
         case "menu:new-document": {
           flushImeCompositionSideEffects("menu-new-document");
@@ -2345,9 +2396,6 @@ function App() {
         case "menu:export-denden-markdown":
           void exportDendenMarkdownDocument();
           break;
-        case "menu:export-web-book":
-          void exportWebBookDocument();
-          break;
         case "menu:export-book-leme":
           void exportBookAsLeME();
           break;
@@ -2356,9 +2404,6 @@ function App() {
           break;
         case "menu:export-book-aozora":
           void exportBookAsAozora();
-          break;
-        case "menu:export-book-web-book":
-          void exportBookAsWebBook();
           break;
         case "menu:page-viewer":
           void openPageViewer();
@@ -2397,11 +2442,10 @@ function App() {
     exportAozoraTextDocument,
     exportLeMEMarkdownDocument,
     exportDendenMarkdownDocument,
-    exportWebBookDocument,
     exportBookAsLeME,
     exportBookAsDenden,
     exportBookAsAozora,
-    exportBookAsWebBook,
+    handleExportPreviewMenuCommand, handleManuscriptCountMenuCommand,
     openPageViewer,
     openBookPageViewer,
     sendBugReport,
@@ -2411,7 +2455,7 @@ function App() {
     showTabLimitNotice,
   ]);
 
-  const anyTabDirty = hasDocumentCloseChanges({ tabDirty: ui.tabs.some(t => t.dirty), paragraphPlainPending: paragraphPlainClose.dirtyTabId !== null, localImeDraft: localImeDraftDirtyTabId !== null, deferredSync: false });
+  const anyTabDirty = hasDocumentCloseChanges({ tabDirty: ui.tabs.some(t => t.dirty), paragraphPlainPending: paragraphPlainClose.dirtyTabId !== null, localImeDraft: false, deferredSync: false });
   useEffect(() => {
     const setDirty = window.nyozeBridge?.appState?.setDocumentDirty;
     if (typeof setDirty !== "function") return;
@@ -2454,9 +2498,10 @@ function App() {
       return;
     }
     return appState.onRequestSaveBeforeClose((requestId) => {
+      if (rightPaneBlocksWindowClose()) { appState.reportSaveBeforeClose(requestId, false); return; }
       const hadDeferredSync = hasPendingDeferredSync();
       // SAVE-BEFORE-CLOSE1: barrier前のdraft owner / identityをready後snapshotへ同期継承する。
-      const preparedSnapshot = prepareSaveBeforeCloseTabsSnapshot({ activeTabId: ui.activeTabId, localImeDraftDirtyOwnerTabId: localImeDraftDirtyTabId, readLocalImeDraftDirtyNotice: getLocalImeDraftDirtyNotice, prepareLocalImeDocumentAction: () => requestLocalImeDocumentAction("save-before-close"), readTabsAfterBarrier: () => { flushImeCompositionSideEffects("save-before-close"); return hadDeferredSync ? reconcileDeferredUiCloseTabs(ui.tabs, ui.activeTabId, coreRef.current?.peekMarkdown()) : ui.tabs; }, readActiveTabIdAfterBarrier: () => ui.activeTabId, readLocalImeDraftDirtyOwnerTabIdAfterBarrier: () => localImeDraftDirtyTabId, isLocalImeDocumentActionPending });
+      const preparedSnapshot = prepareSaveBeforeCloseTabsSnapshot({ activeTabId: ui.activeTabId, localImeDraftDirtyOwnerTabId: null, readLocalImeDraftDirtyNotice: readNoLocalImeDraftDirtyNotice, prepareDocumentAction: () => requestDocumentAction("save-before-close"), readTabsAfterBarrier: () => { flushImeCompositionSideEffects("save-before-close"); return hadDeferredSync ? reconcileDeferredUiCloseTabs(ui.tabs, ui.activeTabId, coreRef.current?.peekMarkdown()) : ui.tabs; }, readActiveTabIdAfterBarrier: () => ui.activeTabId, readLocalImeDraftDirtyOwnerTabIdAfterBarrier: () => null, isDocumentActionPending });
       if (!preparedSnapshot.ok) { appState.reportSaveBeforeClose(requestId, false); return; }
       const closeBridge = {
         writeFile: bridge.writeFile,
@@ -2475,7 +2520,7 @@ function App() {
         // STICKY-NOTE-DISCARD-CONSISTENCY1 / LIFECYCLE1: non-active tab の disk write 成功も
         // durable save authority。同じ判定で provisional と仮の削除を確定する。
         const savedTab = closeTabs.find((t) => t.id === tabId);
-        pendingNoteReconciliations.push(reconcileNotesAfterSave({ tabId, filePath: savedTab?.filePath ?? null, markdown: md }).then(ok => { closeSave.complete(tabId, md); return ok; }));
+        pendingNoteReconciliations.push(reconcileNotesAfterSave({ tabId, filePath: savedTab?.filePath ?? null, markdown: md }).then(ok => { closeSave.complete(tabId, md); autoSave.manualSaveSucceeded(closeSave.identity(tabId)); return ok; }));
         const idx = closeTabs.findIndex((t) => t.id === tabId);
         if (idx !== -1) {
           closeTabs[idx] = { ...closeTabs[idx], dirty: false, markdownSnapshot: md };
@@ -2628,10 +2673,12 @@ function App() {
           return await attempt();
         }
         // conflict / canceled: close is aborted.
+        const stopped = describeSaveBeforeCloseStop(result, ui.uiLanguageMode);
+        if (stopped) ui.showLineBreakPolicyNotice(stopped, false, 9000);
         return false;
       };
 
-      void attempt()
+      void autoSave.gate.runCloseSave(closeTabs, attempt)
         .then(async (saved) => {
           // STICKY-NOTE-LIFECYCLE1: 本文は保存済みでも、付箋の確定（notes.json）に失敗したら
           // close を完了せず window を保つ（record は残り、次の保存で改めて確定する）。
@@ -2647,11 +2694,10 @@ function App() {
         .catch(() => appState.reportSaveBeforeClose(requestId, false));
     });
   }, [
-    saveDocument,
+    saveDocument, autoSave, rightPaneBlocksWindowClose,
     saveActiveTabForClose, saveIdentity, readTabs, readActiveTabId,
     ui.tabs,
     ui.activeTabId,
-    localImeDraftDirtyTabId,
     ui,
     fetchAndPatchSavedStat,
     showBackupWarningIfPresent,
@@ -2739,37 +2785,37 @@ function App() {
 
   const handleInsertHorizontalRule = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-horizontal-rule", () => coreRef.current?.insertHorizontalRule());
+    runHostCommand("host-command-horizontal-rule", () => coreRef.current?.insertHorizontalRule());
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleHeading = useCallback((level: number) => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-heading", () => coreRef.current?.toggleHeading(level));
+    runHostCommand("host-command-heading", () => coreRef.current?.toggleHeading(level));
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleBulletList = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-list", () => coreRef.current?.toggleBulletList());
+    runHostCommand("host-command-list", () => coreRef.current?.toggleBulletList());
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleOrderedList = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-list", () => coreRef.current?.toggleOrderedList());
+    runHostCommand("host-command-list", () => coreRef.current?.toggleOrderedList());
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleChecklist = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-list", () => coreRef.current?.toggleChecklist());
+    runHostCommand("host-command-list", () => coreRef.current?.toggleChecklist());
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleBlockquote = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-blockquote", () => coreRef.current?.toggleBlockquote());
+    runHostCommand("host-command-blockquote", () => coreRef.current?.toggleBlockquote());
   }, [ui.activeTab.internalDocId]);
 
   const handleToggleCodeBlock = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeHostCommand("host-command-code-block", () => coreRef.current?.toggleCodeBlock());
+    runHostCommand("host-command-code-block", () => coreRef.current?.toggleCodeBlock());
   }, [ui.activeTab.internalDocId]);
 
   const blockDirective = useBlockDirectiveCommands(coreRef, Boolean(ui.activeTab.internalDocId), syncCommandAvailability);
@@ -2780,14 +2826,14 @@ function App() {
   // 偶然の blur には依存しない。toolbar / context menu からも同じ経路を通る。
   const guardedOpenLinkPrompt = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeUiTransitionCommand("link-prompt-open", () => {
+    runUiTransitionCommand("link-prompt-open", () => {
       openLinkPrompt();
     });
   }, [openLinkPrompt, ui.activeTab.internalDocId]);
 
   const guardedOpenImagePrompt = useCallback(() => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeUiTransitionCommand("image-prompt-open", () => {
+    runUiTransitionCommand("image-prompt-open", () => {
       openImagePrompt();
     });
   }, [openImagePrompt, ui.activeTab.internalDocId]);
@@ -2796,7 +2842,7 @@ function App() {
   // 既存 UI-transition。ready 後にだけ開き、range は close 後の host selection。
   const guardedOpenNoteAnchorPrompt = useCallback((rangeOverride?: { from: number; to: number }) => {
     if (ui.activeTab.internalDocId) return;
-    runLocalImeUiTransitionCommand("note-anchor-prompt-open", () => {
+    runUiTransitionCommand("note-anchor-prompt-open", () => {
       void openNoteAnchorPrompt(rangeOverride);
     });
   }, [openNoteAnchorPrompt, ui.activeTab.internalDocId]);
@@ -3039,9 +3085,9 @@ function App() {
 
   const handleOpenThemeStudioPane = useCallback(() => {
     setRightPaneOpen(true);
-    ui.setRightPaneTab("theme");
+    setRightPaneTab("theme");
     ui.setDisplaySettingsOpen(false);
-  }, [setRightPaneOpen, ui]);
+  }, [setRightPaneOpen, setRightPaneTab, ui]);
 
   const handleRevealNoteInPanel = useCallback(
     (id: string) => {
@@ -3049,14 +3095,15 @@ function App() {
       if (ui.fullPlainEditActive || ui.paragraphPlainModeActive) return;
       setRightPaneOpen(true);
       // 付箋 UI は Notes タブへ分離済み。marker click は Notes タブを開く。
-      ui.setRightPaneTab("notes");
+      // 作品タブに保存していない下書きがあれば替えない（本文の側の動きはそのまま）。
+      if (!setRightPaneTab("notes")) return;
       ui.setDisplaySettingsOpen(false);
       setFocusedDocumentNoteId(id);
       // 同じ id でもイベントとして再通知し、reveal を必ず再発火させる。
       setFocusedDocumentNoteSerial((serial) => serial + 1);
       syncAnchoredNoteIds();
     },
-    [setRightPaneOpen, syncAnchoredNoteIds, ui],
+    [setRightPaneOpen, setRightPaneTab, syncAnchoredNoteIds, ui],
   );
 
   const handleDeleteOrphanNote = useCallback(
@@ -3318,6 +3365,7 @@ function App() {
       core?.setOnNoteAnchorReveal(null);
     };
   }, [handleRevealNoteInPanel]);
+  const selectionCharacterCountStore = useSelectionCharacterCountStore(coreRef, editorCoreReady); // EDITOR-SELECTION-CHARCOUNT1
   useNoteAnchorProtectionNotice({ coreRef, coreReady: editorCoreReady, uiLanguageMode: ui.uiLanguageMode, showEditorInlineHint: ui.showEditorInlineHint, onNoteAnchorsDetachedByEdit: markNoteAnchorsDetachedByEdit });
 
   useEffect(() => {
@@ -3541,7 +3589,7 @@ function App() {
     if (!saveIdentity.canOpenSource() || saveIdentity.active()?.internalDocId) return;
     // 局所 IME slot session barrier: Source Mode 開始は saveMarkdown() を正本に
     // するため、未確定 payload があるうちは開かない。
-    if (!isLocalImeDocumentActionAllowed("source-mode-open")) return;
+    if (!isDocumentActionAllowed("source-mode-open")) return;
     flushImeCompositionSideEffects("source-mode-open");
     const core = coreRef.current;
     if (!core) return;
@@ -3685,7 +3733,7 @@ function App() {
     if (ui.activeTab.internalDocId) return;
     // 局所 IME slot session barrier: writing-mode 切替は slot の前提（vertical-rl）
     // と layout を同時に変えるため、未確定 payload があるうちは通さない。
-    if (!isLocalImeDocumentActionAllowed("writing-mode-toggle")) return;
+    if (!isDocumentActionAllowed("writing-mode-toggle")) return;
     flushImeCompositionSideEffects("writing-mode-toggle");
     // Writing-mode toggle flips the scroll axis and changes layout entirely,
     // so raw scrollTop/scrollLeft restore lands on the wrong spot (usually
@@ -3701,10 +3749,6 @@ function App() {
       viewportAnchorTextOffset: anchor?.textOffset ?? null,
       viewportAnchorTextTotal: anchor?.textTotal ?? null,
     });
-    // LOCAL-WINDOW-PACKAGED-REARM-POLISH1: 設定 ON の継続中だけ、この明示切替を既存
-    // AUTOARM の bounded token にする。完了 authority は `--editor-writing-mode` を実際に
-    // 書く `useAppUiState` 側の同期点で、下の viewport 復元 rAF×2 は根拠にしない。
-    core?.beginLocalImeLocalWindowTransition("writing-mode");
     ui.toggleWritingMode();
     // Defer restore until after the new writing-mode CSS has been applied by
     // the browser. rAF×2 matches the existing closeFullPlainEdit pattern.
@@ -3776,7 +3820,6 @@ function App() {
   const editorTabActionsSlot = useEditorTabActionsSlot({
     ui,
     search,
-    localImeExperimentalPreview,
     flushCoreUiSync: flushImeCompositionSideEffects,
     toggleParagraphPlainMode,
     toggleFullPlainEdit,
@@ -3875,12 +3918,6 @@ function App() {
         fileExplorerClipboardSourcePath={fileExplorerClipboardSourcePath}
         fileExplorerOperationError={fileExplorerOperationError}
         activeDocumentInfo={activeDocumentInfo}
-        localImeStatusPresentation={{
-          settingVisible: localImeExperimentalPreview.settingVisible && !localImeExperimentalPreview.inputSurface,
-          // 状態iconは、設定の値ではなく実際の方式から出す（止められた切り替えの後も食い違わない）。
-          preferenceEnabled: localImeExperimentalPreview.effectiveEnabled,
-          needsAttention: localImeExperimentalPreview.productStatus === "attention",
-        }}
         canFileExplorerPaste={canFileExplorerPaste}
         tabs={ui.tabs}
         tabRoles={editorTabRoles}
@@ -3909,6 +3946,7 @@ function App() {
         rightPaneTab={ui.rightPaneTab}
         headings={ui.headings}
         activeHeadingStore={ui.activeHeadingStore}
+        selectionCharacterCountStore={selectionCharacterCountStore}
         foldedHeadingPositions={ui.foldedHeadingPositions}
         onDividerMouseDown={handleDividerMouseDown}
         onFileExplorerCreateNote={handleCreateNote}
@@ -3945,7 +3983,7 @@ function App() {
           applyAndCloseFullPlainEdit();
         }}
         onCloseFullPlainEdit={closeFullPlainEdit}
-        onSetRightPaneTab={ui.setRightPaneTab}
+        onSetRightPaneTab={setRightPaneTab}
         onToggleHeadingFold={ui.toggleOutlineHeadingFold}
         onRequestHeadingPreview={ui.requestOutlineHeadingPreview}
         onScrollToOutlineHeading={ui.scrollToOutlineHeading}
@@ -3963,7 +4001,7 @@ function App() {
           // してから host へ）、composing / stale / recovery では run しない（fail-closed）。
           if (ui.activeTab.internalDocId) return;
           if (ui.fullPlainEditActive || ui.paragraphPlainModeActive) return;
-          runLocalImeHostCommand("host-command-document-end-caret", () => {
+          runHostCommand("host-command-document-end-caret", () => {
             coreRef.current?.placeCaretAtDocumentEnd();
           });
         }}
@@ -3972,6 +4010,12 @@ function App() {
             open={search.state.open}
             replaceOpen={search.state.replaceOpen}
             replaceDisabled={Boolean(ui.activeTab.internalDocId)}
+            replaceBlockedReason={
+              replaceBlocked
+                ? createUiTextGetter(ui.uiLanguageMode)("editor.searchReplace.unavailableInPlainModes")
+                : null
+            }
+            queryDirty={search.state.queryDirty}
             query={search.state.query}
             replacement={search.state.replacement}
             caseSensitive={search.state.caseSensitive}
@@ -4237,19 +4281,16 @@ function App() {
       />
 
       <ExportOptionsModal prompt={externalExportOptionsPrompt} uiLanguageMode={ui.uiLanguageMode} resolveInitialSelection={resolveInitialSelection} onConfirm={confirmExportOptions} onCancel={cancelExportOptions} />
-      <WebBookCapacityConfirmModal
-        capacity={webBookCapacityConfirm}
-        uiLanguageMode={ui.uiLanguageMode}
-        onResolve={resolveCapacityConfirm}
-      />
       <BookExportResultDetailsModal state={bookExportResultDetails} uiLanguageMode={ui.uiLanguageMode} onClose={closeBookExportResultDetails} />
+      <RecoveryRestoreModal state={recoveryRestore} uiLanguageMode={ui.uiLanguageMode} />
+      <ManuscriptCountModal state={manuscriptCountState} uiLanguageMode={ui.uiLanguageMode} onClose={closeManuscriptCount} />
 
       <BackupWarningNotice
         message={backupWarningMessage}
         onDismiss={dismissBackupWarning}
       />
 
-      <InputMethodNotice preview={localImeExperimentalPreview} uiLanguageMode={ui.uiLanguageMode} />
+      <InputMethodSwitchNotice preview={inputMethodSetting} uiLanguageMode={ui.uiLanguageMode} />
       <InputSurfaceDocumentActionNotice uiLanguageMode={ui.uiLanguageMode} />
 
       <LibraryManagerModal
@@ -4258,7 +4299,8 @@ function App() {
       />
 
       <DisplaySettingsModal
-        localImeExperimentalPreview={localImeExperimentalPreview}
+        recoverySetting={recoverySetting} autoSaveSetting={autoSaveSetting}
+        inputMethodSetting={inputMethodSetting}
         open={ui.displaySettingsOpen}
         expandSectionOnOpen={ui.displaySettingsExpandSectionKey}
         onExpandSectionOnOpenConsumed={() => ui.setDisplaySettingsExpandSectionKey(null)}
@@ -4330,7 +4372,7 @@ function App() {
           ui.setPseudoCaretEnabled(DEFAULT_PSEUDO_CARET_ENABLED);
           ui.setPseudoCaretThickness(DEFAULT_PSEUDO_CARET_THICKNESS);
           ui.setPseudoCaretBlinkEnabled(DEFAULT_PSEUDO_CARET_BLINK_ENABLED);
-          localImeExperimentalPreview.onChangeEnabled(!!localImeExperimentalPreview.inputSurface);
+          inputMethodSetting.onChangeEnabled(!!inputMethodSetting.inputSurface);
           ui.setExperimentalInputSurfacePreeditDisplay(DEFAULT_EXPERIMENTAL_INPUT_SURFACE_PREEDIT_DISPLAY);
           ui.setParagraphPlainBehavior("fast");
           ui.setTypewriterModeEnabled(DEFAULT_TYPEWRITER_MODE_ENABLED);
@@ -4504,7 +4546,6 @@ function App() {
 
       <ImeProfilerHud snapshot={imeProfilerHudSnapshot} />
 
-      <LocalImePilotHud pilot={localImePilot} />
 
       <PromptModal
         promptModal={promptModal}

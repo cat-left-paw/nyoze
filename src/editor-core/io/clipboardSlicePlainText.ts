@@ -1,14 +1,17 @@
 import type { Fragment, Node as PMNode, Slice } from '@tiptap/pm/model'
+import { keepPrecedingText, rubyNeedsDelimiter } from './fallbackEmphasis'
 import { SOURCE_SPELLING_MARK_NAME, writeSourceSpelling } from './sourceSpelling'
 
 /**
  * Encode aozoraRuby / aozoraTcy as Aozora source text (clipboard + markdown serializer).
+ * `precedingText` は、このすぐ前に書いた文字（終わりの数文字でよい）。「｜」なしのルビでも、開き直すと
+ * 親文字の範囲が変わるときは「｜」を付ける（`rubyNeedsDelimiter`）。
  */
-export function encodeAozoraInlineNode(node: PMNode): string | null {
+export function encodeAozoraInlineNode(node: PMNode, precedingText = ''): string | null {
   if (node.type.name === 'aozoraRuby') {
     const base = node.textContent
     const ruby = (node.attrs.ruby as string) ?? ''
-    const hasDelimiter = Boolean(node.attrs.hasDelimiter)
+    const hasDelimiter = Boolean(node.attrs.hasDelimiter) || rubyNeedsDelimiter(precedingText, base, ruby)
     return hasDelimiter ? `｜${base}《${ruby}》` : `${base}《${ruby}》`
   }
   if (node.type.name === 'aozoraTcy') {
@@ -41,8 +44,11 @@ function serializeClipboardLeafishNode(node: PMNode): string {
  */
 function serializeInlineFragmentForClipboard(fragment: Fragment, rawSpelling: boolean): string {
   let out = ''
+  let precedingText = ''
   fragment.forEach((child) => {
-    out += serializeInlineNodeForClipboard(child, rawSpelling)
+    const text = serializeInlineNodeForClipboard(child, rawSpelling, precedingText)
+    out += text
+    precedingText = keepPrecedingText(precedingText, text)
   })
   return out
 }
@@ -58,9 +64,9 @@ function serializeTextForClipboard(node: PMNode, rawSpelling: boolean): string {
   return spelling === undefined ? text : writeSourceSpelling(text, spelling.attrs.raw, (chunk) => chunk)
 }
 
-function serializeInlineNodeForClipboard(node: PMNode, rawSpelling: boolean): string {
+function serializeInlineNodeForClipboard(node: PMNode, rawSpelling: boolean, precedingText: string): string {
   if (node.isText) return serializeTextForClipboard(node, rawSpelling)
-  const encoded = encodeAozoraInlineNode(node)
+  const encoded = encodeAozoraInlineNode(node, precedingText)
   if (encoded !== null) return encoded
   if (node.type.name === 'hardBreak') return '\n'
   if (node.type.name === 'html_inline_atom') return (node.attrs.raw as string) ?? ''

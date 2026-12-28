@@ -2,7 +2,7 @@
  * EDITOR-VIEWDESC-IDENTITY-PERF1: ProseMirror の view の記録（view desc）が持つ node を、
  * 現在の文書の node と同じ object に保つ。
  *
- * 背景（prosemirror-view 1.41.9）:
+ * 背景（prosemirror-view 1.41.9。1.42.9 で、下の照合の手順と desc の形が変わっていないことを確かめ直した）:
  * - `preMatch()` は、文書の末尾から `desc.node` と新しい文書の node が**同じ object**である間だけ
  *   対応を取る。
  * - `findNodeMatch()` の予備の照合と `matchesNode()` は `node.eq()`（内容の一致）で対応とみなし、
@@ -27,7 +27,7 @@ import { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { EditorView } from '@tiptap/pm/view'
 
 /** この module の想定を確かめた prosemirror-view の版。 */
-export const VIEW_DESC_IDENTITY_VERIFIED_PROSEMIRROR_VIEW_VERSION = '1.41.9'
+export const VIEW_DESC_IDENTITY_VERIFIED_PROSEMIRROR_VIEW_VERSION = '1.42.9'
 
 /** prosemirror-view の `NOT_DIRTY`。 */
 const NOT_DIRTY = 0

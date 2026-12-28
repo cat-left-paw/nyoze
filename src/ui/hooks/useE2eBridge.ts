@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { getInputPath, readInputPathDiagnostics, readInputStrategyCapability } from '../../editor-core/features/inputSurface/inputPathRuntime'
 import { getActiveRubyOverlayForE2e } from '../../editor-core/features/rubyOverlay'
-import { listLocalImeDocumentActionParticipantIdsForE2e } from '../../editor-core/features/localImeDocumentActionBarrier'
+import { listDocumentActionParticipantIdsForE2e } from '../../editor-core/features/documentActionBarrier'
 import { hasPendingSpecialInlineBoundaryInput, snapshotSpecialInlineBoundaryCompositionPendingForE2e } from "../../editor-core/extensions/specialInlineBoundarySentinel";
 import {
   consumeSpecialInlineDiagLines,
@@ -9,24 +9,14 @@ import {
 } from "../../editor-core/features/specialInlineBoundaryDiagnostics";
 import type { SpecialInlineAdjacentPmInspection } from "../../editor-core/types";
 import type {
-  LocalImeEditMenuCommandResult,
-  LocalImeEditMenuOperation,
-} from "../../editor-core/features/localImeEditMenuCommandState";
+  EditMenuCommandResult,
+  EditMenuOperation,
+} from "../../editor-core/features/editMenuCommandState";
 import {
   computeMacosArrowScrollClampOffsets,
   shouldGateMacosArrowScrollClamp,
 } from "../../editor-core/features/macosArrowScrollClamp";
 import type { MacosArrowScrollClampGateInput } from "../../editor-core/features/macosArrowScrollClamp";
-import {
-  copyLocalImeLocalWindowRecoveryMarkdown,
-  discardLocalImeLocalWindowRecoveryDraft,
-  exportLocalImeLocalWindowRecoveryMarkdown,
-  getLocalImeLocalEditingStatusDiagnostics,
-  notifyLocalImeDraftDirty,
-  restartLocalImeLocalWindowRuntime,
-  retryLocalImeLocalWindowRecoveryToOff,
-} from "../../editor-core/features/localImePilotRuntime";
-import { getLocalImeLocalWindowRecoveryPort } from "../../editor-core/features/localImeLocalWindowRecoveryRuntime";
 import {
   destroyImeCompositionLatencyProbe,
   isImeCompositionLatencyProbeActive,
@@ -56,18 +46,14 @@ import {
   armRestoreTabFailureForE2e,
 } from "../utils/savedStatPatchLatchForE2e";
 import {
+  armDocumentAutoSaveCompletionHoldForE2e, releaseDocumentAutoSaveCompletionHoldForE2e,
+  setDocumentAutoSaveClockScaleForE2e, snapshotDocumentAutoSaveForE2e,
+} from "../autosave/documentAutoSaveForE2e";
+import {
   armExplorerTrashHoldForE2e,
   releaseExplorerTrashHoldForE2e,
   snapshotExplorerTrashHoldForE2e,
 } from "../utils/fileExplorerTrashLatchForE2e";
-
-/**
- * LOCAL-WINDOW-RECOVERY-RESTART1: 通常のE2Eで共有OS clipboardを変更しないための
- * **test-only** capture writer state。effect再実行をまたいで観測できるよう module
- * scope に置く。production経路からは呼ばない（bridge自体がE2E gate内にしかない）。
- */
-let localWindowRecoveryClipboardCapture: string | null = null;
-let localWindowRecoveryClipboardWriteCount = 0;
 
 type UseE2eBridgeOptions = {
   loadIntoActiveTab: (
@@ -75,6 +61,7 @@ type UseE2eBridgeOptions = {
     title: string,
     content: string,
     savedStat?: SavedFileStat,
+    options?: { reload?: boolean },
   ) => Promise<ActiveTabLoadResult>;
   openFileInNewTab: (
     filePath: string | null,
@@ -97,37 +84,19 @@ type UseE2eBridgeOptions = {
    */
   peekCoreMarkdownForE2e?: () => string | null;
   /**
-   * P2-G1a: `EditorCoreHandle.routeLocalImeEditMenuCommand()` の**実経路**入口（NYOZE_E2E only）。
+   * P2-G1a: `EditorCoreHandle.routeEditMenuCommand()` の**実経路**入口（NYOZE_E2E only）。
    * integration port → controller port → 既存 P2-D1 adapter を実 instance で通す。
    * 製品の Edit menu はまだ native role なので、この入口が唯一の実経路検証手段になる。
    */
-  routeLocalImeEditMenuCommandForE2e?: (
-    operation: LocalImeEditMenuOperation,
-  ) => LocalImeEditMenuCommandResult | null;
+  routeEditMenuCommandForE2e?: (
+    operation: EditMenuOperation,
+  ) => EditMenuCommandResult | null;
   runEditorUndoRedoForE2e?: (operation: 'undo' | 'redo') => boolean;
-  getLocalImeLocalWindowSnapshotForE2e?: () =>
-    | import('../../editor-core/features/localImeLocalWindowController').LocalImeLocalWindowSnapshot
-    | null;
-  getLocalImeNavigationPerformanceSnapshotForE2e?: () => ReturnType<
-    import('../../editor-core/features/localImeIntegration').LocalImeIntegrationHandle['getNavigationPerformanceSnapshotForE2e']
+  getNavigationPerformanceSnapshotForE2e?: () => ReturnType<
+    import('../../editor-core/features/editorInstrumentation').EditorInstrumentationHandle['getNavigationPerformanceSnapshotForE2e']
   >;
   /** EDITOR-INTERACTION-PERF1: canonical host composition authorityのread-only E2E入口。 */
   getHostImeCompositionActiveForE2e?: () => boolean;
-  setLocalImeLocalWindowFailureForE2e?: (
-    failure: import('../../editor-core/features/localImeLocalWindowController').LocalImeLocalWindowFailureForTest,
-  ) => void;
-  /** RECOVERY-RESTART1 test only: restartのStart経路へone-shot failureを仕込む。 */
-  injectLocalImeLocalWindowRestartStartFailureForE2e?: (
-    kind: 'start-wiring' | 'start-wiring-and-settlement',
-  ) => void;
-  dispatchLocalImeLocalWindowHostContentChangeForE2e?: (
-    kind: import('../../editor-core/features/localImeLocalWindowController').LocalImeLocalWindowHostContentChangeForTest,
-  ) => boolean;
-  setLocalImeLocalWindowSelectionForE2e?: (anchor: number, head?: number) => boolean;
-  dispatchLocalImeLocalWindowGrowthForE2e?: (
-    additionalBlocks: number,
-    text?: string,
-  ) => boolean;
   /** Toggle pseudo caret overlay at runtime (NYOZE_E2E only). */
   setPseudoCaretEnabledForE2e?: (on: boolean) => void;
   /** Set pseudo caret thickness at runtime (NYOZE_E2E only). */
@@ -153,6 +122,15 @@ type UseE2eBridgeOptions = {
   injectDocumentStateRestoreFailureForE2e?: (kind: 'post-check' | null) => void;
   /** MD-SOURCE-PRESERVE1: 元の文字列で書いた子の数・境目の確かめ・全体を今どおりに倒した理由（試験専用の読み取り）。 */
   readSourcePreservationDiagnosticsForE2e?: () => import('../../editor-core/features/sourcePreservationController').SourcePreservationDiagnostics | null;
+  /** PUBLICATION-EXPORT-S1: 今の文書の読み方（試験専用の読み取り。外部出力の入力の境界の E2E が使う）。 */
+  readExportReadSettingsForE2e?: () => E2eExportReadSettings | null;
+};
+
+/** PUBLICATION-EXPORT-S1: `__NYOZE_E2E__.exportReadSettings()` の値。 */
+export type E2eExportReadSettings = {
+  lineBreakPolicy: import('../../editor-core/types').LineBreakPolicy;
+  markdownOptions: import('../../editor-core/types').MarkdownDocumentOptions;
+  enableRuby: boolean;
 };
 
 export function useE2eBridge({
@@ -165,25 +143,20 @@ export function useE2eBridge({
   reloadLibraryRegistryForE2e,
   inspectSpecialInlineAdjacentCaretPm,
   peekCoreMarkdownForE2e,
-  routeLocalImeEditMenuCommandForE2e,
+  routeEditMenuCommandForE2e,
   runEditorUndoRedoForE2e,
-  getLocalImeLocalWindowSnapshotForE2e,
-  getLocalImeNavigationPerformanceSnapshotForE2e,
+  getNavigationPerformanceSnapshotForE2e,
   getHostImeCompositionActiveForE2e,
-  setLocalImeLocalWindowFailureForE2e,
-  dispatchLocalImeLocalWindowHostContentChangeForE2e,
-  setLocalImeLocalWindowSelectionForE2e,
-  dispatchLocalImeLocalWindowGrowthForE2e,
   openOrFocusShortcutReferenceTab,
   documentLeaveTabsForE2e,
   setPseudoCaretEnabledForE2e,
   setPseudoCaretThicknessForE2e,
   setPseudoCaretBlinkEnabledForE2e,
-  injectLocalImeLocalWindowRestartStartFailureForE2e,
   getEditorSessionStatusForE2e,
   readDocumentStateDiagnosticsForE2e,
   injectDocumentStateRestoreFailureForE2e,
   readSourcePreservationDiagnosticsForE2e,
+  readExportReadSettingsForE2e,
 }: UseE2eBridgeOptions) {
   useEffect(() => {
     const bridge = window.nyozeBridge?.e2e;
@@ -218,8 +191,8 @@ export function useE2eBridge({
       // P2-G2b: live PM markdown の読み取り専用 peek。保存しない・IPC を持たない。
       peekMarkdown: () => peekCoreMarkdownForE2e?.() ?? null,
       // P2-G1a: Edit menu routing port の実経路（integration → controller → P2-D1 adapter）。
-      routeLocalImeEditMenuCommand: (operation: LocalImeEditMenuOperation) =>
-        routeLocalImeEditMenuCommandForE2e?.(operation) ?? null,
+      routeEditMenuCommand: (operation: EditMenuOperation) =>
+        routeEditMenuCommandForE2e?.(operation) ?? null,
       runEditorUndoRedo: (operation: 'undo' | 'redo') =>
         runEditorUndoRedoForE2e?.(operation) ?? false,
       // EDITOR-RUBY-OVERLAY-P0: 試作の層の読み取り（試験専用）。flag OFFのときは null / []。
@@ -231,67 +204,18 @@ export function useE2eBridge({
       inputPath: {
         capability: () => ({ ...readInputStrategyCapability() }),
         current: () => getInputPath(),
-        documentActionParticipants: () => listLocalImeDocumentActionParticipantIdsForE2e(),
+        documentActionParticipants: () => listDocumentActionParticipantIdsForE2e(),
         diagnostics: () => readInputPathDiagnostics(),
         hostPendingInput: () => {
           const host = document.querySelector('.editor-core-host > .ProseMirror') as (HTMLElement & { editor?: { view: import('@tiptap/pm/view').EditorView } }) | null
           return host?.editor ? hasPendingSpecialInlineBoundaryInput(host.editor.view) : false
         },
       },
-      localImeLocalWindow: {
-        snapshot: () => getLocalImeLocalWindowSnapshotForE2e?.() ?? null,
-        setFailure: (failure) => setLocalImeLocalWindowFailureForE2e?.(failure),
-        dispatchHostContentChange: (kind) =>
-          dispatchLocalImeLocalWindowHostContentChangeForE2e?.(kind) ?? false,
-        setLocalSelection: (anchor, head) =>
-          setLocalImeLocalWindowSelectionForE2e?.(anchor, head) ?? false,
-        dispatchLocalGrowth: (additionalBlocks, text) =>
-          dispatchLocalImeLocalWindowGrowthForE2e?.(additionalBlocks, text) ?? false,
-        /**
-         * RECOVERY-RESTART1 typed portの診断入口。E2E bridgeはproduction
-         * capabilityではなく、`PUBLIC-ENTRY1`は同じportを直接呼ぶ。
-         */
-        recovery: {
-          epoch: () => getLocalImeLocalWindowRecoveryPort()?.getEpoch() ?? null,
-          diagnostics: () =>
-            getLocalImeLocalWindowRecoveryPort()?.diagnostics() ?? null,
-          requestEnabled: (enabled: boolean, epoch?: number) =>
-            getLocalImeLocalWindowRecoveryPort()?.requestEnabled({ enabled, epoch }) ?? null,
-          retry: () => retryLocalImeLocalWindowRecoveryToOff(),
-          retryAtEpoch: (epoch: number) =>
-            getLocalImeLocalWindowRecoveryPort()?.retry({ epoch }) ?? null,
-          exportMarkdown: () => exportLocalImeLocalWindowRecoveryMarkdown(),
-          copyMarkdown: async (mode: "capture" | "fail" = "capture") =>
-            copyLocalImeLocalWindowRecoveryMarkdown((markdown: string) => {
-              localWindowRecoveryClipboardWriteCount += 1;
-              if (mode === "fail") throw new Error("local-window-recovery-copy-failed");
-              localWindowRecoveryClipboardCapture = markdown;
-              return true;
-            }),
-          readCapturedClipboard: () => ({
-            markdown: localWindowRecoveryClipboardCapture,
-            writeCount: localWindowRecoveryClipboardWriteCount,
-          }),
-          discard: (confirmed: boolean) =>
-            discardLocalImeLocalWindowRecoveryDraft(confirmed),
-          // breaker解除とpilot state同期を持つ唯一のrestart入口へ委譲する。
-          restart: () => restartLocalImeLocalWindowRuntime(),
-          restartAtEpoch: (epoch: number) => restartLocalImeLocalWindowRuntime(epoch),
-          // 製品portではなく既存の`...ForE2e`経路（packaging gate対象）を使う。
-          injectRestartStartFailure: (kind: 'start-wiring' | 'start-wiring-and-settlement') =>
-            injectLocalImeLocalWindowRestartStartFailureForE2e?.(kind),
-        },
-      },
       longDocNavigationPerformance: {
-        snapshot: () => getLocalImeNavigationPerformanceSnapshotForE2e?.() ?? null,
+        snapshot: () => getNavigationPerformanceSnapshotForE2e?.() ?? null,
       },
       hostImeComposition: {
         active: () => getHostImeCompositionActiveForE2e?.() ?? false,
-      },
-      // OVERLAY-STATUS1: coarse status は runtime から直接公開する。
-      // 1-block paragraph controller snapshot へ混ぜない。
-      localImeLocalEditingStatus: {
-        snapshot: () => getLocalImeLocalEditingStatusDiagnostics(),
       },
       setPseudoCaretEnabledForE2e: setPseudoCaretEnabledForE2e ?? (() => {}),
       setPseudoCaretThicknessForE2e: setPseudoCaretThicknessForE2e ?? (() => {}),
@@ -301,6 +225,11 @@ export function useE2eBridge({
       },
       saveCompletionHold: { arm: armSaveCompletionHoldForE2e, release: releaseSaveCompletionHoldForE2e, snapshot: snapshotSaveCompletionHoldForE2e,
         measureNextMarkdown: armSaveCompletionMarkdownMeasurementForE2e, markdownMeasurement: snapshotSaveCompletionMarkdownMeasurementForE2e },
+      // DOCUMENT-AUTOSAVE1: 「N 分ごと」を短くする口、自動保存の完了を止める口、読み取り。
+      documentAutoSave: {
+        setClockScale: setDocumentAutoSaveClockScaleForE2e, snapshot: snapshotDocumentAutoSaveForE2e,
+        completionHold: { arm: armDocumentAutoSaveCompletionHoldForE2e, release: releaseDocumentAutoSaveCompletionHoldForE2e },
+      },
       savedStatPatchHold: {
         arm: () => armSavedStatPatchHoldForE2e(),
         release: () => releaseSavedStatPatchHoldForE2e(),
@@ -362,6 +291,7 @@ export function useE2eBridge({
           fixture.title,
           fixture.content,
           fixture.savedStat,
+          { reload: true },
         );
         await waitForNextPaint();
         return result;
@@ -416,9 +346,6 @@ export function useE2eBridge({
         close: async (tabId: string) => {
           await documentLeaveTabsForE2e?.close(tabId);
         },
-        injectDocumentIdentity: (documentIdentity: string | null) => {
-          notifyLocalImeDraftDirty({ dirty: false, documentIdentity });
-        },
       },
       editorSession: {
         snapshot: () =>
@@ -441,6 +368,8 @@ export function useE2eBridge({
       sourcePreservation: {
         snapshot: () => readSourcePreservationDiagnosticsForE2e?.() ?? null,
       },
+      // PUBLICATION-EXPORT-S1: 今の文書の読み方（試験専用。製品の判断に使わない）。
+      exportReadSettings: () => readExportReadSettingsForE2e?.() ?? null,
       // Slice 0: baseline / 将来 PoC 共通の IME composition latency probe。
       // 起動されるまで listener / PerformanceObserver / rAF / timer を作らない。
       imeLatencyProbe: {
@@ -497,16 +426,10 @@ export function useE2eBridge({
     flushImeCompositionSideEffects,
     inspectSpecialInlineAdjacentCaretPm,
     peekCoreMarkdownForE2e,
-    routeLocalImeEditMenuCommandForE2e,
+    routeEditMenuCommandForE2e,
     runEditorUndoRedoForE2e,
-    getLocalImeLocalWindowSnapshotForE2e,
-    getLocalImeNavigationPerformanceSnapshotForE2e,
+    getNavigationPerformanceSnapshotForE2e,
     getHostImeCompositionActiveForE2e,
-    setLocalImeLocalWindowFailureForE2e,
-    injectLocalImeLocalWindowRestartStartFailureForE2e,
-    dispatchLocalImeLocalWindowHostContentChangeForE2e,
-    setLocalImeLocalWindowSelectionForE2e,
-    dispatchLocalImeLocalWindowGrowthForE2e,
     loadIntoActiveTab,
     openFileInNewTab,
     openOrFocusShortcutReferenceTab,
@@ -522,5 +445,6 @@ export function useE2eBridge({
     readDocumentStateDiagnosticsForE2e,
     injectDocumentStateRestoreFailureForE2e,
     readSourcePreservationDiagnosticsForE2e,
+    readExportReadSettingsForE2e,
   ]);
 }

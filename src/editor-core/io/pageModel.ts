@@ -491,7 +491,7 @@ function buildActiveDocumentAnchorsFromHeadingData(
   const anchors: PageAnchor[] = []
   const start = buildStartAnchor(sections, 'documentStart', 'anchor-document-start', '文書先頭', indexBySlotKey, total)
   if (start) anchors.push(start)
-  anchors.push(...collectHeadingAndFixedPageAnchors(sections, anchorIdByNode, indexBySlotKey, total))
+  for (const anchor of collectHeadingAndFixedPageAnchors(sections, anchorIdByNode, indexBySlotKey, total)) anchors.push(anchor)
   anchors.sort((a, b) => a.progressHint - b.progressHint)
   return anchors
 }
@@ -991,8 +991,9 @@ function buildBookAnchors(
   const anchors: PageAnchor[] = []
   const start = buildStartAnchor(sections, 'bookStart', 'anchor-book-start', '作品先頭', indexBySlotKey, total)
   if (start) anchors.push(start)
-  anchors.push(...buildChapterAnchors(chapters, baseSections, chapterInfoByChapterIndex, indexBySlotKey, total))
-  anchors.push(...collectHeadingAndFixedPageAnchors(sections, anchorIdByNode, indexBySlotKey, total))
+  // 見出し・章の数は原稿の長さに比例するので、`push(...)` で引数へ展開しない（RELEASE-FIX1 D1）。
+  for (const anchor of buildChapterAnchors(chapters, baseSections, chapterInfoByChapterIndex, indexBySlotKey, total)) anchors.push(anchor)
+  for (const anchor of collectHeadingAndFixedPageAnchors(sections, anchorIdByNode, indexBySlotKey, total)) anchors.push(anchor)
   anchors.sort((a, b) => a.progressHint - b.progressHint)
   return anchors
 }

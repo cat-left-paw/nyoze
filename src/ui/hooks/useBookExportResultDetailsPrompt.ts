@@ -5,11 +5,18 @@ import type {
   BookExportConversionWarningDisplayItem,
   WebBookAssetFailureDisplayItem,
 } from '../utils/mapBookExportWarningsToDisplayItems'
+import type { PdfFontReportDisplay } from '../utils/mapPdfExportResultToDisplay'
 
 export type BookExportResultDetailsOutcome =
   | 'success-with-warnings'
   | 'missing-chapters'
   | 'asset-error'
+  /** PUBLICATION-EXPORT-S4b: EPUB に書けない文字があって、書き出しを止めた。 */
+  | 'epub-invalid-character'
+  /** PUBLICATION-EXPORT-S5b: PDF を書き出した（警告と、書体の検査の情報）。 */
+  | 'pdf-result'
+  /** PUBLICATION-EXPORT-S5b: PDF に書けない文字があって、書き出しを止めた。 */
+  | 'pdf-invalid-character'
 
 export type BookExportResultDetailsPromptState = {
   format: BookExportFormat
@@ -20,6 +27,10 @@ export type BookExportResultDetailsPromptState = {
   totalChapterCount?: number
   /** WB-IMG-1: `asset-error` のときだけ、画像 embed に失敗した一覧。 */
   assetFailures?: WebBookAssetFailureDisplayItem[]
+  /** PUBLICATION-EXPORT-S5b: `pdf-result` のときだけ。結果の 1 文（「PDF を書き出しました（n ページ）」など）。 */
+  summary?: string
+  /** PUBLICATION-EXPORT-S5b: `pdf-result` のときだけ。書体の検査（情報。警告にしない）。 */
+  fontReport?: PdfFontReportDisplay
 }
 
 /**

@@ -1,0 +1,1776 @@
+/*
+ * PUBLICATION-EXPORT-PV-1a・PV-1b・PV-1c: PDF のプレビューの窓の UI。組んだページは main が `.export-preview__content` の矩形に
+ * 重ねる別の view なので、ここは枠と操作だけ。左の欄の幅 232px（PV-1d 追記 5 で 216px から）と上の帯の高さ 36px は、main が矩形を受け取る前の既定
+ * （`electron/exportPreviewController.ts` の `EXPORT_PREVIEW_DEFAULT_*`）と同じ値。
+ *
+ * PV-1c（設計 §14、決定案の画面）: 上の帯（アイコンのボタン。窓の最小の幅 1000px で 1 段）、左に章と見出し（216px）、中央に
+ * ページと細い状態の行、右に設定の欄（320px。隠せる）。色は編集の窓のテーマの写しを、根の要素の CSS の変数（編集の窓と同じ
+ * 名前）で受ける。下の既定は Nyoze の既定のテーマ mist の値（写しが無いとき）。
+ *
+ * この CSS は編集の窓の bundle にも入るので、規則はすべて `.export-preview` の下に限る（`html`・`body` に触れない）。
+ * テーマの写しの値は色の longhand（`background-color`・`color`・`border-color` など）にだけ使う（`background` の shorthand に
+ * 入れない。値は色の構文の許可リストを通っているが、画像を読む書き方にならないように）。窓の根は
+ * `position: fixed` で窓に合わせる（`styles.css` の `body { min-width: 1200px }` に依らず、最小の幅 1000px で切れない）。
+ *
+ * PV-1c 追記 1:
+ * - タイトルバーを取り除いた（ページビューアと同じ形）。上の帯の余白で窓を動かす（`-webkit-app-region: drag`）。押せるもの
+ *   （ボタン・名前・知らせ）は `no-drag`。3 つの zone は `initial`（AGENTS.md の E1 の規則 (b)。Chromium 156 は app-region を
+ *   継承するので、宣言のない子は帯の drag を受け継がず、帯の矩形の drag にボタンの no-drag が穴を開ける形になる。`none` は
+ *   no-drag として扱われるので使わない）。Mac は左に 3 つの丸の分（78px）、Windows・Linux は右に窓のボタンの分を空ける。
+ * - 欄の中のチップ（`.export-preview-tip`）は、編集の窓の `.has-tooltip[data-tooltip]` の写し（上に出す。右の欄の右寄りの
+ *   部品は `data-tip-align="end"` で右に寄せる）。上の帯のチップは main の透明な view が描く（ここでは測る要素だけ）。
+ * - 紙の上に描くもの（判型・向き・段・柱・ノンブルの絵と小さなページの図）は、テーマに依らない紙の上の墨（`--pv-ink`）と、
+ *   テーマのアクセントを紙に対して 3:1 以上まで暗くした色（`--pv-paper-accent`。`exportPreviewUiTheme.ts` の
+ *   `derivePaperAccent`）で描く（白い紙の上に、暗いテーマの明るい文字の色で描くと消えるため）。
+ *
+ * PV-1c 追記 2（設計 §15 の第 41 版）: 上の帯を 46px から 36px（編集の窓の上の帯と同じ）にした。アイコンのボタンは 30px →
+ * 26px、「書き出す」は高さ 26px・文字 12.5px、区切り線は 20px → 16px。右の欄の分類の行の 46px
+ * （`.export-preview-section__row`）は変えない。main の `EXPORT_PREVIEW_TOOLBAR_HEIGHT`・Mac の 3 つの丸の位置・目安の矩形
+ * （`EXPORT_PREVIEW_DEFAULT_TOOLBAR_HEIGHT`）も同じ値にそろえる。
+ */
+.export-preview {
+  --bg-panel: #e6e4de;
+  --bg-pane: #dedbd4;
+  --bg-surface: #e9e6e1;
+  --bg-input: #eae7e2;
+  --bg-button: #ddd9d2;
+  --bg-button-hover: #d3cfc8;
+  --bg-dialog: #ece9e3;
+  --bg-topbar: rgba(231, 229, 223, 0.92);
+  --bg-overlay: rgba(97, 93, 86, 0.24);
+  --border-main: #c9c5bd;
+  --border-light: #d5d1ca;
+  --border-divider: #d8d3cc;
+  --text-primary: #7c6e6a;
+  --text-secondary: #676d6b;
+  --text-heading: #565b58;
+  --text-muted: #858986;
+  --accent: #8a9994;
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.16);
+  --scrollbar-thumb: color-mix(in srgb, var(--text-muted) 40%, transparent);
+  --scrollbar-thumb-hover: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  --scrollbar-track: transparent;
+  --scrollbar-corner: transparent;
+  --pv-row-open: color-mix(in srgb, var(--text-heading) 5%, var(--bg-surface));
+  --pv-paper: #fffdf9;
+  /* 紙の上の墨（`PREVIEW_PAPER_INK`）と、紙の上のアクセント（mist のアクセントから作った値。テーマの写しがあれば根の要素の
+     style が上書きする）。 */
+  --pv-ink: #6e6a63;
+  --pv-paper-accent: #7f8d88;
+  /* PV-1d 追記 9: 右の欄の幅（右の欄と、下の帯の右の部分で同じ値）。 */
+  --pv-inspector-width: 320px;
+  --pv-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.08);
+
+  position: fixed;
+  inset: 0;
+  display: grid;
+  /* PV-1d 追記 5: 左の欄 216px → 232px（依頼文 §2.4 の上限）。番号の枠の 1 行目（アイコン・「ページ番号は仮の表示です」・ⓘ）を収めるため。 */
+  grid-template-columns: 232px minmax(0, 1fr) auto;
+  /* PV-1d 追記 9: 最後の行は下の帯（中央の欄と右の欄の下にまたがる。左の欄は下まで続く）。 */
+  grid-template-rows: 36px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'toolbar toolbar toolbar'
+    'nav center inspector'
+    'nav footer footer';
+  overflow: hidden;
+  font-family: 'Hiragino Sans', 'Yu Gothic UI', 'Noto Sans JP', system-ui, sans-serif;
+  font-size: 13px;
+  color: var(--text-primary);
+  background-color: var(--bg-panel);
+}
+
+.export-preview button {
+  font: inherit;
+  color: inherit;
+}
+
+/*
+ * PUBLICATION-EXPORT-UI-CONTRAST1: 自分の規則で背景を決めていないボタン（共有の部品の結果の枠の「詳細」「閉じる」など）の既定の背景。
+ * 文字の色だけ周りから受け継ぐと、背景はブラウザの既定（明るい灰色）のままで、暗いテーマでは明るい文字が明るい灰色に載って読めない。
+ * `:where()` で詳細度 (0,0,1) に抑え、class の規則（(0,1,0)）で背景を決めているボタンを上書きしない。
+ */
+:where(.export-preview) button {
+  background-color: var(--bg-button);
+}
+
+.export-preview button:focus-visible,
+.export-preview select:focus-visible,
+.export-preview input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ─── 上の帯 ─────────────────────────────────────────────────────────────── */
+
+.export-preview-toolbar {
+  grid-area: toolbar;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 12px;
+  background-color: var(--bg-topbar);
+  border-bottom: 1px solid var(--border-main);
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+/* zone は宣言なし（initial）に戻す。帯の drag の矩形の上で、押せるものだけが no-drag の穴を開ける。 */
+.export-preview-toolbar__start,
+.export-preview-toolbar__middle,
+.export-preview-toolbar__end {
+  -webkit-app-region: initial;
+}
+
+.export-preview-toolbar button,
+.export-preview-toolbar__title,
+.export-preview-toolbar__source-closed {
+  -webkit-app-region: no-drag;
+}
+
+/* Mac: 3 つの丸（trafficLightPosition）の分を左に空ける（ページビューアと同じ 78px）。 */
+.export-preview-toolbar[data-platform='darwin'] {
+  padding-left: 78px;
+}
+
+/* Windows・Linux: 窓のボタン（titleBarOverlay）の分を右に空ける。hook が実測の値を inline で書くまでの近似（編集の窓・
+   ページビューアと同じ式）。 */
+.export-preview-toolbar[data-platform='win32'],
+.export-preview-toolbar[data-platform='linux'] {
+  --header-window-controls-fallback-width: 138px;
+  --header-window-controls-reserved-width: max(
+    0px,
+    calc(
+      100vw - env(titlebar-area-x, 0px) -
+        env(titlebar-area-width, calc(100vw - var(--header-window-controls-fallback-width)))
+    )
+  );
+  padding-right: calc(12px + var(--header-window-controls-reserved-width));
+}
+
+.export-preview-toolbar__start,
+.export-preview-toolbar__end,
+.export-preview-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.export-preview-toolbar__start {
+  flex: 1 1 0;
+  gap: 6px;
+}
+
+.export-preview-toolbar__middle {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+}
+
+.export-preview-toolbar__end {
+  flex: 1 1 0;
+  justify-content: flex-end;
+  gap: 4px;
+}
+
+.export-preview-toolbar__title {
+  flex: 0 1 auto;
+  min-width: 48px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.export-preview-toolbar__source-closed {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.export-preview .export-preview-toolbar__icon {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.export-preview .export-preview-toolbar__icon--outlined {
+  border-color: var(--border-main);
+  background-color: var(--bg-button);
+}
+
+.export-preview .export-preview-toolbar__icon:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+/* 選んでいるもの: 背景に加えて枠（編集の窓の上の帯の `toggle-active` と同じ考え）。 */
+.export-preview .export-preview-toolbar__icon[aria-pressed='true'] {
+  border-color: var(--border-main);
+  background-color: var(--bg-button);
+}
+
+.export-preview .export-preview-toolbar__icon:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview-toolbar__page {
+  min-width: 112px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* PV-4b2（追記 3）: EPUB のタブの位置の文（PDF のタブの位置の文は変えない）。PV-4b2 追記（作者の確認の後の直し 2）: 中は本全体の
+   ページの番号だけ（「9999 / 9999」は文字 12px で約 70px）。幅は PDF のページの文の最小の幅（`TOOLBAR_LAYOUT.pageText`）に固定し、
+   数え終える前・スクロールの表示（空）でも帯の幅を変えない。はみ出す場合だけ「…」で切る（全文は説明と読み上げ）。説明のチップを
+   出すので、drag の穴を開ける。 */
+.export-preview-toolbar__page--epub {
+  width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  -webkit-app-region: no-drag;
+}
+
+/* 読み上げだけの全文（見た目には出さない）。 */
+.export-preview-toolbar__page-full {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.export-preview-toolbar__zoom {
+  min-width: 36px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.export-preview-toolbar__separator {
+  width: 1px;
+  height: 16px;
+  margin: 0 6px;
+  background-color: var(--border-main);
+}
+
+/* 上の帯・下の帯のチップの吹き出しの大きさを測る見えない要素（main の透明な view の吹き出しと同じ書体・余白・枠）。幅の上限は
+   main が受ける大きさの上限（480px）から、送るときに足す余裕の分を引いた値。PV-1d 追記 9: 窓の UI の根に 1 つ。 */
+.export-preview__tooltip-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 476px;
+  overflow: hidden;
+  padding: 5px 7px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  visibility: hidden;
+  pointer-events: none;
+  -webkit-app-region: initial;
+}
+
+/* ─── 欄の中のチップ（編集の窓の `.has-tooltip[data-tooltip]` の写し） ──────────── */
+
+.export-preview .export-preview-tip {
+  position: relative;
+}
+
+.export-preview .export-preview-tip[data-tooltip]::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  transform: translateY(4px);
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: normal;
+  line-height: 1;
+  color: var(--text-primary);
+  background-color: var(--bg-dialog);
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  padding: 5px 7px;
+  box-shadow: var(--pv-shadow-sm);
+  z-index: 60;
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.export-preview .export-preview-tip[data-tooltip]::before {
+  content: '';
+  position: absolute;
+  left: 7px;
+  bottom: calc(100% + 4px);
+  width: 6px;
+  height: 6px;
+  box-sizing: border-box;
+  border-left: 1px solid var(--border-main);
+  border-top: 1px solid var(--border-main);
+  background-color: var(--bg-dialog);
+  transform: rotate(225deg);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 59;
+  transition: opacity 0.12s ease;
+}
+
+/* 右の欄の右寄りの部品（区切ったボタン・− ＋）は、右の端に寄せる（欄の外へはみ出して、ページの view の下に隠れないように）。 */
+.export-preview .export-preview-tip[data-tooltip][data-tip-align='end']::after {
+  left: auto;
+  right: 0;
+}
+
+.export-preview .export-preview-tip[data-tooltip][data-tip-align='end']::before {
+  left: auto;
+  right: 9px;
+}
+
+.export-preview .export-preview-tip[data-tooltip]:hover::after,
+.export-preview .export-preview-tip[data-tooltip]:hover::before,
+.export-preview .export-preview-tip[data-tooltip]:focus-visible::after,
+.export-preview .export-preview-tip[data-tooltip]:focus-visible::before {
+  opacity: 1;
+}
+
+.export-preview .export-preview-tip[data-tooltip]:hover::after,
+.export-preview .export-preview-tip[data-tooltip]:focus-visible::after {
+  transform: none;
+}
+
+.export-preview .export-preview-tip:disabled::after,
+.export-preview .export-preview-tip:disabled::before {
+  display: none;
+}
+
+/* ─── 左の欄 ─────────────────────────────────────────────────────────────── */
+
+.export-preview-nav {
+  grid-area: nav;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  background-color: var(--bg-pane);
+  border-right: 1px solid var(--border-main);
+}
+
+.export-preview-nav__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.export-preview .export-preview-nav__list button {
+  display: block;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: start;
+  line-height: 1.4;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-nav__headings button {
+  min-height: 28px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+
+/* PV-1d: アウトラインの行（山形のボタン・項目のボタン）。項目は名前と、右にページ番号。 */
+.export-preview-nav__row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.export-preview .export-preview-nav__list .export-preview-nav__toggle {
+  flex: 0 0 auto;
+  width: 22px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--text-secondary);
+}
+
+.export-preview-nav__toggle-space {
+  flex: 0 0 22px;
+}
+
+.export-preview .export-preview-nav__list .export-preview-nav__item {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.export-preview .export-preview-nav__list .export-preview-nav__heading-item {
+  min-height: 28px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 12px;
+}
+
+.export-preview-nav__item-name {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* PV-1d 追記 2: 番号は --text-secondary（--text-muted は今の章の行・マウスを載せた行の背景に溶けた。17 のテーマで 3 つの背景に
+   3:1 以上。章の題（--text-primary・今の章は --text-heading）より一段弱い）。 */
+.export-preview-nav__item-number {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: normal;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* PV-1d: 番号の枠（「# 番号は目安 ⓘ」・「✓ 番号は正確」）。ⓘ の吹き出しは枠の幅で開く。 */
+.export-preview-nav__numbers {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 8px 4px 10px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  background-color: var(--bg-surface);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.export-preview-nav__numbers-label {
+  display: inline-flex;
+  align-items: center;
+  /* PV-1d 追記 5: 6px → 4px（1 行目に アイコン・文言・ⓘ を収める）。 */
+  gap: 4px;
+}
+
+.export-preview-nav__numbers[data-exact='true'] .export-preview-nav__numbers-label {
+  color: var(--text-primary);
+}
+
+/* PV-1d 段階 B・追記 5: 番号の枠。1 行目に アイコン・文言・ⓘ、2 行目の右に「ページ番号を確定」（数えている間は「数えています…」）
+   と押せない理由のチップ（区切り `.export-preview-nav__numbers-break` で必ず 2 行目にする）。欄は縦の flex で、目次があふれると
+   子が縮むので、枠は縮ませない（中身が枠の外へはみ出さない）。 */
+.export-preview-nav__numbers {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.export-preview-nav__numbers-label {
+  white-space: nowrap;
+  /* PV-1d 追記 5 §3.2: 番号の枠の文言は 11px（今より小さく。11px より小さくしない）。 */
+  font-size: 11px;
+}
+
+.export-preview-nav__numbers-break {
+  flex: 0 0 100%;
+  height: 0;
+}
+
+.export-preview .export-preview-nav__count {
+  margin-inline-start: auto;
+  padding: 3px 10px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-button);
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-nav__count:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview-nav__count:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview-nav__numbers-running {
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
+.export-preview-nav__numbers-chip {
+  flex: 1 0 100%;
+  padding: 2px 0 0 20px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.export-preview .export-preview-nav__list button:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview-nav__list .export-preview-nav__chapter[aria-current='true'] {
+  background-color: var(--bg-surface);
+  color: var(--text-heading);
+  font-weight: 600;
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* 今見ている見出し（太さ。章の行と同じ強さにしない）。 */
+.export-preview .export-preview-nav__list .export-preview-nav__heading-item[aria-current='true'] {
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.export-preview .export-preview-nav__list button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.export-preview-nav__heading {
+  padding: 0 2px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.export-preview-nav__empty {
+  margin: 0;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* ─── 中央（ページと状態の行） ───────────────────────────────────────────── */
+
+.export-preview__center {
+  grid-area: center;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.export-preview__content {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  background-color: color-mix(in srgb, var(--bg-panel) 88%, #000);
+}
+
+.export-preview__message {
+  margin: 0;
+  padding: 24px;
+  color: var(--text-heading);
+}
+
+.export-preview__message--error {
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+/* 状態の行: 中身の矩形の下（中身の上には窓の UI を描けないため、案内・知らせ・書き出しの進み具合はここ）。 */
+/* PV-1d 段階 B: 中央の上の帯（数えている間だけ。高さ 40px。中身の矩形はこの高さだけ下がる）。 */
+.export-preview__count-band {
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid var(--border-light);
+  background-color: var(--bg-panel);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.export-preview__count-band-label {
+  white-space: nowrap;
+}
+
+.export-preview__count-band-bar {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 4px;
+  border-radius: 2px;
+  background-color: var(--bg-button);
+  overflow: hidden;
+}
+
+.export-preview__count-band-fill {
+  height: 100%;
+  background-color: var(--accent);
+}
+
+.export-preview__count-band-progress {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.export-preview .export-preview__count-band-cancel {
+  padding: 4px 12px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-button);
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-preview .export-preview__count-band-cancel:hover {
+  background-color: var(--bg-button-hover);
+}
+
+/* PV-1d 追記 9: 下の帯（中央の欄と右の欄の下にまたがる 1 本の帯。上の線と背景は帯が持ち、左の状態の行と右のボタンの部分が
+   同じ高さに伸びる）。右の欄の左の線は帯の中で切る（1 本の帯に見せる）。 */
+.export-preview__footer {
+  grid-area: footer;
+  display: flex;
+  align-items: stretch;
+  min-width: 0;
+  border-top: 1px solid var(--border-light);
+  background-color: var(--bg-panel);
+}
+
+.export-preview__status {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 4px 16px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+/* 右の部分: 右の欄を閉じている間はボタンの幅だけ（状態の行の右に並ぶ）。開いている間は右の欄と同じ幅で、ボタンは右の欄の
+   下の右端。どちらでも窓の右下。 */
+.export-preview__footer-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 0 12px 0 8px;
+}
+
+.export-preview[data-inspector='shown'] .export-preview__footer-actions {
+  width: var(--pv-inspector-width);
+}
+
+/* 出力のボタン: ほかのボタンと同じ系統の塗りの無いボタン（枠・背景・字はテーマのボタンの色。hover・押せないとき・focus の輪も
+   ほかのボタンと同じ）。アイコンと「出力」。 */
+.export-preview .export-preview__footer-export {
+  flex: 0 0 auto;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-button);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-preview .export-preview__footer-export:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview__footer-export:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview__status-text:empty {
+  display: none;
+}
+
+.export-preview__status-text,
+.export-preview__hint,
+.export-preview__estimate,
+.export-preview__notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.export-preview__estimate,
+.export-preview__notice {
+  color: var(--text-heading);
+}
+
+.export-preview__status-spacer {
+  flex: 1 1 0;
+}
+
+/* 書き出しの進み具合と結果の枠（編集の窓と同じ部品）は、状態の行の中に置く（中身の view に重ねない）。 */
+.export-preview__status .publication-export-progress {
+  position: static;
+  max-width: 460px;
+  box-shadow: none;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.export-preview__status .publication-export-progress-title {
+  display: inline;
+  margin-right: 6px;
+}
+
+/* ─── 右の欄 ─────────────────────────────────────────────────────────────── */
+
+.export-preview-inspector {
+  grid-area: inspector;
+  width: var(--pv-inspector-width);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background-color: var(--bg-pane);
+  border-left: 1px solid var(--border-main);
+}
+
+.export-preview-inspector__head {
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.export-preview-inspector__summary {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.export-preview .export-preview-inspector__summary button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-preview-inspector__summary svg,
+.export-preview-presets__trigger svg {
+  flex: 0 0 auto;
+}
+
+.export-preview-inspector__summary button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.export-preview .export-preview-inspector__summary button:hover {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview-info__popover.export-preview-inspector__details {
+  left: 12px;
+  right: 12px;
+  max-height: 55vh;
+  overflow: auto;
+}
+
+.export-preview-inspector__details dl,
+.export-preview-inspector__details dd {
+  margin: 0;
+}
+
+.export-preview-inspector__details dl > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px;
+  padding-block: 3px;
+  border-top: 1px solid var(--border-light);
+}
+
+.export-preview-inspector__details dt {
+  font-weight: 600;
+}
+
+.export-preview-inspector__details dd {
+  overflow-wrap: anywhere;
+}
+
+.export-preview-inspector__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 12px 14px;
+}
+
+.export-preview-inspector__blocked {
+  flex: 0 0 auto;
+  max-height: 24%;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 10px 12px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--accent);
+  border-left-width: 4px;
+  border-radius: 6px;
+  background-color: var(--bg-surface);
+  color: var(--text-heading);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.export-preview-inspector__sections {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border-light);
+  border-radius: 8px;
+  background-color: var(--bg-surface);
+  overflow: visible;
+}
+
+.export-preview-section + .export-preview-section {
+  border-top: 1px solid var(--border-light);
+}
+
+.export-preview-section:first-child .export-preview-section__row {
+  border-radius: 8px 8px 0 0;
+}
+
+.export-preview-section:last-child[data-open='false'] .export-preview-section__row {
+  border-radius: 0 0 8px 8px;
+}
+
+.export-preview .export-preview-section__row {
+  width: 100%;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-section__row:hover {
+  background-color: var(--pv-row-open);
+}
+
+/* 開いた行: 背景・左の線・名前の太さ・開閉の印の向き（色だけで分けない）。 */
+.export-preview-section[data-open='true'] > .export-preview-section__row {
+  background-color: var(--pv-row-open);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.export-preview-section[data-open='true'] .export-preview-section__name {
+  font-weight: 600;
+}
+
+.export-preview-section__icon {
+  display: inline-flex;
+  color: var(--text-secondary);
+}
+
+.export-preview-section__name {
+  flex: 0 0 auto;
+  font-size: 13px;
+  color: var(--text-heading);
+}
+
+.export-preview-section__summary {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.export-preview-section__chevron {
+  flex: 0 0 auto;
+  color: var(--text-secondary);
+  transition: transform 0.12s;
+}
+
+.export-preview-section[data-open='true'] .export-preview-section__chevron {
+  transform: rotate(90deg);
+}
+
+.export-preview-section__body {
+  background-color: var(--pv-row-open);
+}
+
+.export-preview-section__items {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 12px 14px;
+  font-size: 12px;
+}
+
+.export-preview-inspector__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+}
+
+.export-preview-inspector__row--indent {
+  margin-left: 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--border-light);
+}
+
+.export-preview-inspector__group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.export-preview-inspector__label {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+/* 区切ったボタン・切り替えと並ぶ行の名前は 1 行（短い名前を折り返さない）。 */
+.export-preview-inspector__row > .export-preview-inspector__label {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.export-preview-inspector__spacer {
+  flex: 1 1 auto;
+}
+
+.export-preview-inspector__block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.export-preview-inspector__note {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.export-preview-inspector__error {
+  margin: 0;
+  color: var(--text-heading);
+  font-weight: 600;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.export-preview-inspector__value {
+  min-width: 0;
+  white-space: nowrap;
+  text-align: right;
+  color: var(--text-heading);
+  font-variant-numeric: tabular-nums;
+}
+
+.export-preview-inspector__composition {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.export-preview-inspector__stepper-row {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.export-preview-inspector__about {
+  position: relative;
+  margin-top: 12px;
+  padding: 0 4px;
+}
+
+/* 切り替え（する・しない）。オンは色と丸の位置。 */
+.export-preview .export-preview-switch {
+  position: relative;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-main);
+  border-radius: 9px;
+  background-color: var(--bg-button);
+  cursor: pointer;
+}
+
+.export-preview .export-preview-switch[aria-checked='true'] {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+
+.export-preview-switch__knob {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: left 0.12s;
+}
+
+.export-preview-switch[aria-checked='true'] .export-preview-switch__knob {
+  left: 15px;
+}
+
+.export-preview .export-preview-switch:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* 区切ったボタン。選んでいるものは背景・内側の枠・文字の太さ。 */
+.export-preview-segmented {
+  display: inline-flex;
+  flex: 0 0 auto;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+}
+
+/* チップが外へ出られるように `overflow: hidden` を使わず、端のボタンの角を丸める。 */
+.export-preview .export-preview-segmented button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+
+.export-preview .export-preview-segmented button:last-child {
+  border-radius: 0 3px 3px 0;
+}
+
+.export-preview .export-preview-segmented button:only-child {
+  border-radius: 3px;
+}
+
+.export-preview .export-preview-segmented button {
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-segmented button + button {
+  border-left: 1px solid var(--border-main);
+}
+
+.export-preview .export-preview-segmented button[aria-pressed='true'] {
+  background-color: var(--bg-button);
+  color: var(--text-heading);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.export-preview .export-preview-segmented button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview .export-preview-segmented--icons button {
+  width: 38px;
+  height: 30px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.export-preview-select {
+  max-width: 150px;
+  height: 26px;
+  padding: 0 4px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-input);
+  color: var(--text-heading);
+  font: inherit;
+  font-size: 12px;
+}
+
+.export-preview-select:disabled {
+  opacity: 0.45;
+}
+
+/* − ＋ の欄。 */
+.export-preview-stepper {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-input);
+}
+
+.export-preview-inspector__stepper-row .export-preview-stepper {
+  flex: 0 0 150px;
+}
+
+.export-preview-stepper[data-invalid='true'] {
+  border-color: var(--accent);
+  border-width: 2px;
+}
+
+.export-preview .export-preview-stepper button {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.export-preview .export-preview-stepper input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-heading);
+  font: inherit;
+  font-size: 12px;
+  text-align: right;
+}
+
+.export-preview .export-preview-stepper input:focus-visible {
+  outline: none;
+}
+
+.export-preview-stepper:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.export-preview-stepper__unit {
+  flex: 0 0 auto;
+  padding: 0 2px 0 3px;
+  color: var(--text-heading);
+  font-size: 12px;
+}
+
+/* ⓘ と吹き出し（右の欄の中に出す）。 */
+.export-preview-info {
+  display: inline-flex;
+  align-items: center;
+}
+
+.export-preview .export-preview-info__button {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.export-preview .export-preview-info__button--labeled {
+  width: auto;
+  gap: 5px;
+  padding: 0 2px;
+  font-size: 11px;
+}
+
+.export-preview .export-preview-info__button[aria-expanded='true'] {
+  color: var(--text-heading);
+  background-color: var(--bg-button);
+}
+
+.export-preview-info__popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background-color: var(--bg-dialog);
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 12px;
+  line-height: 1.6;
+  font-weight: normal;
+}
+
+.export-preview-info__popover--up {
+  top: auto;
+  bottom: calc(100% + 4px);
+}
+
+.export-preview-info__line {
+  display: block;
+}
+
+/* 絵のボタン（判型・柱の位置・ノンブルの位置）。選んでいるものは枠の色と太さ。 */
+.export-preview-pictures {
+  display: grid;
+  gap: 6px;
+}
+
+.export-preview .export-preview-pictures__item {
+  min-height: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  padding: 6px 2px;
+  border: 1px solid var(--border-light);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-pictures__item:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview-pictures__item[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background-color: var(--bg-input);
+  color: var(--text-heading);
+  font-weight: 600;
+}
+
+.export-preview .export-preview-pictures__item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview-pictures__label {
+  line-height: 1.3;
+  text-align: center;
+}
+
+.export-preview-paper-picture {
+  display: block;
+  border: 1px solid var(--border-main);
+  background-color: var(--pv-paper);
+}
+
+.export-preview-page-picture {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--pv-ink);
+  border-radius: 1px;
+  background-color: var(--pv-paper);
+}
+
+.export-preview-page-picture-box {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+}
+
+.export-preview-pictures__item .export-preview-page-picture {
+  border-width: 1px;
+  border-color: var(--border-main);
+}
+
+.export-preview-segmented--icons .export-preview-page-picture {
+  transform: scale(0.6);
+}
+
+.export-preview-page-picture__mark {
+  position: absolute;
+  background-color: var(--pv-ink);
+}
+
+.export-preview-pictures__item[aria-pressed='true'] .export-preview-page-picture__mark {
+  background-color: var(--pv-paper-accent);
+}
+
+/* PV-2b-1: 印刷の形の絵（本は見開き、原稿は重ねた片面の紙）。紙は判型の絵と同じ枠と色。 */
+.export-preview-print-form-picture {
+  position: relative;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.export-preview-print-form-picture__sheet {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--border-main);
+  background-color: var(--pv-paper);
+}
+
+.export-preview-pictures__item[aria-pressed='true'] .export-preview-print-form-picture__sheet {
+  border-color: var(--pv-paper-accent);
+}
+
+/* LAYOUT1: 2 段組のときだけの項目のまとまり（改ページの分類の最後）。小さな見出しの上に区切りの線。 */
+.export-preview-two-column {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.export-preview-two-column__heading {
+  color: var(--text-heading);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* PV-2: 「柱」「ノンブル」の分類の最後の、柱・ノンブルの体裁のまとまり。小さな見出しの上に区切りの線。 */
+.export-preview-furniture-style {
+  padding-top: 10px;
+  border-top: 1px solid var(--border-light);
+}
+
+.export-preview-furniture-style__heading {
+  color: var(--text-heading);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+/* 2 段組の項目の絵: 行の細い線と、題・見出しの太い印（押した絵ではアクセントの色）。紙の枠は 1px。 */
+.export-preview-pictures__item .export-preview-page-picture--two-column {
+  border-width: 1px;
+}
+
+/* 段の絵は縮小しないで描く（行の細い線が消えないように）。紙の枠は 1px。 */
+.export-preview-segmented--icons .export-preview-page-picture--columns {
+  transform: none;
+  border-width: 1px;
+}
+
+.export-preview-page-picture__line {
+  position: absolute;
+  background-color: var(--pv-ink);
+}
+
+/* 小さなページの図（右の欄の上）。押すとその分類が開く。開いている場所はアクセントの色と太さ。 */
+.export-preview-mini {
+  position: relative;
+  flex: 0 0 auto;
+  border: 1.5px solid var(--pv-ink);
+  border-radius: 2px;
+  background-color: var(--pv-paper);
+}
+
+.export-preview-mini[data-open='paper'] {
+  border-color: var(--pv-paper-accent);
+  border-width: 2px;
+}
+
+.export-preview .export-preview-mini__paper {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-mini__part {
+  position: absolute;
+  padding: 0;
+  border: none;
+  border-radius: 1px;
+  background: #d9d4cc;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-mini__body {
+  background: #ebe7e0;
+}
+
+.export-preview .export-preview-mini__part:hover {
+  outline: 1px dashed var(--pv-ink);
+}
+
+.export-preview .export-preview-mini__part[aria-pressed='true'] {
+  background-color: var(--pv-paper-accent);
+  outline: 1px solid var(--pv-paper-accent);
+}
+
+/* PV-2b-2: 組み込みのプリセット（原稿の形のときだけ、印刷の形の絵の直下）。3 つのボタンを欄の幅で等分に並べる。 */
+.export-preview-builtin-presets .export-preview-segmented {
+  display: flex;
+}
+
+.export-preview .export-preview-builtin-presets .export-preview-segmented button {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* 保存したプリセットの開閉行と、その下に重なる一覧。 */
+.export-preview-presets {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-light);
+  font-size: 12px;
+}
+
+.export-preview-presets__head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 20px;
+}
+
+.export-preview-presets__title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-heading);
+}
+
+.export-preview-presets__dropdown {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.export-preview .export-preview-presets__trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  color: var(--text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-presets__trigger:hover {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview-presets__trigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.export-preview-presets__list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  max-height: min(220px, 36vh);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.export-preview-presets__item {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-surface);
+}
+
+.export-preview .export-preview-presets__apply {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 3px 0 0 3px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-presets__apply:hover:not(:disabled),
+.export-preview .export-preview-presets__delete:hover {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview-presets__apply[aria-pressed='true'] {
+  background-color: var(--bg-button);
+  color: var(--text-heading);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.export-preview .export-preview-presets__apply:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview .export-preview-presets__delete {
+  flex: 0 0 auto;
+  width: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-left: 1px solid var(--border-main);
+  border-radius: 0 3px 3px 0;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.export-preview-presets__save-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.export-preview .export-preview-presets__save,
+.export-preview .export-preview-presets__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-button);
+  color: var(--text-primary);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.export-preview .export-preview-presets__action {
+  flex: 0 0 auto;
+  padding: 0 8px;
+}
+
+.export-preview .export-preview-presets__save:hover:not(:disabled),
+.export-preview .export-preview-presets__action:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.export-preview .export-preview-presets__save:disabled,
+.export-preview .export-preview-presets__action:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview-presets__chip {
+  flex: 1 0 100%;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.export-preview-presets__form {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.export-preview-presets__form-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.export-preview .export-preview-presets__name {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border-main);
+  border-radius: 4px;
+  background-color: var(--bg-input);
+  color: var(--text-heading);
+  font: inherit;
+  font-size: 12px;
+}
+
+.export-preview .export-preview-presets__name[aria-invalid='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.export-preview-presets__error {
+  margin: 0;
+  color: var(--text-heading);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.export-preview-presets__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  background-color: var(--bg-surface);
+}
+
+.export-preview-presets__confirm-text {
+  flex: 1 0 100%;
+  color: var(--text-heading);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.export-preview-presets__confirm-actions {
+  display: flex;
+  gap: 4px;
+  margin-inline-start: auto;
+}
+
+/* PV-2b-2: 400 字詰めの換算（左の欄の番号の枠の最後の行。単体の文書は 1 行だけの枠）。 */
+.export-preview-nav__sheets {
+  color: var(--text-primary);
+}
+
+/*
+ * PUBLICATION-EXPORT-PV-4a: 出力の形のタブ（上の帯の右の端、設定の欄の開閉ボタンの左。作者の判断、案 1）と Web Book のタブ。
+ * - タブは設定の欄の区切ったボタンと同じ見た目（`.export-preview-segmented`）。押せないタブは薄く出し、チップで理由を出す。
+ * - タブと開閉ボタンの間は右の zone の間（`.export-preview-toolbar__end` の gap 4px）。余白を足さない（足すと Windows の 1000px で
+ *   右の zone から溢れ、真ん中の群に近づく）。
+ * - タブの枠（1px）も含めて drag できない穴にする（枠の上で窓が動き出さない）。
+ * - Web Book のタブでは左の欄を出さない（1 列目の幅を 0 にする。grid の区画の並びは PDF のタブと同じ）。
+ */
+.export-preview-toolbar .export-preview-format-tabs {
+  -webkit-app-region: no-drag;
+}
+
+.export-preview .export-preview-format-tabs button[aria-selected='true'] {
+  background-color: var(--bg-button);
+  color: var(--text-heading);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.export-preview .export-preview-format-tabs button[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.export-preview[data-format='webBook'] {
+  grid-template-columns: 0 minmax(0, 1fr) auto;
+}
+
+.export-preview-inspector__radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.export-preview-inspector__radio input {
+  margin: 2px 0 0;
+  accent-color: var(--accent);
+}

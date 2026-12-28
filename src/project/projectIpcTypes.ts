@@ -272,14 +272,21 @@ export type ChapterNeighborsResult =
  * `project:resolveBookExportTarget` の結果（Book 全体 export UI）。
  * renderer は active file path だけを渡し、main 側で project root 解決 +
  * read-only v3 manifest から対象 Book を解決する。
- * - `ready`: active file が属する Book の `bookId` / 表示名を返す。
+ * - `ready`: active file が属する Book の `bookId` / 表示名と、本（v3）に決めた書字方向（無ければ `null`。
+ *   PUBLICATION-EXPORT-S6a-2a: PDF の設定の画面が main と同じ書字方向で版面を計算するため）を返す。
  * - `not-in-project`: active file が project 未所属。
  * - `no-current-book`: active file が v3 registry 上の body item でない。
  * - `loader-failed`: manifest 不在 / 非対応 version / invalid 等（chapter loader と同 taxonomy）。
  * - `invalid-path`: 引数不正・実在しない・document 境界外。
  */
 export type BookExportTargetResult =
-  | { ok: true; kind: 'ready'; bookId: string; bookDisplayName: string }
+  | {
+      ok: true
+      kind: 'ready'
+      bookId: string
+      bookDisplayName: string
+      bookWritingMode: 'vertical-rl' | 'horizontal-tb' | null
+    }
   | { ok: true; kind: 'not-in-project' }
   | { ok: true; kind: 'no-current-book' }
   | {

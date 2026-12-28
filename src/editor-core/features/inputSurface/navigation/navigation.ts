@@ -159,7 +159,7 @@ export function createNavigation(view: EditorView, deferReveal?: (reveal: () => 
           reason = 'modified-visual-edge'
         } else {
           const result = runHomeEndNavigationCommand(view, commandKey(forward ? 'End' : 'Home'), {
-            getIsComposing: () => false, pushLog() {}, dispatchTransaction: dispatch, deferDomAffinity: true,
+            getIsComposing: () => false, pushLog() {}, dispatchTransaction: dispatch,
             focusless: { extend: op.extend, origin, selectionForTarget: selectionAt, visualEdge },
           })
           handled = result.handled

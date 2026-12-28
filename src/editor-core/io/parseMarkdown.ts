@@ -79,6 +79,15 @@ export function isReferenceDefinitionLineText(text: string): boolean {
   return tokens.length === 1 && tokens[0].type === REFERENCE_DEFINITION_TOKEN_TYPE
 }
 
+/**
+ * HTML block の文字列 `raw` を段落のすぐ下の行に書くと、その段落の続きとして読まれるか（`<br>` などの、段落に
+ * 割り込めない種類）。書き出しが空行を入れるかの判定用。parse と同じ instance の rule で決める。
+ */
+export function htmlBlockContinuesParagraph(raw: string): boolean {
+  const tokens = md.parse(`a\n${raw.split('\n', 1)[0]}`, {})
+  return tokens[0]?.map?.[1] !== 1
+}
+
 type MarkAttrs = Record<string, unknown>
 
 interface MarkEntry {
@@ -331,7 +340,7 @@ function measureLeadingIndentWidth(line: string): number {
  *   として読まない。
  * - `<div>` などの次の空行まで続く HTML block（X1）は chunk 全体のまま。
  */
-function resolveNonQuoteStructuralChunk(
+export function resolveNonQuoteStructuralChunk(
   lines: string[],
   index: number,
 ): { next: number; plain: boolean } {
@@ -342,7 +351,10 @@ function resolveNonQuoteStructuralChunk(
   const total = end - index
   let window = 1
   for (;;) {
-    const tokens = md.parse(lines.slice(index, index + window).join('\n'), {})
+    // markdown-it は、改行で終わらない最後の空白だけの行を行として数えない。途中の窓の終わりに改行を付けないと、
+    // 窓の最後の行が空白だけのとき、block がその手前で終わったと見なしてしまう。chunk の終わりに届いた窓には
+    // 付けない（真の空行・文書の終わりのすぐ上の空白だけの行は、今までどおり空白の段落として読む）。
+    const tokens = md.parse(lines.slice(index, index + window).join('\n') + (window < total ? '\n' : ''), {})
     const first = tokens[0]
     const map = first?.map
     if (!Array.isArray(map) || map[0] !== 0 || map[1] <= 0 || map[1] > window) {

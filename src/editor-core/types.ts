@@ -1,16 +1,11 @@
 import type { SpecialInlineAdjacentPmInspection } from './features/specialInlineBoundaryDiagnostics'
 import type { NoteColorId } from '../project/noteColor'
 import type { DirectiveDescriptor, IndentStepDirection } from './io/customBlockDirective'
-import type { AozoraTextExportResult, AozoraTextExportOptions } from './export/aozoraTextExport'
-import type { LeMEMarkdownExportResult, LeMEMarkdownExportOptions } from './export/lemeMarkdownExport'
-import type { DendenMarkdownExportResult, DendenMarkdownExportOptions } from './export/dendenMarkdownExport'
-import type { WebBookExportOptions, WebBookExportResult } from './export/webBookExport'
 import type {
-  LocalImeEditMenuCommandResult,
-  LocalImeEditMenuOperation,
-} from './features/localImeEditMenuCommandState'
-import type { LocalImePerfSpan } from './features/localImePerformanceSpan'
-import type { LocalImeLocalWindowTransitionKind } from './features/localImeLocalWindowAutoArm'
+  EditMenuCommandResult,
+  EditMenuOperation,
+} from './features/editMenuCommandState'
+import type { EditorPerfSpan } from './features/editorPerformanceSpan'
 
 export type { SpecialInlineAdjacentPmInspection }
 
@@ -187,9 +182,9 @@ export interface EditorCoreHandle {
    * ときだけ `not-active` を返し、通常 PM / Source Mode / Paragraph Plain /
    * native input への実 fallback は P2-G1b の renderer router が担当する。
    */
-  routeLocalImeEditMenuCommand(
-    operation: LocalImeEditMenuOperation,
-  ): LocalImeEditMenuCommandResult
+  routeEditMenuCommand(
+    operation: EditMenuOperation,
+  ): EditMenuCommandResult
 
   /** Execute a formatting command */
   execute(command: 'bold' | 'italic' | 'strike' | 'highlight' | 'underline'): void
@@ -270,18 +265,6 @@ export interface EditorCoreHandle {
    * non-numeric values are clamped/normalized to 1-20.
    */
   insertBlankPage(count?: number): boolean
-
-  /** Export the current PM document as Aozora-style plain text (does not serialize Markdown). */
-  exportAozoraText(options?: AozoraTextExportOptions): AozoraTextExportResult
-
-  /** Export the current PM document as LeME-compatible Markdown (does not serialize Markdown). */
-  exportLeMEMarkdown(options?: LeMEMarkdownExportOptions): LeMEMarkdownExportResult
-
-  /** Export the current PM document as Denden-compatible Markdown (does not serialize Markdown). */
-  exportDendenMarkdown(options?: DendenMarkdownExportOptions): DendenMarkdownExportResult
-
-  /** Export the current PM document as a standalone Web Book HTML reader. */
-  exportWebBook(options?: WebBookExportOptions): WebBookExportResult
 
   /** Select the full document */
   selectAll(): void
@@ -387,6 +370,9 @@ export interface EditorCoreHandle {
    */
   insertNoteAnchor(id: string, range?: SelectionRange): boolean
 
+  /** その位置へ付箋アンカーを入れられるか（本文は変えない）。`notes.json` へ書く前に確かめる。 */
+  canInsertNoteAnchor(range?: SelectionRange): boolean
+
   /**
    * noteAnchor marker の hover preview (data-note-anchor-preview) を DOM へ反映する。
    * editor-only 表示更新であり、PM doc / dirty state は変更しない。
@@ -435,6 +421,14 @@ export interface EditorCoreHandle {
   ): void
 
   /**
+   * RELEASE-FIX1-C: 原稿をこわさないために操作をしなかったときの通知（ルビ・縦中横の一部だけに当たる置換、
+   * 付箋のマーカーを含む段落のコードブロックへの変換）。表示は受け手が持つ。
+   */
+  setEditorActionNoticeHandler(
+    handler: ((notice: import('./features/editorActionNotice').EditorActionNotice) => void) | null,
+  ): void
+
+  /**
    * PIS-INPUT-BLOCK-WARN1: 長文編集モードで、確定先の位置だけで入力が拒否されると打つ前に分かったときの通知
    * （縦中横の中・付箋のマーカーを含む範囲・段落を置けないblockのatomの直後）。表示と連打の抑制は受け手が持つ。
    */
@@ -448,26 +442,6 @@ export interface EditorCoreHandle {
   /** Load Markdown into the editor, replacing current content */
   loadMarkdown(md: string): boolean
 
-  /**
-   * LOCAL-WINDOW-PACKAGED-REARM-POLISH1: 長文編集モードの再取得 bounded token。
-   *
-   * 「設定 ON の継続中にユーザーが完了させた明示操作」だけを既存 AUTOARM scheduler へ
-   * typed に関連付ける入口で、initial load を自動取得可能にする汎用変更ではない。
-   * - `begin`: 操作開始前に token を最大 1 件だけ持つ（continuity 未成立なら false）
-   * - `cancel`: load 失敗 / 取消で破棄する
-   * - `complete`: 操作完了後の最新 PM / DOM / identity proof からだけ取得を試みる
-   *   （`document-switch` は新文書の実効書字方向 `expectedWritingMode` へ host の実
-   *   computed writing-mode が収束していることも必須にする）
-   */
-  beginLocalImeLocalWindowTransition(
-    kind: LocalImeLocalWindowTransitionKind,
-  ): boolean
-  cancelLocalImeLocalWindowTransition(kind: LocalImeLocalWindowTransitionKind): void
-  completeLocalImeLocalWindowTransition(
-    kind: LocalImeLocalWindowTransitionKind,
-    expectedWritingMode?: string | null,
-  ): boolean
-
   /** Disable editing (built-in read-only help tabs). Does not remove extensions. */
   setReadOnly(readOnly: boolean): void
 
@@ -479,9 +453,12 @@ export interface EditorCoreHandle {
 
   /** Read current editor content as Markdown without emitting save logs */
   peekMarkdown(): string
+  getMarkdownVersion(): object
+  readPendingParagraphText(): string | null
+  readRetainedInputText(): string | null
 
   /** PERF1: active local-IME flush中の既知同期処理だけを計測する内部port。 */
-  runWithLocalImePerfSpan<T>(span: LocalImePerfSpan, run: () => T): T
+  runWithEditorPerfSpan<T>(span: EditorPerfSpan, run: () => T): T
 
   /** Reset editor to default content */
   reset(): boolean
@@ -514,6 +491,12 @@ export interface EditorCoreHandle {
 
   /** Subscribe to content update events (for dirty tracking) */
   onUpdate(listener: UpdateListener): () => void
+
+  /**
+   * EDITOR-SELECTION-CHARCOUNT1: view の state が変わるたびに同期で呼ぶ（transaction のほか、タブの復元・
+   * `clearHistory()` の `updateState()` も含む）。受け手は `getEditorState()` を読むだけの軽い処理にする。
+   */
+  onViewStateUpdate(listener: () => void): () => void
 
   /** Snapshot of which commands can run for context-menu disabled state */
   getCommandAvailability(): CommandAvailability
@@ -651,7 +634,7 @@ export interface EditorCoreHandle {
   placeCaretAtDocumentEnd(): boolean
   /**
    * FILE-EXPLORER-CREATE-DELETE-FOCUS1: 呼び出し時点の live state だけを根拠に、
-   * 正規 focus owner（active な Local Window root、なければ host PM）へ focus する。
+   * 正規 focus owner（host PM。PIS では入力面）へ focus する。
    * composition 中や host root 切断時は `'skipped'` で何もしない。
    * token / epoch / timer を持たない限定 API で、search close 復帰とは別経路。
    *
@@ -662,15 +645,14 @@ export interface EditorCoreHandle {
    */
   focusCurrentEditingOwner(
     handoffFrom?: import('./features/editingFocusOwnerRestore').EditingFocusVacancyNode,
-  ): 'local-window' | 'host-editor' | 'skipped'
+  ): 'host-editor' | 'skipped'
   /**
-   * 検索 close 後の focus 復帰。同一 identity / generation の active Local Window
-   * があれば local root、なければ host editor。後着 epoch は古い request を skip する。
+   * 検索 close 後の focus 復帰（host editor。PIS では入力面）。後着 epoch は古い request を skip する。
    */
-  captureSearchCloseFocusRestore(): import('./features/localImeSearchCloseFocusRestore').SearchCloseFocusRestoreToken
+  captureSearchCloseFocusRestore(): import('./features/searchCloseFocusRestore').SearchCloseFocusRestoreToken
   cancelSearchCloseFocusRestore(): void
   applySearchCloseFocusRestore(
-    token: import('./features/localImeSearchCloseFocusRestore').SearchCloseFocusRestoreToken,
+    token: import('./features/searchCloseFocusRestore').SearchCloseFocusRestoreToken,
   ): void
 
   /**
@@ -690,22 +672,9 @@ export interface EditorCoreHandle {
   /** PIS display-only layout invalidation; no-op with its development flag off. */
   refreshInputSurfaceDisplay(): void
 
-  getLocalImeLocalWindowSnapshotForE2e(): import('./features/localImeLocalWindowController').LocalImeLocalWindowSnapshot | null
-  getLocalImeNavigationPerformanceSnapshotForE2e(): ReturnType<
-    import('./features/localImeIntegration').LocalImeIntegrationHandle['getNavigationPerformanceSnapshotForE2e']
+  getNavigationPerformanceSnapshotForE2e(): ReturnType<
+    import('./features/editorInstrumentation').EditorInstrumentationHandle['getNavigationPerformanceSnapshotForE2e']
   >
-  /** RECOVERY-RESTART1 test only: restartのStart経路へone-shot failureを仕込む。 */
-  injectLocalImeLocalWindowRestartStartFailureForE2e(
-    kind: 'start-wiring' | 'start-wiring-and-settlement',
-  ): void
-  setLocalImeLocalWindowFailureForE2e(
-    failure: import('./features/localImeLocalWindowController').LocalImeLocalWindowFailureForTest,
-  ): void
-  dispatchLocalImeLocalWindowHostContentChangeForE2e(
-    kind: import('./features/localImeLocalWindowController').LocalImeLocalWindowHostContentChangeForTest,
-  ): boolean
-  setLocalImeLocalWindowSelectionForE2e(anchor: number, head?: number): boolean
-  dispatchLocalImeLocalWindowGrowthForE2e(additionalBlocks: number, text?: string): boolean
   /** Clean up resources */
   destroy(): boolean
 }

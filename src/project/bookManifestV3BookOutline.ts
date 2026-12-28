@@ -18,6 +18,7 @@ import {
 import type { BookOutlineItem } from "./bookOutlineTypes";
 import type { ChapterNeighborsComputation } from "./chapterNeighborsQuery";
 import type { OutlineExtraction } from "../editor-core/io/markdownHeadings";
+import type { WritingMode } from "../settings/types";
 
 const EMPTY_OUTLINE: OutlineExtraction = { headings: [], intro: "", headingPreviews: [] };
 
@@ -92,7 +93,11 @@ function resolveCurrentBook(input: {
 }
 
 export type BookExportTargetFromManifestV3 =
-  | { kind: "ready"; bookId: string; bookDisplayName: string }
+  /**
+   * `bookWritingMode` は本（v3）に決めた書字方向（無ければ `null`）。PDF の設定の画面が、main と同じ書字方向
+   * （本の値 ?? 画面の表示）で版面を計算するために使う（PUBLICATION-EXPORT-S6a-2a）。
+   */
+  | { kind: "ready"; bookId: string; bookDisplayName: string; bookWritingMode: WritingMode | null }
   | { kind: "no-current-book" };
 
 /**
@@ -114,6 +119,7 @@ export function resolveBookExportTargetFromManifestV3(input: {
         kind: "ready",
         bookId: book.id,
         bookDisplayName: book.name,
+        bookWritingMode: book.writingMode,
       };
     }
   }

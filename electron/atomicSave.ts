@@ -142,6 +142,47 @@ function resolveAtomicReplaceAttemptLimit(): number {
   return WINDOWS_ATOMIC_REPLACE_ATTEMPTS;
 }
 
+/** 試験の口が有効で、注入する失敗が残っていれば、その失敗を 1 つ取り出す（同期・非同期の改名で共有）。 */
+function takeInjectedAtomicReplaceFault(): Error | null {
+  if (
+    !isAtomicReplaceTestControlEnabled() ||
+    !atomicReplaceTestControl ||
+    atomicReplaceTestControl.injectRemaining <= 0
+  ) {
+    return null;
+  }
+  atomicReplaceTestControl.injectRemaining -= 1;
+  return Object.assign(new Error("atomic-replace-test-fault"), {
+    code: atomicReplaceTestControl.injectCode,
+  });
+}
+
+/**
+ * 改名の 1 回の失敗を記録し、次を試すかを決める（同期・非同期の改名で共有）。
+ * 試さないなら失敗を投げ、試すなら待つ時間（ms）を返す。
+ */
+function noteAtomicReplaceFailure(
+  attempt: number,
+  attemptLimit: number,
+  error: unknown,
+  injected: boolean,
+): number {
+  const code = (error as NodeJS.ErrnoException | null)?.code ?? null;
+  recordAtomicReplaceAttempt({
+    attempt: attempt + 1,
+    ok: false,
+    code,
+    injected,
+  });
+  if (
+    !isWindowsAtomicReplaceRetryable(process.platform, error) ||
+    attempt === attemptLimit - 1
+  ) {
+    throw error;
+  }
+  return WINDOWS_ATOMIC_REPLACE_RETRY_DELAYS_MS[attempt] ?? 0;
+}
+
 async function renameTempOverTarget(
   tempPath: string,
   targetPath: string,
@@ -149,19 +190,9 @@ async function renameTempOverTarget(
   let lastError: unknown = null;
   const attemptLimit = resolveAtomicReplaceAttemptLimit();
   for (let attempt = 0; attempt < attemptLimit; attempt += 1) {
-    let injected = false;
-    let error: unknown = null;
-    if (
-      isAtomicReplaceTestControlEnabled() &&
-      atomicReplaceTestControl &&
-      atomicReplaceTestControl.injectRemaining > 0
-    ) {
-      atomicReplaceTestControl.injectRemaining -= 1;
-      injected = true;
-      error = Object.assign(new Error("atomic-replace-test-fault"), {
-        code: atomicReplaceTestControl.injectCode,
-      });
-    } else {
+    let error: unknown = takeInjectedAtomicReplaceFault();
+    const injected = error !== null;
+    if (!injected) {
       try {
         await fs.promises.rename(tempPath, targetPath);
         recordAtomicReplaceAttempt({
@@ -176,23 +207,42 @@ async function renameTempOverTarget(
       }
     }
     lastError = error;
-    const code = (error as NodeJS.ErrnoException | null)?.code ?? null;
-    recordAtomicReplaceAttempt({
-      attempt: attempt + 1,
-      ok: false,
-      code,
-      injected,
-    });
-    if (
-      !isWindowsAtomicReplaceRetryable(process.platform, error) ||
-      attempt === attemptLimit - 1
-    ) {
-      throw error;
-    }
-    const delayMs = WINDOWS_ATOMIC_REPLACE_RETRY_DELAYS_MS[attempt] ?? 0;
+    const delayMs = noteAtomicReplaceFailure(attempt, attemptLimit, error, injected);
     await new Promise<void>((resolve) => {
       setTimeout(resolve, delayMs);
     });
+  }
+  throw lastError ?? new Error("failed to replace target with atomic temp file");
+}
+
+/** 同期の待ち（Windows の改名の再試行の 0〜4 ms だけに使う）。 */
+function sleepSync(delayMs: number): void {
+  if (delayMs <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+}
+
+function renameTempOverTargetSync(tempPath: string, targetPath: string): void {
+  let lastError: unknown = null;
+  const attemptLimit = resolveAtomicReplaceAttemptLimit();
+  for (let attempt = 0; attempt < attemptLimit; attempt += 1) {
+    let error: unknown = takeInjectedAtomicReplaceFault();
+    const injected = error !== null;
+    if (!injected) {
+      try {
+        fs.renameSync(tempPath, targetPath);
+        recordAtomicReplaceAttempt({
+          attempt: attempt + 1,
+          ok: true,
+          code: null,
+          injected: false,
+        });
+        return;
+      } catch (renameError) {
+        error = renameError;
+      }
+    }
+    lastError = error;
+    sleepSync(noteAtomicReplaceFailure(attempt, attemptLimit, error, injected));
   }
   throw lastError ?? new Error("failed to replace target with atomic temp file");
 }
@@ -207,10 +257,13 @@ async function renameTempOverTarget(
  *
  * If any step fails, the temp file is cleaned up and the original
  * target file is left untouched.
+ *
+ * PUBLICATION-EXPORT-S4b: `content` は文字列（UTF-8 で書く。今までどおり）か、bytes（`Uint8Array`・`Buffer`。
+ * そのまま書く。EPUB の zip）。temp → fsync → rename、失敗の後始末、Windows の再試行は、どちらも同じ。
  */
 export async function atomicWriteFile(
   targetPath: string,
-  content: string,
+  content: string | Uint8Array,
 ): Promise<void> {
   let tempPath = "";
   let fd: fs.promises.FileHandle | null = null;
@@ -219,7 +272,8 @@ export async function atomicWriteFile(
     const opened = await openAtomicTempFile(targetPath);
     fd = opened.fd;
     tempPath = opened.tempPath;
-    await fd.writeFile(content, "utf-8");
+    if (typeof content === "string") await fd.writeFile(content, "utf-8");
+    else await fd.writeFile(content);
     // Flush OS buffers to physical media before renaming.
     await fd.sync();
     await fd.close();
@@ -241,6 +295,54 @@ export async function atomicWriteFile(
       await fs.promises.unlink(tempPath);
     } catch {
       // temp file may not exist if open() failed
+    }
+    throw error;
+  }
+}
+
+/**
+ * SETTINGS-WRITE-ATOMIC1: `atomicWriteFile` の同期版（userData の小さな状態のファイル用。`workspace-state.json`・
+ * `window-state.json`・`dialog-folders.json`。今まで `fs.writeFileSync` で直接書いていて、書いている途中で落ちると
+ * 中身が壊れた）。手順は同じ: 同じフォルダーに一時ファイルを排他で作る → 書く → `fsync` → 改名（Windows の再試行も同じ）。
+ * 失敗したら一時ファイルを消し、元のファイルはそのまま残して、失敗を投げる（`fs.writeFileSync` と同じく、呼ぶ側が受ける）。
+ */
+export function atomicWriteFileSync(targetPath: string, content: string): void {
+  const dir = path.dirname(targetPath);
+  const base = path.basename(targetPath);
+  let tempPath = "";
+  let fd: number | null = null;
+  try {
+    let lastOpenError: unknown = null;
+    for (let attempt = 0; attempt < 10 && fd === null; attempt += 1) {
+      const candidate = path.join(dir, `.~nyoze-${base}-${randomBytes(6).toString("hex")}.tmp`);
+      try {
+        fd = fs.openSync(candidate, "wx");
+        tempPath = candidate;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "EEXIST") throw error;
+        lastOpenError = error;
+      }
+    }
+    if (fd === null) throw lastOpenError ?? new Error("failed to create atomic temp file");
+    fs.writeFileSync(fd, content, "utf-8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    renameTempOverTargetSync(tempPath, targetPath);
+  } catch (error) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // ignore close error during cleanup
+      }
+    }
+    if (tempPath) {
+      try {
+        fs.unlinkSync(tempPath);
+      } catch {
+        // temp file may already be gone
+      }
     }
     throw error;
   }

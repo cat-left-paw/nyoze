@@ -13,7 +13,6 @@
  * - `.frontmatter-view` は false。standalone frontmatter と Project document-start
  *   （`project-book-start-view` / `project-file-start-view`）は同じ class を持つので、
  *   この 1 条件で両方を除外できる。
- * - Local Window overlay は false。overlay 面の owner は controller 側。
  * - bare primary click だけを true にする。secondary / middle / modifier click は
  *   横取りしない（context menu も奪わない）。
  * - Typewriter Mode の scroll-past-end spacer は CSS で `pointer-events: none` なので
@@ -42,8 +41,6 @@ export type EditorSurfaceClickTarget = {
 const PROSE_MIRROR_SELECTOR = '.editor-core-host > .ProseMirror'
 /** standalone frontmatter と Project document-start が共有する表示 class。 */
 const METADATA_SELECTOR = '.frontmatter-view'
-/** Local Window overlay。overlay 面は controller が owner。 */
-const LOCAL_WINDOW_OVERLAY_SELECTOR = '.nyoze-local-window-overlay'
 /** 編集面そのもの。ここから外れた click は対象外。 */
 const EDITOR_SURFACE_SELECTOR = '.editor-surface'
 
@@ -54,7 +51,7 @@ export function isBarePrimaryClick(event: EditorSurfaceClickModifiers): boolean 
 }
 
 /**
- * その要素が「編集面の余白」か（本文 / metadata / Local Window overlay の外）。
+ * その要素が「編集面の余白」か（本文 / metadata の外）。
  *
  * `click` の target は mousedown / mouseup の共通祖先になるため、本文から余白へ
  * drag した場合も `.editor-core-host` を指し得る。そのため click target だけでは
@@ -64,7 +61,6 @@ export function isEditorSurfaceWhitespaceTarget(target: EditorSurfaceClickTarget
   if (!target) return false
   if (target.closest(PROSE_MIRROR_SELECTOR)) return false
   if (target.closest(METADATA_SELECTOR)) return false
-  if (target.closest(LOCAL_WINDOW_OVERLAY_SELECTOR)) return false
   return Boolean(target.closest(EDITOR_SURFACE_SELECTOR))
 }
 
@@ -72,7 +68,7 @@ export function isEditorSurfaceWhitespaceTarget(target: EditorSurfaceClickTarget
  * この click を「本文末尾以降の編集面余白」として扱ってよいか。
  *
  * true のときだけ呼び出し側が文書末尾 caret を置く。false のときは何もせず、
- * 既存の ProseMirror / metadata / Local Window の挙動をそのまま通す。
+ * 既存の ProseMirror / metadata の挙動をそのまま通す。
  *
  * `pointerDownOnWhitespace` は「この click を開始した pointerdown が余白から
  * 始まったか」の最小限の証明。これが gesture の起点を示す唯一の材料で、

@@ -220,12 +220,12 @@ export type PageViewerSnapshotPayload = PageViewerSnapshotRequest & {
 
 // Markdown 本文は electron/ipcSecurity.ts の MAX_CONTENT_LENGTH と同じ上限に揃える
 // (この module は electron に依存しないため、ここでは定数として複製する)。
-const MAX_PAGE_VIEWER_MARKDOWN_LENGTH = 50 * 1024 * 1024
-const MAX_PAGE_VIEWER_TITLE_LENGTH = 500
+export const MAX_PAGE_VIEWER_MARKDOWN_LENGTH = 50 * 1024 * 1024
+export const MAX_PAGE_VIEWER_TITLE_LENGTH = 500
 const MAX_PAGE_VIEWER_PATH_LENGTH = 4096
 const MAX_PAGE_VIEWER_FONT_FAMILY_LENGTH = 300
 const MAX_PAGE_VIEWER_CHAPTER_COUNT = 2000
-const MAX_PAGE_VIEWER_CREDIT_COUNT = 32
+export const MAX_PAGE_VIEWER_CREDIT_COUNT = 32
 const MIN_PAGE_VIEWER_FONT_SIZE = 1
 const MAX_PAGE_VIEWER_FONT_SIZE = 400
 // Display Settings の lineHeight スライダーと同じ範囲 (DisplaySettingsModal.tsx / ThemeStudioModal.tsx)。

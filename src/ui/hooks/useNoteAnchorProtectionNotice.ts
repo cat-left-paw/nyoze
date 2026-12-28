@@ -35,7 +35,15 @@ export function useNoteAnchorProtectionNotice(options: {
       const key = resolveInputRestrictionNoticeKey(notice)
       if (key) showEditorInlineHint(t(key), 2600, { coalesce: true })
     })
+    // RELEASE-FIX1-C: 原稿をこわさないために操作をしなかった理由（置換・コードブロックへの変換）。
+    core.setEditorActionNoticeHandler((notice) => {
+      const message = notice.kind === 'replace-skipped'
+        ? t('editor.searchReplace.skippedPartialHint').replace('{count}', String(notice.count))
+        : t('editor.codeBlock.noteAnchorHint')
+      showEditorInlineHint(message, 2600, { coalesce: true })
+    })
     return () => {
+      core.setEditorActionNoticeHandler(null)
       core.setNoteAnchorProtectionNoticeHandler(null, null)
       core.setInlineMarkInputRuleNoticeHandler(null)
       core.setInputRestrictionNoticeHandler(null)

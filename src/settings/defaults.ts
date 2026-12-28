@@ -4,7 +4,7 @@ import {
   DEFAULT_AUTO_TCY_MAX_DIGITS,
   DEFAULT_AUTO_TCY_MIN_DIGITS,
   DEFAULT_AUTO_TCY_NUMBERS_ONLY,
-} from '../editor-core/features/autoTcy'
+} from '../editor-core/io/autoTcy'
 import { DEFAULT_HEADING_FONT_SCALE } from './headingFontScale'
 import type {
   AppTitleFont,
@@ -447,6 +447,14 @@ export const DEFAULT_EDITOR_ARROW_POINTER = false
 export const DISABLE_RENDERER_ACCESSIBILITY_ON_WINDOWS_STORAGE_KEY =
   'nyoze.disableRendererAccessibilityOnWindows'
 export const DEFAULT_DISABLE_RENDERER_ACCESSIBILITY_ON_WINDOWS = false
+
+/**
+ * DIAG-LOG1: 診断ログ（起動・終了・異常の時刻など。手元にだけ置き、自動では送らない）を記録するか。
+ * 既定はオン（作者の判断）。main の起動時の判定（`diagnosticsStartupSettings.ts`）も同じ既定を使う。
+ */
+export const DEFAULT_DIAGNOSTICS_LOG_ENABLED = true
+
+export const DEFAULT_RECOVERY_SNAPSHOTS_ENABLED = true
 
 /** Hidden settings.json: macOS Chromium の Arrow caret reveal 過大ジャンプ抑制 */
 export const DEFAULT_MACOS_ARROW_SCROLL_CLAMP_ENABLED = true

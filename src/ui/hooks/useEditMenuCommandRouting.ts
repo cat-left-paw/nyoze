@@ -3,7 +3,7 @@
  *
  * - menu channel と window capture keydown を同一 dispatch へ集約
  * - Undo / Redo の割り当て（`Mod+Z` / `Mod+Shift+Z` / Windows `Ctrl+Y`）と AltGr 拒否は
- *   `classifyLocalImeHistoryChord()` を共有正本にする（WINDOWS1）
+ *   `classifyHistoryChord()` を共有正本にする（WINDOWS1）
  * - core port を先に呼び、not-active のときだけ既存 surface へ委譲
  * - accelerator + keydown の二重適用を期限付き queue dedupe で抑止
  * - menu は outcome 確認後にだけ pair 登録（state-mismatch は非記録）
@@ -14,11 +14,11 @@
 import { useCallback, useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { EditorCoreHandle } from '../../editor-core/types'
-import type { LocalImeEditMenuOperation } from '../../editor-core/features/localImeEditMenuCommandState'
+import type { EditMenuOperation } from '../../editor-core/features/editMenuCommandState'
 import {
-  isLocalImeAltGraphBlocking,
-  readLocalImeAltGraphState,
-} from '../../editor-core/features/localImeHistoryHandoffState'
+  isAltGraphBlocking,
+  readAltGraphState,
+} from '../../editor-core/features/historyShortcut'
 import type { SourceModeController } from './useSourceModeController'
 import type { PlainModeKind } from '../utils/plainModeCommandGate'
 import { extractEditMenuCommandTargetInfo } from '../utils/editMenuCommandTarget'
@@ -71,10 +71,10 @@ export function useEditMenuCommandRouting({
   handleRedoRef.current = handleRedo
 
   const runOperation = useCallback(
-    (operation: LocalImeEditMenuOperation): EditMenuCommandDispatchOutcome => {
+    (operation: EditMenuOperation): EditMenuCommandDispatchOutcome => {
       return dispatchEditMenuCommand(operation, {
-        routeLocalImeEditMenuCommand: (op) =>
-          coreRef.current?.routeLocalImeEditMenuCommand(op) ?? null,
+        routeEditMenuCommand: (op) =>
+          coreRef.current?.routeEditMenuCommand(op) ?? null,
         extractTarget: () => extractEditMenuCommandTargetInfo(),
         plainModeKind: getPlainModeKind(),
         internalDocActive: getInternalDocActive(),
@@ -113,7 +113,7 @@ export function useEditMenuCommandRouting({
   )
 
   const dispatchFromMenu = useCallback(
-    (operation: LocalImeEditMenuOperation) => {
+    (operation: EditMenuOperation) => {
       const now = performance.now()
       if (
         consumeOppositeEditMenuCommandPair(
@@ -161,7 +161,7 @@ export function useEditMenuCommandRouting({
         ctrlKey: event.ctrlKey,
         altKey: event.altKey,
         shiftKey: event.shiftKey,
-        altGraphKey: isLocalImeAltGraphBlocking(readLocalImeAltGraphState(event)),
+        altGraphKey: isAltGraphBlocking(readAltGraphState(event)),
         // untrusted な script 生成 keydown で host Undo / Redo / Select All を実行しない。
         isTrusted: event.isTrusted,
         isComposing: event.isComposing,

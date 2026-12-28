@@ -367,6 +367,25 @@ export const UI_TEXT_REGISTRY = {
       en: 'You have unsaved changes. Save or cancel first.',
     },
   },
+  // RELEASE-FIX1 A5: 右ペインに保存していない下書きがあって、窓を閉じる・終了するのを止めた時の知らせ。
+  'projectPanel.closeBlocked.asset': {
+    label: {
+      ja: '作品タブの資料に、保存していない変更があります。保存するか取り消してから、閉じてください。',
+      en: 'There are unsaved changes to a material in the Project tab. Save or cancel them before closing.',
+    },
+  },
+  'projectPanel.closeBlocked.metadata': {
+    label: {
+      ja: '作品タブに、保存していない変更があります。保存するか取り消してから、閉じてください。',
+      en: 'There are unsaved changes in the Project tab. Save or cancel them before closing.',
+    },
+  },
+  'documentNotes.closeBlocked': {
+    label: {
+      ja: '編集中の付箋に、保存していない変更があります。保存するか取り消してから、閉じてください。',
+      en: 'There are unsaved changes to a sticky note you are editing. Save or cancel them before closing.',
+    },
+  },
   'projectPanel.editDisabledOpenInCenter': {
     label: {
       ja: '中央で開いているため簡易編集できません',
@@ -1071,8 +1090,26 @@ export const UI_TEXT_REGISTRY = {
   'help.shortcutsReference': {
     label: { ja: 'ショートカットキー一覧', en: 'Keyboard Shortcuts' },
   },
+  /** PUBLICATION-EXPORT-S5b: 配布物のライセンスの本文のフォルダを開く。 */
+  'help.licenses': {
+    label: { ja: 'ライセンス', en: 'Licenses' },
+  },
+  'help.openDiagnosticsFolder': {
+    // DIAG-LOG1: 診断情報（手元にだけ置く記録）のフォルダーを開く。
+    label: { ja: '診断情報のフォルダを開く', en: 'Open Diagnostics Folder' },
+  },
+  /** 「このアプリについて」のライセンス名の行（Windows・Linux の対話と、macOS の標準の画面）。 */
+  'help.aboutLicenseName': {
+    label: { ja: 'ライセンス: AGPL-3.0-or-later', en: 'License: AGPL-3.0-or-later' },
+  },
+  'help.aboutLicenses': {
+    label: { ja: 'ライセンスは「ヘルプ」→「ライセンス」から見られます。', en: 'Licenses: Help → Licenses' },
+  },
   'menu.bringAllToFront': {
     label: { ja: 'すべてを手前に移動', en: 'Bring All to Front' },
+  },
+  'menu.openRecoveryFolder': {
+    label: { ja: '控えのフォルダを開く', en: 'Open Recovery Folder' },
   },
   'menu.openBackupFolder': {
     label: { ja: 'バックアップフォルダを開く', en: 'Open Backup Folder' },
@@ -1083,8 +1120,72 @@ export const UI_TEXT_REGISTRY = {
   'menu.export': {
     label: { ja: '書き出し', en: 'Export' },
   },
-  'menu.exportAozoraText': {
-    label: { ja: '青空文庫風テキストを書き出し', en: 'Export Aozora-style Text' },
+  // PUBLICATION-EXPORT-PV-4c: 「書き出し」のサブメニュー（`electron/exportMenuTemplate.ts`）。「…」は main の `withEllipsis` が付ける。
+  'menu.exportToPublication': {
+    label: { ja: 'PDF・EPUB・Web Book に書き出す', en: 'Export to PDF, EPUB, or Web Book' },
+  },
+  'menu.exportAsText': {
+    label: { ja: 'テキストとして書き出す', en: 'Export as Text' },
+  },
+  'menu.exportBookToPublication': {
+    label: { ja: 'Book を PDF・EPUB・Web Book に書き出す', en: 'Export Book to PDF, EPUB, or Web Book' },
+  },
+  'menu.exportBookAsText': {
+    label: { ja: 'Book をテキストとして書き出す', en: 'Export Book as Text' },
+  },
+  /** テキストとして書き出す（単体の文書・Book の両方のサブメニューで使う）。 */
+  'menu.exportTextAozora': {
+    label: { ja: '青空文庫風テキスト', en: 'Aozora-style Text' },
+  },
+  'menu.exportTextLeme': {
+    label: { ja: 'LeME 互換 Markdown', en: 'LeME-compatible Markdown' },
+  },
+  'menu.exportTextDenden': {
+    label: { ja: 'でんでんコンバーター向け Markdown', en: 'Denden-compatible Markdown' },
+  },
+  'export.textFailureNotReady': {
+    label: { ja: '文書の準備ができていないため、書き出せませんでした。もう一度お試しください。', en: 'The document was not ready for export. Please try again.' },
+  },
+  'export.textFailureValidation': {
+    label: { ja: '書き出し情報が不正です。', en: 'The export request was invalid.' },
+  },
+  'export.textFailureMetadata': {
+    label: { ja: '文書情報が不正です。題名・著者・訳者は各 500 字までです。', en: 'The document information was invalid. Titles, authors, and translators are limited to 500 characters each.' },
+  },
+  'export.textFailureMarkdownTooLong': {
+    label: { ja: '原稿が書き出せる長さの上限を超えています。', en: 'The document exceeds the length limit for export.' },
+  },
+  'export.textFailureConversion': {
+    label: { ja: '原稿を変換できなかったため、書き出せませんでした。', en: 'The document could not be converted for export.' },
+  },
+  // PUBLICATION-EXPORT-S7b: 題名・著者・訳者の上限を、書き出しの設定の対話の中（「書き出す」を押せなくする）と、プレビューの窓を
+  // 開く前に知らせる（`src/ui/utils/exportMetadataOverLimitText.ts`）。{max} は上限、{counts} は項目ごとの長さ。
+  'export.metadataOverLimitDialog': {
+    label: {
+      ja: '書き出せません。文書情報の題名・著者・訳者は、それぞれ {max} 字までです（いま、{counts}）。',
+      en: 'Cannot export. The title, author, and translator in the document information are limited to {max} characters each (now: {counts}).',
+    },
+  },
+  'export.metadataOverLimitPreview': {
+    label: {
+      ja: 'プレビューを開けません。文書情報の題名・著者・訳者は、それぞれ {max} 字までです（いま、{counts}）。',
+      en: 'Cannot open the preview. The title, author, and translator in the document information are limited to {max} characters each (now: {counts}).',
+    },
+  },
+  'export.metadataOverLimitCount': {
+    label: { ja: '{field}が {length} 字', en: '{field} {length} characters' },
+  },
+  'export.metadataOverLimitSeparator': {
+    label: { ja: '、', en: ', ' },
+  },
+  'export.metadataFieldTitle': {
+    label: { ja: '題名', en: 'title' },
+  },
+  'export.metadataFieldAuthor': {
+    label: { ja: '著者', en: 'author' },
+  },
+  'export.metadataFieldTranslator': {
+    label: { ja: '訳者', en: 'translator' },
   },
   'export.aozoraSuccess': {
     label: { ja: '青空文庫風テキストを書き出しました。', en: 'Exported Aozora-style text.' },
@@ -1101,9 +1202,6 @@ export const UI_TEXT_REGISTRY = {
       en: 'Return to normal view before exporting Aozora-style text.',
     },
   },
-  'menu.exportLeMEMarkdown': {
-    label: { ja: 'LeME 互換 Markdown を書き出し', en: 'Export LeME-compatible Markdown' },
-  },
   'export.lemeSuccess': {
     label: { ja: 'LeME 互換 Markdown を書き出しました。', en: 'Exported LeME-compatible Markdown.' },
   },
@@ -1117,12 +1215,6 @@ export const UI_TEXT_REGISTRY = {
     label: {
       ja: 'LeME 互換 Markdown の書き出しは通常表示に戻してから実行してください。',
       en: 'Return to normal view before exporting LeME-compatible Markdown.',
-    },
-  },
-  'menu.exportDendenMarkdown': {
-    label: {
-      ja: 'でんでんコンバーター向け Markdown を書き出し',
-      en: 'Export Denden-compatible Markdown',
     },
   },
   'export.dendenSuccess': {
@@ -1143,8 +1235,1394 @@ export const UI_TEXT_REGISTRY = {
       en: 'Return to normal view before exporting Denden-compatible Markdown.',
     },
   },
-  'menu.exportWebBook': {
-    label: { ja: 'Web Bookを作成', en: 'Create Web Book' },
+  /**
+   * PUBLICATION-EXPORT-S4b: EPUB の書き出し（単体の文書と Book）。メニュー、設定の画面、結果・警告・失敗、表紙の選択。
+   * EPUB の中に書く文言（目次・表紙など）はここではなく、本の言語で決める（`src/editor-core/export/epubLabels.ts`）。
+   */
+  'export.epubSuccess': {
+    label: { ja: 'EPUB を書き出しました。', en: 'Exported the EPUB.' },
+  },
+  'export.epubSuccessWithWarnings': {
+    label: { ja: 'EPUB を書き出しました。警告があります。詳細を確認してください。', en: 'Exported the EPUB with warnings. Check the details.' },
+  },
+  'export.epubBookSuccessFromDisk': {
+    label: { ja: 'Book 全体をディスク上の保存済みファイルから EPUB で書き出しました。', en: 'Exported the book as EPUB from saved files on disk.' },
+  },
+  'export.epubBookSuccessFromDiskWithWarnings': {
+    label: { ja: 'Book 全体をディスク上の保存済みファイルから EPUB で書き出しました。警告があります。詳細を確認してください。', en: 'Exported the book as EPUB from saved files on disk with warnings. Check the details.' },
+  },
+  'export.epubFailureValidation': {
+    label: { ja: 'EPUB の書き出し情報が不正です。', en: 'The EPUB export request was invalid.' },
+  },
+  'export.epubFailureSourceUnavailable': {
+    label: { ja: '画像を含む文書は、ファイルとして保存してから EPUB を書き出してください。', en: 'Save the document as a file before exporting an EPUB that contains images.' },
+  },
+  'export.epubFailureAssetError': {
+    label: { ja: '一部の画像を取り込めなかったため、EPUB の書き出しを中止しました。詳細を確認してください。', en: 'Some images could not be included, so the EPUB export was canceled. Check the details.' },
+  },
+  'export.epubFailureCoverInvalid': {
+    label: { ja: '表紙の画像を使えないため、EPUB の書き出しを中止しました。表紙を選び直してください。', en: 'The cover image cannot be used, so the EPUB export was canceled. Choose the cover again.' },
+  },
+  'export.epubFailureCoverUnavailable': {
+    label: { ja: '表紙の画像を確認できなかったため、EPUB の書き出しを中止しました。表紙を選び直してください。', en: 'The cover image could not be confirmed, so the EPUB export was canceled. Choose the cover again.' },
+  },
+  'export.epubFailureInvalidCharacter': {
+    label: { ja: 'EPUB に書けない文字があるため、書き出しを中止しました。詳細を確認してください。', en: 'The EPUB export was canceled because the text contains characters that EPUB cannot carry. Check the details.' },
+  },
+  'export.epubFailureInternal': {
+    label: { ja: 'EPUB を作れませんでした（内部の不整合）。', en: 'Could not create the EPUB (internal inconsistency).' },
+  },
+  'export.epubResultDetailsTitleWarnings': {
+    label: { ja: 'EPUB の書き出しの警告', en: 'EPUB export warnings' },
+  },
+  'export.epubResultDetailsTitleInvalidCharacter': {
+    label: { ja: 'EPUB を書き出せませんでした', en: 'The EPUB could not be exported' },
+  },
+  'export.epubResultDetailsTitleAssetError': {
+    label: { ja: 'EPUB の画像の取り込みエラー', en: 'EPUB image errors' },
+  },
+  'export.epubWarningBlankPage': {
+    label: { ja: 'EPUB では白紙ページを改ページにしました。', en: 'Blank pages were exported as page breaks in the EPUB.' },
+  },
+  'export.epubWarningNestedBlankPages': {
+    label: {
+      ja: '装飾などの中の白紙のページ（{count} 件）は、EPUB では改ページにしました。',
+      en: 'Blank pages inside formatted blocks were exported as page breaks in the EPUB ({count}).',
+    },
+  },
+  'export.epubWarningUndefinedStyle': {
+    label: { ja: '定義の無いスタイルを、装飾なしで出しました: {ids}', en: 'Styles without a definition were exported without decoration: {ids}' },
+  },
+  'export.epubWarningUnlinked': {
+    label: { ja: 'EPUB の中で行き先を持たないリンクを {count} 件外し、本文の文字だけを出しました。', en: 'Removed {count} link(s) that have no destination inside the EPUB and kept their text.' },
+  },
+  'export.epubWarningUnlinkedItem': {
+    label: { ja: '第{chapter}章「{title}」: {href}', en: 'Chapter {chapter} "{title}": {href}' },
+  },
+  'export.epubWarningUnlinkedMore': {
+    label: { ja: 'ほか {count} 件', en: 'and {count} more' },
+  },
+  'export.epubWarningInvalidLanguage': {
+    label: { ja: '言語の指定を読めなかったため、{language} として出しました。', en: 'The language could not be read, so the EPUB uses {language}.' },
+  },
+  'export.epubWarningLargeImage': {
+    label: { ja: '大きな画像があります（{size} MB）: {src}', en: 'Large image ({size} MB): {src}' },
+  },
+  'export.epubInvalidCharacterChapter': {
+    label: { ja: '第{chapter}章「{title}」に、EPUB に書けない文字（{label}）があります。前後の文字: {context}', en: 'Chapter {chapter} "{title}" contains a character EPUB cannot carry ({label}). Nearby text: {context}' },
+  },
+  'export.epubInvalidCharacterTitlePage': {
+    label: { ja: '扉に、EPUB に書けない文字（{label}）があります。前後の文字: {context}', en: 'The title page contains a character EPUB cannot carry ({label}). Nearby text: {context}' },
+  },
+  'export.epubInvalidCharacterToc': {
+    label: { ja: '目次に、EPUB に書けない文字（{label}）があります。前後の文字: {context}', en: 'The table of contents contains a character EPUB cannot carry ({label}). Nearby text: {context}' },
+  },
+  'export.epubInvalidCharacterMetadata': {
+    label: { ja: '題名・著者などの本の情報に、EPUB に書けない文字（{label}）があります。前後の文字: {context}', en: 'The book information (title, authors) contains a character EPUB cannot carry ({label}). Nearby text: {context}' },
+  },
+  'export.epubOptionsNote': {
+    label: { ja: 'EPUB はリフロー型です。文字の大きさやページの切れ目は、読むアプリで変わります。', en: 'EPUB is reflowable. Font size and page breaks depend on the reading app.' },
+  },
+  'export.epubOptionsBlankPages': {
+    label: { ja: '白紙のページ', en: 'Blank pages' },
+    helper: {
+      ja: '白紙のページを入れると、Kindle で白紙を残すために見えない「・」が 1 文字入ります。検索で「・」を探すと見つかります。',
+      en: 'Each included blank page contains one invisible “・” so Kindle keeps the page. You can find it by searching for “・”.',
+    },
+  },
+  'export.epubOptionsBlankPagesAsBreak': {
+    label: { ja: '改ページにまとめる', en: 'Combine into a page break' },
+  },
+  'export.epubOptionsBlankPagesInclude': {
+    label: { ja: '白紙のページを入れる', en: 'Include blank pages' },
+  },
+  'export.epubOptionsCover': {
+    label: { ja: '表紙の画像', en: 'Cover image' },
+    helper: {
+      ja: 'PNG・JPEG の画像を選べます。選んだ画像は設定に保存されず、このウインドウを閉じるまでの間だけ使います。',
+      en: 'Choose a PNG or JPEG image. The choice is not saved in settings and is used only until you close this window.',
+    },
+  },
+  'export.epubOptionsCoverNone': {
+    label: { ja: '表紙: なし', en: 'Cover: none' },
+  },
+  'export.epubOptionsCoverSelected': {
+    label: { ja: '表紙: {name}', en: 'Cover: {name}' },
+  },
+  'export.epubOptionsCoverChoose': {
+    label: { ja: '選ぶ…', en: 'Choose…' },
+  },
+  'export.epubOptionsCoverChange': {
+    label: { ja: '選び直す…', en: 'Change…' },
+  },
+  'export.epubOptionsCoverClear': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  'export.epubOptionsCoverInvalidFormat': {
+    label: { ja: 'PNG・JPEG の画像を選んでください。', en: 'Choose a PNG or JPEG image.' },
+  },
+  'export.epubOptionsCoverTooLarge': {
+    label: { ja: '画像が大きすぎます（上限 25MB）。', en: 'The image is too large (limit: 25 MB).' },
+  },
+  'export.epubOptionsCoverPixelLimit': {
+    label: { ja: '画像の画素数が上限を超えています。', en: 'The image exceeds the pixel limit.' },
+  },
+  'export.epubOptionsCoverUnreadable': {
+    label: { ja: '画像を読めませんでした。', en: 'The image could not be read.' },
+  },
+  /**
+   * PUBLICATION-EXPORT-S5b: PDF の書き出し（単体の文書と Book）。メニュー、設定の画面（PDF の項目と、PDF・EPUB の組版の
+   * 設定）、進み具合、結果・警告・失敗、書体の検査（情報）。
+   */
+  'export.pdfSuccess': {
+    label: { ja: 'PDF を書き出しました（{pages} ページ）。', en: 'Exported the PDF ({pages} pages).' },
+  },
+  'export.pdfSuccessWithWarnings': {
+    label: { ja: 'PDF を書き出しました（{pages} ページ）。警告があります。', en: 'Exported the PDF ({pages} pages) with warnings.' },
+  },
+  'export.pdfBookSuccessFromDisk': {
+    label: { ja: 'Book 全体をディスク上の保存済みファイルから PDF で書き出しました（{pages} ページ）。', en: 'Exported the book as PDF from saved files on disk ({pages} pages).' },
+  },
+  'export.pdfBookSuccessFromDiskWithWarnings': {
+    label: { ja: 'Book 全体をディスク上の保存済みファイルから PDF で書き出しました（{pages} ページ）。警告があります。', en: 'Exported the book as PDF from saved files on disk ({pages} pages) with warnings.' },
+  },
+  // PUBLICATION-EXPORT-PV-1a: PDF のプレビュー（文言の一覧は `.local-notes/publication-export-pv1a/strings.md`）。
+  'export.previewFailed': {
+    label: { ja: 'プレビューを開けませんでした。', en: 'Could not open the preview.' },
+  },
+  'exportPreview.windowTitle': {
+    label: { ja: '書き出しのプレビュー', en: 'Export Preview' },
+  },
+  'exportPreview.chapterUnavailableMark': {
+    label: { ja: '（読めません）', en: ' (unreadable)' },
+  },
+  'exportPreview.settings': {
+    label: { ja: '設定', en: 'Settings' },
+  },
+  'exportPreview.firstPage': {
+    label: { ja: '最初のページ', en: 'First page' },
+  },
+  'exportPreview.previousPage': {
+    label: { ja: '前のページ', en: 'Previous page' },
+  },
+  'exportPreview.nextPage': {
+    label: { ja: '次のページ', en: 'Next page' },
+  },
+  'exportPreview.lastPage': {
+    label: { ja: '最後のページ', en: 'Last page' },
+  },
+  'exportPreview.singlePage': {
+    label: { ja: '1 ページ', en: 'Single' },
+  },
+  'exportPreview.spread': {
+    label: { ja: '見開き', en: 'Spread' },
+  },
+  'exportPreview.zoomFit': {
+    label: { ja: '画面に合わせる', en: 'Fit' },
+  },
+  'exportPreview.zoomIn': {
+    label: { ja: '拡大', en: 'Zoom in' },
+  },
+  'exportPreview.zoomOut': {
+    label: { ja: '縮小', en: 'Zoom out' },
+  },
+  'exportPreview.zoomPercent': {
+    label: { ja: '{percent}%', en: '{percent}%' },
+  },
+  'exportPreview.preparing': {
+    label: { ja: '準備しています…', en: 'Preparing…' },
+  },
+  'exportPreview.rendering': {
+    label: { ja: '組んでいます…', en: 'Laying out…' },
+  },
+  'exportPreview.renderingPages': {
+    label: { ja: '組んでいます…（{pages} ページ）', en: 'Laying out… ({pages} pages)' },
+  },
+  'exportPreview.pagePosition': {
+    label: { ja: '{page} ページ目', en: 'Page {page}' },
+  },
+  'exportPreview.pagePositionSpread': {
+    label: { ja: '{from}〜{to} ページ目', en: 'Pages {from}–{to}' },
+  },
+  'exportPreview.pageTotal': {
+    label: { ja: '（全 {total} ページ）', en: ' (of {total})' },
+  },
+  // PUBLICATION-EXPORT-PV-1d: Book の上の帯の位置（ノンブルと同じ番号。目安なら「約」。一覧は `.local-notes/publication-export-pv1d/strings.md`）。
+  'exportPreview.bookPagePosition': {
+    label: { ja: '{page} ページ', en: 'Page {page}' },
+  },
+  'exportPreview.bookPagePositionSpread': {
+    label: { ja: '{from}〜{to} ページ', en: 'Pages {from}–{to}' },
+  },
+  'exportPreview.errorInternal': {
+    label: { ja: 'プレビューを組めませんでした。', en: 'Could not lay out the preview.' },
+  },
+  'exportPreview.errorChapterUnavailable': {
+    label: { ja: 'この章のファイルを読めませんでした。', en: 'Could not read this chapter file.' },
+  },
+  'exportPreview.errorMissingChapters': {
+    label: { ja: '読めない章があるため、全体を組めません。', en: 'Some chapters could not be read, so the whole book cannot be laid out.' },
+  },
+  'exportPreview.errorAsset': {
+    label: { ja: '読み込めない画像があります。', en: 'Some images could not be loaded.' },
+  },
+  'exportPreview.errorSourceDocument': {
+    label: { ja: '画像を含む文書は、保存してからプレビューしてください。', en: 'Save the document before previewing it with images.' },
+  },
+  'exportPreview.errorInvalidCharacters': {
+    label: { ja: 'PDF に使えない文字が含まれています。', en: 'The text contains characters that cannot be used in a PDF.' },
+  },
+  'exportPreview.errorLayoutDoesNotFit': {
+    label: { ja: '版面が紙に収まりません。書き出しの設定を見直してください。', en: 'The text block does not fit on the paper. Review the export settings.' },
+  },
+  'exportPreview.errorRender': {
+    label: { ja: 'ページを組めませんでした。', en: 'Could not lay out the pages.' },
+  },
+  // PUBLICATION-EXPORT-PV-1b: 設定の欄・作り直し・読み直し・書き出す・既定として保存（一覧は `.local-notes/publication-export-pv1b/strings.md`）。
+  'exportPreview.reload': {
+    label: { ja: '原稿を読み直す', en: 'Reload manuscript' },
+  },
+  'exportPreview.reloading': {
+    label: { ja: '原稿を読み直しています…', en: 'Reloading the manuscript…' },
+  },
+  'exportPreview.sourceClosed': {
+    label: { ja: '元の文書が閉じられました（今の内容で書き出せます）', en: 'The source document was closed (you can still export this content)' },
+  },
+  'exportPreview.noticeReloadDone': {
+    label: { ja: '原稿を読み直しました。', en: 'Reloaded the manuscript.' },
+  },
+  'exportPreview.noticeReloadSourceClosed': {
+    label: { ja: '元の文書が閉じられたため、読み直せません。', en: 'The source document was closed, so it cannot be reloaded.' },
+  },
+  'exportPreview.noticeReloadNotActive': {
+    label: { ja: '編集の窓で元の文書のタブを選んでから、読み直してください。', en: 'Select the source document tab in the editor, then reload.' },
+  },
+  'exportPreview.noticeReloadBlocked': {
+    label: {
+      ja: '編集の窓を通常表示に戻し、入力中の文字を確定してから読み直してください。',
+      en: 'Return the editor to normal view and finish the text you are typing, then reload.',
+    },
+  },
+  'exportPreview.noticeReloadFailed': {
+    label: { ja: '原稿を読み直せませんでした。', en: 'Could not reload the manuscript.' },
+  },
+  'exportPreview.noticeReloadBookDirty': {
+    label: {
+      ja: '保存してある章を読み直しました。保存していない変更は入りません。',
+      en: 'Reloaded the saved chapters. Unsaved changes are not included.',
+    },
+  },
+  'exportPreview.noticeSaveDefaultDone': {
+    label: { ja: '既定として保存しました。', en: 'Saved as the default.' },
+  },
+  'exportPreview.noticeSaveDefaultFailed': {
+    label: { ja: '既定として保存できませんでした。', en: 'Could not save as the default.' },
+  },
+  'exportPreview.saveDefault': {
+    label: { ja: '今の設定を既定として保存', en: 'Save current settings as default' },
+  },
+  // PV-1d 追記 5: 上の帯のアイコンだけのボタンの名前とチップ。
+  'exportPreview.export': {
+    label: { ja: 'PDFを出力する', en: 'Export PDF' },
+  },
+  // PV-1d 追記 9: 下の帯の出力のボタンの見える字（名前とチップは `exportPreview.export`）。
+  'exportPreview.exportButton': {
+    label: { ja: '出力', en: 'Export' },
+  },
+  'exportPreview.exportInputDocument': {
+    label: {
+      ja: 'プレビューの内容（開いた時点・読み直した時点の原稿）を書き出します。',
+      en: 'Exports the previewed content (the manuscript as of opening or the last reload).',
+    },
+  },
+  'exportPreview.exportInputBook': {
+    label: { ja: '保存してある章を書き出します。', en: 'Exports the saved chapters.' },
+  },
+  'exportPreview.exportUnavailable': {
+    label: { ja: '書き出せませんでした（プレビューの対象がありません）。', en: 'Could not export (nothing is being previewed).' },
+  },
+  // PUBLICATION-EXPORT-PV-1c: 窓の UI の作り直し（押したところを右の欄で設定する。一覧は `.local-notes/publication-export-pv1c/strings.md`）。
+  'exportPreview.toggleInspector': {
+    label: { ja: '設定の欄を隠す・出す', en: 'Show or hide the settings pane' },
+  },
+  'exportPreview.pageClickHint': {
+    label: { ja: '柱・本文・ノンブル・余白を押すと、右にその設定が開きます', en: 'Click the running head, text, page number, or margin to open its settings on the right' },
+  },
+  'exportPreview.headingsEmpty': {
+    label: { ja: '見出しはありません。', en: 'No headings.' },
+  },
+  'exportPreview.sectionPaper': {
+    label: { ja: '紙面', en: 'Paper' },
+  },
+  'exportPreview.sectionBody': {
+    label: { ja: '本文', en: 'Text' },
+  },
+  'exportPreview.sectionRunningHead': {
+    label: { ja: '柱', en: 'Running head' },
+  },
+  'exportPreview.sectionPageNumber': {
+    label: { ja: 'ノンブル', en: 'Page numbers' },
+  },
+  'exportPreview.sectionFront': {
+    label: { ja: '扉・目次', en: 'Title & contents' },
+  },
+  'exportPreview.sectionBreaks': {
+    label: { ja: '改ページ', en: 'Page breaks' },
+  },
+  'exportPreview.openSection': {
+    label: { ja: '{section}を設定する', en: 'Set {section}' },
+  },
+  'exportPreview.summarySeparator': {
+    label: { ja: '・', en: ', ' },
+  },
+  'exportPreview.summaryNone': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  'exportPreview.summaryPageNumbersOff': {
+    label: { ja: '出さない', en: 'Off' },
+  },
+  'exportPreview.summaryTitlePage': {
+    label: { ja: '簡易表紙', en: 'Simple cover' },
+  },
+  'exportPreview.summaryBookInfo': {
+    label: { ja: '作品情報', en: 'Book info' },
+  },
+  'exportPreview.summaryDocumentInfo': {
+    label: { ja: '文書情報', en: 'Document info' },
+  },
+  'exportPreview.summaryToc': {
+    label: { ja: '目次', en: 'Contents' },
+  },
+  'exportPreview.summaryPageBreak': {
+    label: { ja: '原稿の改ページ', en: 'Manuscript breaks' },
+  },
+  'exportPreview.summaryBreakBeforeHeading': {
+    label: { ja: '見出しの前', en: 'Before headings' },
+  },
+  'exportPreview.summaryChapterBreak': {
+    label: { ja: '章の間', en: 'Between chapters' },
+  },
+  'exportPreview.summaryOddPageStart': {
+    label: { ja: '奇数ページ起こし', en: 'Odd-page start' },
+  },
+  // PUBLICATION-EXPORT-LAYOUT1: 2 段組で既定と違う値のときだけ要約に出す。
+  'exportPreview.summaryTitleFirstColumnVertical': {
+    label: { ja: '題は上段だけ', en: 'Titles in top column' },
+  },
+  'exportPreview.summaryTitleFirstColumnHorizontal': {
+    label: { ja: '題は左段だけ', en: 'Titles in left column' },
+  },
+  'exportPreview.summaryHeadingBreakColumn': {
+    label: { ja: '見出しの前は改段', en: 'New column before headings' },
+  },
+  'exportPreview.summaryBody': {
+    label: { ja: '{columns}\u00a0段・{chars}\u00a0字\u00a0×\u00a0{lines}\u00a0行・{size}\u00a0pt', en: '{columns}\u00a0col, {chars}\u00a0×\u00a0{lines}, {size}\u00a0pt' },
+  },
+  'exportPreview.summaryBook': {
+    label: { ja: '本', en: 'Book' },
+  },
+  'exportPreview.summaryGrid': {
+    label: { ja: '{chars}\u00a0字\u00a0×\u00a0{lines}\u00a0行', en: '{chars}\u00a0×\u00a0{lines}' },
+  },
+  'exportPreview.summaryTwoColumnGrid': {
+    label: { ja: '2\u00a0段・{chars}\u00a0字\u00a0×\u00a0{lines}\u00a0行', en: '2\u00a0col, {chars}\u00a0×\u00a0{lines}' },
+  },
+  'exportPreview.paperA6': {
+    label: { ja: 'A6', en: 'A6' },
+  },
+  'exportPreview.paperShinsho': {
+    label: { ja: '新書判', en: 'Shinsho' },
+  },
+  'exportPreview.paperB6': {
+    label: { ja: 'B6', en: 'B6' },
+  },
+  'exportPreview.paperShiroku': {
+    label: { ja: '四六判', en: 'Shiroku' },
+  },
+  'exportPreview.paperA5': {
+    label: { ja: 'A5', en: 'A5' },
+  },
+  'exportPreview.paperB5': {
+    label: { ja: 'B5', en: 'B5' },
+  },
+  'exportPreview.paperA4': {
+    label: { ja: 'A4', en: 'A4' },
+  },
+  'exportPreview.itemPaperSize': {
+    label: { ja: '判型', en: 'Paper size' },
+  },
+  'exportPreview.itemOrientation': {
+    label: { ja: '用紙の向き', en: 'Orientation' },
+  },
+  'exportPreview.itemComposition': {
+    label: { ja: '組', en: 'Layout' },
+  },
+  'exportPreview.choiceAuto': {
+    label: { ja: '自動', en: 'Auto' },
+  },
+  'exportPreview.choiceCustom': {
+    label: { ja: '指定する', en: 'Custom' },
+  },
+  'exportPreview.compositionAutoNote': {
+    label: { ja: '紙の大きさと向きから決めました：{columns}\u00a0段・{chars}\u00a0字\u00a0×\u00a0{lines}\u00a0行', en: 'From the paper size and orientation: {columns}\u00a0col, {chars}\u00a0×\u00a0{lines}' },
+  },
+  'exportPreview.columnsOne': {
+    label: { ja: '1 段', en: '1 column' },
+  },
+  'exportPreview.columnsTwo': {
+    label: { ja: '2 段', en: '2 columns' },
+  },
+  'exportPreview.charsPerLine': {
+    label: { ja: '1 行の字数', en: 'Characters per line' },
+  },
+  'exportPreview.linesPerColumn': {
+    label: { ja: '1 段の行数', en: 'Lines per column' },
+  },
+  'exportPreview.charsUnit': {
+    label: { ja: '{value} 字', en: '{value} chars' },
+  },
+  'exportPreview.linesUnit': {
+    label: { ja: '{value} 行', en: '{value} lines' },
+  },
+  'exportPreview.charsFewer': {
+    label: { ja: '字数を減らす', en: 'Fewer characters' },
+  },
+  'exportPreview.charsMore': {
+    label: { ja: '字数を増やす', en: 'More characters' },
+  },
+  'exportPreview.linesFewer': {
+    label: { ja: '行数を減らす', en: 'Fewer lines' },
+  },
+  'exportPreview.linesMore': {
+    label: { ja: '行数を増やす', en: 'More lines' },
+  },
+  'exportPreview.itemFontSize': {
+    label: { ja: '文字の大きさ', en: 'Text size' },
+  },
+  'exportPreview.fontSmaller': {
+    label: { ja: '文字を小さくする', en: 'Smaller text' },
+  },
+  'exportPreview.fontLarger': {
+    label: { ja: '文字を大きくする', en: 'Larger text' },
+  },
+  'exportPreview.fontSizeValue': {
+    label: { ja: '{size}\u00a0pt', en: '{size}\u00a0pt' },
+  },
+  'exportPreview.itemRubySize': {
+    label: { ja: 'ルビの大きさ', en: 'Ruby size' },
+  },
+  'exportPreview.rubySizeRatio': {
+    label: { ja: '{tenths} 割', en: '{percent}%' },
+  },
+  'exportPreview.itemRubyOverhang': {
+    label: { ja: 'ルビを前後の字にかける', en: 'Let ruby overhang nearby characters' },
+  },
+  'exportPreview.itemHanging': {
+    label: { ja: 'ぶら下げ', en: 'Hanging punctuation' },
+  },
+  'exportPreview.itemLineBreak': {
+    label: { ja: '禁則の強さ', en: 'Line-break rules' },
+  },
+  'exportPreview.infoButton': {
+    label: { ja: '{item}の説明', en: 'About {item}' },
+  },
+  'exportPreview.infoComposition': {
+    label: { ja: '「自動」は、紙の大きさと向きに合った標準の組です。「指定する」で、段の数・1 行の字数・1 段の行数を決められます。', en: '“Auto” uses the standard layout for the paper size and orientation. “Custom” lets you set the columns, characters per line, and lines per column.' },
+  },
+  'exportPreview.infoFontSize': {
+    label: { ja: '「自動」は、決めた組が紙に収まる大きさにします。「指定する」で、大きさを pt で決められます。', en: '“Auto” picks a size that fits the layout on the paper. “Custom” lets you set the size in points.' },
+  },
+  'exportPreview.infoRubyOverhang': {
+    label: { ja: 'ルビが親文字より長いとき、ルビを前後の字の上にも少しはみ出させて、親文字の間を空けないようにします。', en: 'When ruby is longer than its base text, it may extend over neighboring characters so that no gaps open in the base text.' },
+  },
+  'exportPreview.infoHanging': {
+    label: { ja: '句読点が行の末尾に来たとき、行の外へはみ出させて、行頭に句読点が来ないようにします。', en: 'Lets punctuation at the end of a line hang outside the line, so that no line starts with punctuation.' },
+  },
+  'exportPreview.infoLineBreak': {
+    label: { ja: '行頭に来てはいけない字（小さい「っ」や長音など）を、どこまで厳しく避けるかを決めます。', en: 'Sets how strictly characters that should not start a line (such as small kana and the long vowel mark) are kept off line starts.' },
+  },
+  'exportPreview.itemRunningHeadPosition': {
+    label: { ja: '柱の位置', en: 'Position' },
+  },
+  'exportPreview.itemRunningHeadOdd': {
+    label: { ja: '奇数ページの柱', en: 'Odd pages' },
+  },
+  'exportPreview.itemRunningHeadEven': {
+    label: { ja: '偶数ページの柱', en: 'Even pages' },
+  },
+  // PUBLICATION-EXPORT-PV-2b-5: 章の始まりのページの柱（本の形・原稿の形で同じ名前と説明。値は形ごとに別）。
+  'exportPreview.itemRunningHeadOnChapterStart': {
+    label: { ja: '章の始まりのページにも柱を出す', en: 'Show running heads on chapter opening pages' },
+  },
+  'exportPreview.infoRunningHeadOnChapterStart': {
+    label: { ja: 'オフのとき、改ページで始まる章の最初のページには柱を出しません（本の作法）。単体の文書では、文書の最初のページと、改ページの後の大見出しのページです。ページの途中で大見出しが始まるページには、その見出しを出します。', en: 'When off, the first page of a chapter that starts on a new page has no running head (the book convention). For a single document, these are the first page and the pages where a level-1 heading follows a page break. A page where a level-1 heading starts partway down shows that heading.' },
+  },
+  'exportPreview.summaryRunningHeadOnChapterStart': {
+    label: { ja: '章の始まりにも', en: 'Also on chapter openings' },
+  },
+  'exportPreview.summaryRunningHeadOffChapterStart': {
+    label: { ja: '章の始まりは出さない', en: 'Not on chapter openings' },
+  },
+  'exportPreview.itemPageNumbers': {
+    label: { ja: 'ノンブルを出す', en: 'Show page numbers' },
+  },
+  'exportPreview.itemPageNumberPosition': {
+    label: { ja: '位置', en: 'Position' },
+  },
+  'exportPreview.itemDocumentInfo': {
+    label: { ja: '文書情報（題名・著者）を出す', en: 'Show document info (title, author)' },
+  },
+  'exportPreview.itemBookInfo': {
+    label: { ja: '作品情報（題名・著者）を出す', en: 'Show book info (title, author)' },
+  },
+  'exportPreview.itemTitlePage': {
+    label: { ja: '簡易表紙にする', en: 'Make a simple cover' },
+  },
+  'exportPreview.itemTitlePageWritingMode': {
+    label: { ja: '書字方向', en: 'Writing direction' },
+  },
+  'exportPreview.itemTitlePageLayout': {
+    label: { ja: 'レイアウト', en: 'Layout' },
+  },
+  'exportPreview.itemBreakAfterTitlePage': {
+    label: { ja: '表紙の後ろで改ページ', en: 'Page break after the cover' },
+  },
+  'exportPreview.itemBreakAfterDocumentInfo': {
+    label: { ja: '文書情報の後で改ページ', en: 'Page break after the document info' },
+  },
+  'exportPreview.itemBreakAfterBookInfo': {
+    label: { ja: '作品情報の後で改ページ', en: 'Page break after the book info' },
+  },
+  'exportPreview.itemToc': {
+    label: { ja: '目次を出す', en: 'Show contents' },
+  },
+  'exportPreview.itemTocLevel': {
+    label: { ja: '目次に入れる見出し', en: 'Headings in contents' },
+  },
+  'exportPreview.itemChapterInfo': {
+    label: { ja: '章の情報を出す', en: 'Show chapter info' },
+  },
+  'exportPreview.itemRoleLabels': {
+    label: { ja: '「著」「訳」などの役割を出す', en: 'Show roles such as “author” and “translator”' },
+  },
+  'exportPreview.itemPageBreak': {
+    label: { ja: '原稿の改ページを使う', en: 'Use page breaks in the manuscript' },
+  },
+  'exportPreview.itemPageBreakBeforeHeading': {
+    label: { ja: '見出しの前で改ページ', en: 'Page break before headings' },
+  },
+  'exportPreview.headingBreakOff': {
+    label: { ja: 'しない', en: 'Off' },
+  },
+  'exportPreview.itemChapterBreak': {
+    label: { ja: '章と章の間で改ページ', en: 'Page break between chapters' },
+  },
+  // PUBLICATION-EXPORT-LAYOUT1: 「改ページ」の分類の最後の、2 段組のときだけの項目。
+  'exportPreview.groupTwoColumn': {
+    label: { ja: '2 段組のとき', en: 'With two columns' },
+  },
+  'exportPreview.itemTwoColumnChapterTitle': {
+    label: { ja: '章の題', en: 'Chapter titles' },
+  },
+  'exportPreview.infoTwoColumnChapterTitle': {
+    label: { ja: '2 段組のとき、章の始まりの題を、両方の段にまたがって置くか、上段（横書きは左段）だけに置くかを選びます。', en: 'With two columns, choose whether a chapter’s opening title spans both columns or sits in the top column only (the left column for horizontal text).' },
+  },
+  'exportPreview.itemTwoColumnHeadingBreak': {
+    label: { ja: '見出しの前', en: 'Before headings' },
+  },
+  'exportPreview.infoTwoColumnHeadingBreak': {
+    label: { ja: '「見出しの前で改ページ」で区切る所を、次のページから始めるか、次の段から始めるかを選びます。原稿の改ページと章の始まりは、いつも改ページです。', en: 'Choose whether the breaks made by “Page break before headings” start a new page or a new column. Page breaks in the manuscript and chapter starts always start a new page.' },
+  },
+  // PUBLICATION-EXPORT-PV-2: 「柱」「ノンブル」の分類の最後の、柱・ノンブルの体裁の 3 項目（一覧は
+  // `.local-notes/publication-export-pv2/strings.md`）。
+  'exportPreview.groupFurnitureStyle': {
+    label: { ja: '柱とノンブルの体裁', en: 'Running head and page number style' },
+  },
+  'exportPreview.groupFurnitureStyleShared': {
+    label: { ja: '体裁（柱と共通）', en: 'Style (shared with running heads)' },
+  },
+  'exportPreview.itemFurnitureSize': {
+    label: { ja: '大きさ', en: 'Size' },
+  },
+  'exportPreview.infoFurnitureSize': {
+    label: { ja: '柱とノンブルの字の大きさを、本文の字に対して選びます（7 割・8 割・9 割）。6pt より小さくはしません。', en: 'Choose the size of running heads and page numbers relative to the body text (70%, 80%, 90%). They are never smaller than 6 pt.' },
+  },
+  'exportPreview.furnitureSizeSmall': {
+    label: { ja: '小さめ', en: 'Smaller' },
+  },
+  'exportPreview.furnitureSizeStandard': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'exportPreview.furnitureSizeLarge': {
+    label: { ja: '大きめ', en: 'Larger' },
+  },
+  'exportPreview.itemFurnitureGap': {
+    label: { ja: '本文との間', en: 'Distance from text' },
+  },
+  'exportPreview.infoFurnitureGap': {
+    label: { ja: '柱・ノンブルと本文の間の広さです（本文の字 1 字・1.5 字・2 字ぶん）。', en: 'The space between running heads or page numbers and the text (1, 1.5 or 2 body characters).' },
+  },
+  'exportPreview.furnitureGapNarrow': {
+    label: { ja: '狭い', en: 'Narrow' },
+  },
+  'exportPreview.furnitureGapStandard': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'exportPreview.furnitureGapWide': {
+    label: { ja: '広い', en: 'Wide' },
+  },
+  'exportPreview.itemRunningHeadAlign': {
+    label: { ja: '左右の位置', en: 'Horizontal position' },
+  },
+  'exportPreview.infoRunningHeadAlign': {
+    label: { ja: '天・地の柱を、外側（小口）に寄せるか、中央に置くかを選びます。柱が小口のときと、地の柱でノンブルが地の中央のときは選べません。', en: 'Choose whether a running head at the top or bottom sits toward the outer edge or is centered. Not available for a fore-edge running head, or for a bottom running head when the page number is bottom-centered.' },
+  },
+  'exportPreview.runningHeadAlignOuter': {
+    label: { ja: '小口寄り', en: 'Toward the outer edge' },
+  },
+  'exportPreview.runningHeadAlignCenter': {
+    label: { ja: '中央', en: 'Centered' },
+  },
+  // 分類の行の要約に足す語（既定と違う値だけ）。
+  'exportPreview.summaryFurnitureSizeSmall': {
+    label: { ja: '小さめ', en: 'Smaller' },
+  },
+  'exportPreview.summaryFurnitureSizeLarge': {
+    label: { ja: '大きめ', en: 'Larger' },
+  },
+  'exportPreview.summaryFurnitureGapNarrow': {
+    label: { ja: '間 狭い', en: 'Narrow gap' },
+  },
+  'exportPreview.summaryFurnitureGapWide': {
+    label: { ja: '間 広い', en: 'Wide gap' },
+  },
+  'exportPreview.summaryRunningHeadAlignCenter': {
+    label: { ja: '中央', en: 'Centered' },
+  },
+  // PUBLICATION-EXPORT-PV-2b-1: 原稿の形（印刷の形・余白・行間・原稿の形の柱とノンブル。一覧は
+  // `.local-notes/publication-export-pv2b1/strings.md`）。
+  'exportPreview.itemPrintForm': {
+    label: { ja: '印刷の形', en: 'Print format' },
+  },
+  'exportPreview.printFormBook': {
+    label: { ja: '本（見開き）', en: 'Book (spreads)' },
+  },
+  'exportPreview.printFormManuscript': {
+    label: { ja: '原稿（片面）', en: 'Manuscript (one-sided)' },
+  },
+  'exportPreview.infoPrintForm': {
+    label: { ja: '本は見開きで綴じる形、原稿は片面に印刷して重ねる形です。原稿では左右の余白が同じになり、ノンブルと柱はどのページも同じ位置です。', en: 'A book is bound in two-page spreads; a manuscript is printed on one side of each sheet and stacked. In a manuscript, the left and right margins are equal, and page numbers and running heads are in the same place on every page.' },
+  },
+  'exportPreview.itemManuscriptMargins': {
+    label: { ja: '余白', en: 'Margins' },
+  },
+  'exportPreview.manuscriptMarginsStandard': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'exportPreview.manuscriptMarginsNarrow': {
+    label: { ja: '狭め', en: 'Narrow' },
+  },
+  'exportPreview.infoManuscriptMargins': {
+    label: { ja: '狭めは、紙の四方の余白を約 12mm にして、文字を大きくします。文字の大きさを数字で決めたときは使えません。', en: 'Narrow sets the margins on all four sides to about 12 mm and makes the text larger. Not available when you set the font size as a number.' },
+  },
+  'exportPreview.itemManuscriptLineSpacing': {
+    label: { ja: '行間', en: 'Line spacing' },
+  },
+  'exportPreview.manuscriptLineSpacingStandard': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'exportPreview.manuscriptLineSpacingWide': {
+    label: { ja: '広め', en: 'Wide' },
+  },
+  'exportPreview.infoManuscriptLineSpacing': {
+    label: { ja: '広めは、書き込みのための空きを取ります（行の間が本文の字 1.25 字ぶん）。', en: 'Wide leaves room for handwritten notes (the space between lines is 1.25 body characters).' },
+  },
+  'exportPreview.itemManuscriptRunningHeadContent': {
+    label: { ja: '柱の中身', en: 'Content' },
+  },
+  'exportPreview.manuscriptRunningHeadBookTitle': {
+    label: { ja: '作品名', en: 'Book title' },
+  },
+  'exportPreview.manuscriptRunningHeadChapterTitle': {
+    label: { ja: '章の題名', en: 'Chapter title' },
+  },
+  'exportPreview.manuscriptPageNumberBottomCenter': {
+    label: { ja: '地の中央', en: 'Bottom center' },
+  },
+  'exportPreview.manuscriptPageNumberBottomRight': {
+    label: { ja: '右下', en: 'Bottom right' },
+  },
+  'exportPreview.manuscriptPageNumberBottomLeft': {
+    label: { ja: '左下', en: 'Bottom left' },
+  },
+  'exportPreview.manuscriptPageNumberTopLeft': {
+    label: { ja: '左上', en: 'Top left' },
+  },
+  'exportPreview.manuscriptPageNumberTopCenter': {
+    label: { ja: '天の中央', en: 'Top center' },
+  },
+  'exportPreview.manuscriptPageNumberTopRight': {
+    label: { ja: '右上', en: 'Top right' },
+  },
+  // 分類の行の要約に足す語（原稿の形のときだけ）。
+  'exportPreview.summaryManuscript': {
+    label: { ja: '原稿', en: 'Manuscript' },
+  },
+  'exportPreview.summaryManuscriptMarginsNarrow': {
+    label: { ja: '余白 狭め', en: 'Narrow margins' },
+  },
+  'exportPreview.summaryManuscriptLineSpacingWide': {
+    label: { ja: '行間 広め', en: 'Wide line spacing' },
+  },
+  'exportPreview.itemOddPageStart': {
+    label: { ja: '章を奇数ページから始める', en: 'Start chapters on odd pages' },
+  },
+  // PUBLICATION-EXPORT-PV-4a: 出力の形のタブと Web Book のタブ（一覧は `.local-notes/publication-export-pv4a/report.md` §7）。
+  'exportPreview.formatTabs': {
+    label: { ja: '出力の形式', en: 'Output format' },
+  },
+  'exportPreview.formatPdf': {
+    label: { ja: 'PDF', en: 'PDF' },
+  },
+  'exportPreview.formatEpub': {
+    label: { ja: 'EPUB', en: 'EPUB' },
+  },
+  'exportPreview.formatWebBook': {
+    label: { ja: 'Web Book', en: 'Web Book' },
+  },
+  'exportPreview.formatWebBookUnavailable': {
+    label: { ja: 'この文書の Web Book は、プレビューできません。', en: 'This document cannot be previewed as a Web Book.' },
+  },
+  'exportPreview.webBookBuilding': {
+    label: { ja: 'Web Book を組んでいます…', en: 'Building the Web Book…' },
+  },
+  'exportPreview.webBookErrorHtmlTooLarge': {
+    label: {
+      ja: '画像を埋め込むと単一 HTML の上限（100 MiB）を超えるため、プレビューできません。出力するときは「Web 公開用パッケージ」を選んでください。',
+      en: 'This cannot be previewed because the single HTML would exceed the 100 MiB limit after embedding images. Choose the Web package when exporting.',
+    },
+  },
+  'exportPreview.webBookErrorScript': {
+    label: { ja: 'Web Book を安全に表示できないため、表示を止めました。', en: 'The Web Book was not shown because it could not be displayed safely.' },
+  },
+  'exportPreview.webBookErrorRender': {
+    label: { ja: 'Web Book を表示できませんでした。', en: 'Could not show the Web Book.' },
+  },
+  'exportPreview.webBookSummary': {
+    label: { ja: 'Web Book・{direction}・{files}', en: 'Web Book · {direction} · {files}' },
+  },
+  'exportPreview.webBookSummaryHeading': {
+    label: { ja: 'Web Book・{direction}', en: 'Web Book · {direction}' },
+  },
+  'exportPreview.webBookSummarySingleHtml': {
+    label: { ja: '1 ファイル', en: '1 file' },
+  },
+  'exportPreview.webBookSummaryPackage': {
+    label: { ja: 'HTML と assets', en: 'HTML and assets' },
+  },
+  'exportPreview.sectionFile': {
+    label: { ja: 'ファイル', en: 'File' },
+  },
+  'exportPreview.itemAutoTcy': {
+    label: { ja: '縦中横', en: 'Tate-chu-yoko' },
+  },
+  'exportPreview.autoTcyOn': {
+    label: { ja: '自動（{min}〜{max} 桁）', en: 'Automatic ({min}–{max} characters)' },
+  },
+  'exportPreview.autoTcyOnNumbers': {
+    label: { ja: '自動（数字 {min}〜{max} 桁）', en: 'Automatic (digits, {min}–{max})' },
+  },
+  'exportPreview.autoTcyOff': {
+    label: { ja: 'しない', en: 'Off' },
+  },
+  'exportPreview.autoTcyInfo': {
+    label: { ja: '表示設定の縦中横に従います', en: 'Follows the tate-chu-yoko setting in Display Settings.' },
+  },
+  'exportPreview.itemOutputProfile': {
+    label: { ja: '出力の形', en: 'Output' },
+  },
+  'exportPreview.aboutWebBook': {
+    label: { ja: 'この Web Book について', en: 'About this Web Book' },
+  },
+  'exportPreview.aboutWebBookBody': {
+    label: {
+      ja: 'このプレビューは、単一 HTML で書き出すときと同じ HTML を表示しています。書体と色は、表示設定から決まります。「Web 公開用パッケージ」では、画像を assets フォルダに書き出します。',
+      en: 'This preview shows the same HTML as a single HTML export. Fonts and colors come from Display Settings. The Web package writes images into an assets folder.',
+    },
+  },
+  'exportPreview.webBookFooterNote': {
+    label: { ja: '書体と色は、表示設定から決まります', en: 'Fonts and colors come from Display Settings' },
+  },
+  'exportPreview.exportWebBook': {
+    label: { ja: 'Web Book を出力する', en: 'Export Web Book' },
+  },
+  // PUBLICATION-EXPORT-PV-4b: EPUB のタブ（上の帯の道具・左の欄・右の欄・中央の文・下の帯。一覧は報告 §8）。
+  'exportPreview.epubUnavailable': {
+    label: { ja: 'この文書の EPUB は、プレビューできません。', en: 'This document cannot be previewed as an EPUB.' },
+  },
+  'exportPreview.epubBuilding': {
+    label: { ja: 'EPUB を組んでいます…', en: 'Building the EPUB…' },
+  },
+  'exportPreview.epubErrorRender': {
+    label: { ja: 'EPUB を表示できませんでした。', en: 'Could not show the EPUB.' },
+  },
+  'exportPreview.epubErrorInvalidCharacters': {
+    label: { ja: 'EPUB に書けない文字が含まれています。', en: 'The text contains characters that cannot be written to an EPUB.' },
+  },
+  'exportPreview.epubErrorCoverInvalid': {
+    label: { ja: '表紙の画像を使えません。表紙を選び直してください。', en: 'The cover image cannot be used. Choose the cover again.' },
+  },
+  'exportPreview.epubErrorCoverUnavailable': {
+    label: { ja: '表紙の画像を確認できませんでした。表紙を選び直してください。', en: 'The cover image could not be confirmed. Choose the cover again.' },
+  },
+  'exportPreview.epubPrevious': {
+    label: { ja: '前へ', en: 'Previous' },
+  },
+  'exportPreview.epubNext': {
+    label: { ja: '次へ', en: 'Next' },
+  },
+  // PV-4b2 追記（作者の確認の後の直し 2）: ページの表示の位置。上の帯は本全体のページの番号だけ（「{page} / {pages}」）、説明
+  // （tooltip）と読み上げは「{page} / {pages} ページ」。見出しの名前は出さない。
+  'exportPreview.epubPageNumbers': {
+    label: { ja: '{page} / {pages}', en: '{page} / {pages}' },
+  },
+  'exportPreview.epubPageLocation': {
+    label: { ja: '{page} / {pages} ページ', en: 'page {page} of {pages}' },
+  },
+  'exportPreview.epubDisplayKind': {
+    label: { ja: '表示', en: 'View' },
+  },
+  'exportPreview.epubDisplayPage': {
+    label: { ja: 'ページの表示', en: 'Page view' },
+  },
+  'exportPreview.epubDisplayScroll': {
+    label: { ja: 'スクロールの表示', en: 'Scroll view' },
+  },
+  'exportPreview.epubFontSmaller': {
+    label: { ja: '文字を小さく', en: 'Smaller text' },
+  },
+  'exportPreview.epubFontLarger': {
+    label: { ja: '文字を大きく', en: 'Larger text' },
+  },
+  'exportPreview.epubBackground': {
+    label: { ja: '背景', en: 'Background' },
+  },
+  'exportPreview.epubBackgroundWhite': {
+    label: { ja: '白い背景', en: 'White background' },
+  },
+  'exportPreview.epubBackgroundBlack': {
+    label: { ja: '黒い背景', en: 'Black background' },
+  },
+  'exportPreview.epubChapters': {
+    label: { ja: '章の一覧', en: 'Chapters' },
+  },
+  'exportPreview.epubItemCover': {
+    label: { ja: '表紙', en: 'Cover' },
+  },
+  'exportPreview.epubItemTitle': {
+    label: { ja: '扉', en: 'Title page' },
+  },
+  'exportPreview.epubItemToc': {
+    label: { ja: '目次', en: 'Contents' },
+  },
+  'exportPreview.epubItemChapter': {
+    label: { ja: '第 {number} 章', en: 'Chapter {number}' },
+  },
+  'exportPreview.epubItemBody': {
+    label: { ja: '本文', en: 'Text' },
+  },
+  'exportPreview.epubSummary': {
+    label: { ja: 'EPUB・{direction}', en: 'EPUB · {direction}' },
+  },
+  'exportPreview.sectionCover': {
+    label: { ja: '表紙', en: 'Cover' },
+  },
+  'exportPreview.aboutEpub': {
+    label: { ja: 'この EPUB について', en: 'About this EPUB' },
+  },
+  'exportPreview.epubFooterNote': {
+    label: {
+      ja: '実際のリーダーでは、書体・文字の大きさ・改ページの見え方が変わります。',
+      en: 'In a real reading app, fonts, text size and page breaks look different.',
+    },
+  },
+  'exportPreview.exportEpub': {
+    label: { ja: 'EPUB を出力する', en: 'Export EPUB' },
+  },
+  'exportPreview.aboutPdf': {
+    label: { ja: 'この PDF について', en: 'About this PDF' },
+  },
+  'exportPreview.aboutPdfBody': {
+    label: { ja: 'この PDF は RGB です。印刷所向けの PDF/X ではありません。書き出す PDF は、このプレビューと同じ組みになります。', en: 'This PDF is RGB. It is not a PDF/X file for print shops. The exported PDF has the same layout as this preview.' },
+  },
+  // PUBLICATION-EXPORT-PV-1c 追記 1: 左の欄を「本全体＋章」の一覧 1 本にした（一覧は `.local-notes/publication-export-pv1c/strings.md`）。
+  'exportPreview.toc': {
+    label: { ja: '目次', en: 'Contents' },
+  },
+  // PUBLICATION-EXPORT-PV-1d: 左の欄を本全体のアウトライン 1 本にした（「本全体」を無くした）。
+  'exportPreview.frontMatter': {
+    label: { ja: '扉・目次', en: 'Title & contents' },
+  },
+  // PUBLICATION-EXPORT-PV-1d 追記 3（作者の判断）: 番号ごとの「約」は付けない（目安か正確かは番号の枠だけで示す）。
+  // 追記 5（作者の判断）: 目安の間は「ページ番号は仮の表示です」、数えた後は「✓ 全 N ページ ⓘ」（「ページ番号は正確」は無くした）。
+  'exportPreview.numbersEstimate': {
+    label: { ja: 'ページ番号は仮の表示です', en: 'Page numbers are provisional' },
+  },
+  'exportPreview.numbersInfoButton': {
+    label: { ja: 'ページ番号の説明', en: 'About page numbers' },
+  },
+  'exportPreview.numbersExactInfo': {
+    label: { ja: '現在は出力されるPDFと同じページ番号が表示されています', en: 'The page numbers shown now are the same as in the exported PDF.' },
+  },
+  // PUBLICATION-EXPORT-PV-1d 段階 B・追記 5: ⓘ の説明と「ページ番号を確定」（一覧は `.local-notes/publication-export-pv1d/strings.md`）。
+  'exportPreview.numbersEstimateInfo': {
+    label: {
+      ja: '現在のページ番号はおおよその数字です。本全体を組み直すと、ページ番号と目次の番号が、出力されるPDFと同じになります。長い作品では、少し時間がかかります。',
+      en: 'The current page numbers are approximate. Laying out the whole book again makes the page numbers and the contents page numbers match the exported PDF. This takes a little time for long works.',
+    },
+  },
+  'exportPreview.countStart': {
+    label: { ja: 'ページ番号を確定', en: 'Confirm page numbers' },
+  },
+  'exportPreview.countRunning': {
+    label: { ja: '数えています…', en: 'Counting…' },
+  },
+  'exportPreview.countTotalPages': {
+    label: { ja: '全 {total} ページ', en: '{total} pages' },
+  },
+  'exportPreview.countBand': {
+    label: { ja: 'ページ番号を数えています', en: 'Counting page numbers' },
+  },
+  'exportPreview.countBandProgress': {
+    label: { ja: '{done} / {total} 章', en: '{done} / {total} chapters' },
+  },
+  'exportPreview.countCancel': {
+    label: { ja: 'キャンセル', en: 'Cancel' },
+  },
+  'exportPreview.countBlockedUnreadable': {
+    label: { ja: '読めない章があります', en: 'Some chapters cannot be read' },
+  },
+  'exportPreview.countBlockedUnsupported': {
+    label: { ja: 'この表示では数えられません', en: 'Cannot count in this preview' },
+  },
+  'exportPreview.countBlockedPending': {
+    label: { ja: '組み終えるまでお待ちください', en: 'Wait until the pages are laid out' },
+  },
+  'exportPreview.noticeCountFailed': {
+    label: { ja: 'ページ番号を数えられませんでした。表示はそのままです。', en: 'Could not count the page numbers. The preview is unchanged.' },
+  },
+  'exportPreview.expandChapter': {
+    label: { ja: '{title} の見出しを開く', en: 'Show headings in {title}' },
+  },
+  'exportPreview.collapseChapter': {
+    label: { ja: '{title} の見出しを畳む', en: 'Hide headings in {title}' },
+  },
+  // PUBLICATION-EXPORT-PV-2b-2: 組み込みのプリセット・自分のプリセット・400 字詰めの換算（設計 §16 の 4〜7。依頼文 §5 の文言）。
+  'exportPreview.presetsBuiltin': {
+    label: { ja: 'プリセット', en: 'Presets' },
+  },
+  'exportPreview.presetRevision': {
+    label: { ja: '推敲用', en: 'Revision' },
+  },
+  'exportPreview.presetSubmission': {
+    label: { ja: '公募用', en: 'Submission' },
+  },
+  'exportPreview.presetSheet400': {
+    label: { ja: '400 字詰め', en: '400-character' },
+  },
+  'exportPreview.infoBuiltinPresets': {
+    label: {
+      ja: '押すと、判型・組・行間・余白・ノンブル・柱をまとめて入れます。入れた後も自由に変えられます。推敲用: A4・40 字×30 行・行間 広め・余白 狭め。公募用: A4・40 字×30 行・行間 標準・余白 標準。400 字詰め: A4・20 字×20 行・行間 標準・余白 標準。どれも文字の大きさは自動、ノンブルは地の中央、柱なしです。用紙の向きは、縦書きなら横長、横書きなら縦長です。',
+      en: 'Applies the paper size, layout, line spacing, margins, page numbers, and running heads all at once. You can still change them freely afterward. Revision: A4, 40 characters × 30 lines, wide line spacing, narrow margins. Submission: A4, 40 characters × 30 lines, standard line spacing, standard margins. 400-character: A4, 20 characters × 20 lines, standard line spacing, standard margins. In all of them, the font size is automatic, page numbers are at the bottom center, and there are no running heads. The paper is landscape for vertical writing and portrait for horizontal writing.',
+    },
+  },
+  'exportPreview.myPresets': {
+    label: { ja: '保存したプリセット', en: 'Saved presets' },
+  },
+  'exportPreview.savedPresetChoose': {
+    label: { ja: '選ぶ', en: 'Choose' },
+  },
+  'exportPreview.savedPresetEmpty': {
+    label: { ja: 'プリセットなし', en: 'No saved presets' },
+  },
+  'exportPreview.infoMyPresets': {
+    label: {
+      ja: '今の紙面と体裁（判型・向き・印刷の形・組・文字とルビの大きさ・行間・余白・ぶら下げ・禁則・ルビの掛け方・ノンブル・柱・柱とノンブルの体裁・2 段組の設定）に名前を付けて保存します。保存したプリセットはどの文書・Book でも使えます。目次や文書情報などの「何を入れるか」の設定と、書字方向は保存しません。',
+      en: 'Saves the current page and style settings (paper size, orientation, print form, layout, text and ruby size, line spacing, margins, hanging punctuation, line breaking, ruby overhang, page numbers, running heads, their style, and the two-column settings) under a name. You can use saved presets with any document or Book. Settings for what to include, such as the contents and document information, and the writing direction are not saved.',
+    },
+  },
+  'exportPreview.presetSaveCurrent': {
+    label: { ja: '今の設定を保存', en: 'Save current settings' },
+  },
+  'exportPreview.presetName': {
+    label: { ja: 'プリセットの名前', en: 'Preset name' },
+  },
+  'exportPreview.presetNameSave': {
+    label: { ja: '保存', en: 'Save' },
+  },
+  'exportPreview.presetCancel': {
+    label: { ja: 'キャンセル', en: 'Cancel' },
+  },
+  'exportPreview.presetDelete': {
+    label: { ja: '「{name}」を消す', en: 'Delete "{name}"' },
+  },
+  'exportPreview.presetDeleteConfirm': {
+    label: { ja: '「{name}」を消しますか？', en: 'Delete "{name}"?' },
+  },
+  'exportPreview.presetDeleteYes': {
+    label: { ja: '消す', en: 'Delete' },
+  },
+  'exportPreview.presetNameEmpty': {
+    label: { ja: '名前を入れてください。', en: 'Enter a name.' },
+  },
+  'exportPreview.presetNameTooLong': {
+    label: { ja: '名前は 30 字までです。', en: 'Names can be up to 30 characters.' },
+  },
+  'exportPreview.presetNameDuplicate': {
+    label: { ja: '同じ名前のプリセットがあります。', en: 'A preset with the same name already exists.' },
+  },
+  'exportPreview.presetLimit': {
+    label: { ja: 'プリセットは 20 個までです。どれかを消してから保存してください。', en: 'You can save up to 20 presets. Delete one before saving.' },
+  },
+  'exportPreview.noticePresetSaved': {
+    label: { ja: 'プリセットを保存しました', en: 'Preset saved' },
+  },
+  'exportPreview.noticePresetSaveFailed': {
+    label: { ja: 'プリセットを保存できませんでした', en: 'Could not save the preset' },
+  },
+  'exportPreview.noticePresetDeleted': {
+    label: { ja: 'プリセットを消しました', en: 'Preset deleted' },
+  },
+  'exportPreview.noticePresetDeleteFailed': {
+    label: { ja: 'プリセットを消せませんでした', en: 'Could not delete the preset' },
+  },
+  'exportPreview.manuscriptSheets': {
+    label: { ja: '400 字詰め 約 {sheets} 枚', en: 'About {sheets} sheets of 400-character paper' },
+  },
+  'exportPreview.manuscriptSheetsInfo': {
+    label: {
+      ja: '400 字詰め原稿用紙（20 字×20 行）に換算した目安です。段落ごとに 20 字で折り返した行を数え、20 行で 1 枚にします。禁則やぶら下げは考えません。改ページで次の枚に移ります。Book は章ごとに次の枚から数えます。プレビューを開いたとき（読み直したとき）の原稿で数えています。',
+      en: 'An estimate for 400-character manuscript paper (20 characters × 20 lines). Each paragraph wraps at 20 characters, and every 20 lines make one sheet. Line-breaking rules and hanging punctuation are ignored. A page break moves to the next sheet. In a Book, each chapter starts on a fresh sheet. Counted from the manuscript as it was when the preview was opened (or reloaded).',
+    },
+  },
+  'export.pdfPlainModeBlocked': {
+    label: { ja: '書き出しのプレビューは、通常表示に戻してから開いてください。', en: 'Return to normal view before opening the export preview.' },
+  },
+  'export.pdfBusy': {
+    label: { ja: 'PDF を書き出し中です。終わるまでお待ちください。', en: 'A PDF export is in progress. Please wait until it finishes.' },
+  },
+  'export.pdfAutoTcyInvalid': {
+    label: { ja: '自動縦中横の設定が不正なため、PDF を書き出せません。', en: 'Cannot export PDF because the auto tate-chu-yoko settings are invalid.' },
+  },
+  'export.pdfFailureValidation': {
+    label: { ja: 'PDF の書き出し情報が不正です。', en: 'The PDF export request was invalid.' },
+  },
+  'export.pdfFailureNotReady': {
+    label: { ja: '文書の準備ができていないため、PDF を書き出せませんでした。もう一度お試しください。', en: 'The document was not ready, so the PDF was not exported. Please try again.' },
+  },
+  'export.pdfFailureSourceUnavailable': {
+    label: { ja: '画像を含む文書は、ファイルとして保存してから PDF を書き出してください。', en: 'Save the document as a file before exporting a PDF that contains images.' },
+  },
+  'export.pdfFailureAssetError': {
+    label: { ja: '一部の画像を取り込めなかったため、PDF の書き出しを中止しました。詳細を確認してください。', en: 'Some images could not be included, so the PDF export was canceled. Check the details.' },
+  },
+  'export.pdfFailureInvalidCharacter': {
+    label: { ja: 'PDF に書けない文字があるため、書き出しを中止しました。詳細を確認してください。', en: 'The PDF export was canceled because the text contains characters that cannot be written. Check the details.' },
+  },
+  'export.pdfFailurePagination': {
+    label: { ja: 'ページを組めなかったため、PDF を書き出せませんでした。', en: 'The pages could not be laid out, so the PDF was not exported.' },
+  },
+  'export.pdfFailureStalled': {
+    label: {
+      ja: 'ページを組む途中で進まなくなったため、PDF を書き出せませんでした（組めたページ: {pages}、読み込めていない画像: {images}）。',
+      en: 'Page layout stopped making progress, so the PDF was not exported (pages laid out: {pages}; images not loaded: {images}).',
+    },
+  },
+  'export.pdfFailureStalledUnknown': {
+    label: { ja: '不明', en: 'unknown' },
+  },
+  'export.pdfFailureTimeout': {
+    label: { ja: '時間がかかりすぎたため、PDF の書き出しを止めました（組めたページ: {pages}）。', en: 'The PDF export took too long and was stopped (pages laid out: {pages}).' },
+  },
+  'export.pdfFailurePrint': {
+    label: { ja: 'PDF にできませんでした。', en: 'Could not create the PDF.' },
+  },
+  'export.pdfFailureWrite': {
+    label: { ja: 'PDF を保存できませんでした: {message}', en: 'Could not save the PDF: {message}' },
+  },
+  'export.pdfFailureInternal': {
+    label: { ja: 'PDF を作れませんでした（内部の誤り）。', en: 'Could not create the PDF (internal error).' },
+  },
+  'export.pdfCanceled': {
+    label: { ja: 'PDF の書き出しをキャンセルしました。ファイルは書き出していません。', en: 'The PDF export was canceled. No file was written.' },
+  },
+  'export.pdfProgressTitle': {
+    label: { ja: 'PDF の書き出し', en: 'PDF export' },
+  },
+  'export.pdfProgressReading': {
+    label: { ja: '原稿を読んでいます', en: 'Reading the manuscript' },
+  },
+  'export.pdfProgressPaginating': {
+    label: { ja: 'ページを組んでいます（{pages} ページ）', en: 'Laying out pages ({pages} pages)' },
+  },
+  'export.pdfProgressPrinting': {
+    label: { ja: 'PDF を書いています', en: 'Writing the PDF' },
+  },
+  'export.pdfProgressCancel': {
+    label: { ja: 'キャンセル', en: 'Cancel' },
+  },
+  'export.pdfProgressCanceling': {
+    label: { ja: 'キャンセルしています…', en: 'Canceling…' },
+  },
+  'export.pdfProgressDetails': {
+    label: { ja: '詳細', en: 'Details' },
+  },
+  'export.pdfProgressDismiss': {
+    label: { ja: '閉じる', en: 'Close' },
+  },
+  'export.pdfResultDetailsTitle': {
+    label: { ja: 'PDF の書き出しの結果', en: 'PDF export result' },
+  },
+  'export.pdfResultDetailsTitleWarnings': {
+    label: { ja: 'PDF の書き出しの警告', en: 'PDF export warnings' },
+  },
+  'export.pdfResultDetailsTitleFailed': {
+    label: { ja: 'PDF を書き出せませんでした', en: 'The PDF could not be exported' },
+  },
+  'export.pdfResultDetailsTitleAssetError': {
+    label: { ja: 'PDF の画像の取り込みエラー', en: 'PDF image errors' },
+  },
+  'export.pdfWarningUnlinked': {
+    label: { ja: 'PDF の中で行き先を持たないリンクを {count} 件外し、本文の文字だけを出しました。', en: 'Removed {count} link(s) that have no destination inside the PDF and kept their text.' },
+  },
+  'export.pdfWarningInvalidLanguage': {
+    label: { ja: '言語の指定を読めなかったため、{language} として出しました。', en: 'The language could not be read, so the PDF uses {language}.' },
+  },
+  'export.pdfWarningReadinessTimeout': {
+    label: { ja: 'ページを組み終えた後、画像・書体が揃ったかを時間内に確かめられませんでした。PDF の画像と書体を確かめてください。', en: 'After layout, the images and fonts could not be confirmed in time. Check the images and fonts in the PDF.' },
+  },
+  'export.pdfWarningImageDecodeFailed': {
+    label: { ja: '読めなかった画像が {count} 個あります。', en: '{count} image(s) could not be read.' },
+  },
+  'export.pdfWarningNavigationFailed': {
+    label: { ja: 'PDF のしおり・文書の情報を付けられませんでした（付けずに書き出しました）。', en: 'The bookmarks and document information could not be added to the PDF (the PDF was exported without them).' },
+  },
+  'export.pdfWarningToUnicodeFixFailed': {
+    label: { ja: 'コピー・検索の文字を直せませんでした（直さずに PDF を書き出しました）。', en: 'The characters for copy and search could not be corrected (the PDF was exported without the correction).' },
+  },
+  'export.pdfInvalidCharacterChapter': {
+    label: { ja: '第{chapter}章「{title}」に、PDF に書けない文字（{label}）があります。前後の文字: {context}', en: 'Chapter {chapter} "{title}" contains a character that cannot be written ({label}). Nearby text: {context}' },
+  },
+  'export.pdfInvalidCharacterTitlePage': {
+    label: { ja: '扉に、PDF に書けない文字（{label}）があります。前後の文字: {context}', en: 'The title page contains a character that cannot be written ({label}). Nearby text: {context}' },
+  },
+  'export.pdfInvalidCharacterToc': {
+    label: { ja: '目次に、PDF に書けない文字（{label}）があります。前後の文字: {context}', en: 'The table of contents contains a character that cannot be written ({label}). Nearby text: {context}' },
+  },
+  'export.pdfInvalidCharacterMetadata': {
+    label: { ja: '題名・著者などの本の情報に、PDF に書けない文字（{label}）があります。前後の文字: {context}', en: 'The book information (title, authors) contains a character that cannot be written ({label}). Nearby text: {context}' },
+  },
+  'export.pdfFontSectionTitle': {
+    label: { ja: '書体の検査（情報）', en: 'Font check (information)' },
+  },
+  'export.pdfFontSectionNote': {
+    label: { ja: '警告ではありません。PDF に使われた書体の情報です。', en: 'This is not a warning. It describes the fonts used in the PDF.' },
+  },
+  'export.pdfFontType3': {
+    label: { ja: 'Type3 のフォント: {count} 個（字の形を図形として埋め込んだ書体です。拡大すると粗く見えることがあります）', en: 'Type3 fonts: {count} (glyphs embedded as drawings; they may look coarse when magnified)' },
+  },
+  'export.pdfFontCopyFixed': {
+    label: { ja: 'コピー・検索の文字を直した字: {count} 字', en: 'Characters corrected for copy and search: {count}' },
+  },
+  'export.pdfFontSuspicious': {
+    label: { ja: 'コピー・検索で別の文字になる字: {count} 字（例: {examples}）', en: 'Characters that copy or search as a different character: {count} (e.g. {examples})' },
+  },
+  'export.pdfFontSuspiciousNone': {
+    label: { ja: 'コピー・検索で別の文字になる字: なし', en: 'Characters that copy or search as a different character: none' },
+  },
+  'export.pdfFontListTitle': {
+    label: { ja: 'PDF の中の書体', en: 'Fonts in the PDF' },
+  },
+  'export.pdfFontMatchDifferent': {
+    label: { ja: '指定の書体に無い字を、別の書体で出した可能性があります', en: 'May contain characters set in a font other than the one you chose' },
+  },
+  'export.pdfFontMatchUnknown': {
+    label: { ja: '名前を判別できない書体です', en: 'The font name could not be identified' },
+  },
+  'export.pdfFontAbsentCustom': {
+    label: { ja: '登録した書体（{name}）は、この PC に見つかりませんでした。代わりの書体で書き出しました。', en: 'The registered font ({name}) was not found on this computer. A substitute font was used.' },
+  },
+  'export.pdfFontUnused': {
+    label: { ja: '使えない名前のため使わなかった書体: {names}', en: 'Fonts not used because their names are invalid: {names}' },
+  },
+  'export.pdfFontUnavailable': {
+    label: { ja: '書体を検査できませんでした（PDF は書き出しました）。', en: 'The fonts could not be checked (the PDF was exported).' },
+  },
+  'export.pdfOptionsOrientationPortrait': {
+    label: { ja: '縦長', en: 'Portrait' },
+  },
+  'export.pdfOptionsOrientationLandscape': {
+    label: { ja: '横長', en: 'Landscape' },
+  },
+  'export.pdfOptionsCompositionDefault': {
+    label: { ja: '既定（{size}）', en: 'Default ({size})' },
+  },
+  'export.pdfOptionsCompositionOneColumn': {
+    label: { ja: '1 段（{size}）', en: 'One column ({size})' },
+  },
+  'export.pdfOptionsCompositionTwoColumns': {
+    label: { ja: '2 段（{size}）', en: 'Two columns ({size})' },
+  },
+  'export.pdfOptionsCompositionSize': {
+    label: { ja: '{chars}字×{lines}行', en: '{chars} characters × {lines} lines' },
+  },
+  'export.pdfOptionsCompositionSizeTwoColumns': {
+    label: { ja: '{chars}字×{lines}行×2', en: '{chars} characters × {lines} lines × 2' },
+  },
+  'export.pdfOptionsNumberRange': {
+    label: { ja: '{min}〜{max} の整数で入れてください。', en: 'Enter a whole number from {min} to {max}.' },
+  },
+  'export.pdfOptionsFontSizeRange': {
+    label: { ja: '{min}〜{max}pt を、0.25pt 単位で入れてください。', en: 'Enter {min} to {max} pt in 0.25 pt steps.' },
+  },
+  'export.pdfOptionsLayoutResultFontSize': {
+    label: { ja: '文字の大きさ: {size}pt', en: 'Font size: {size} pt' },
+  },
+  'export.pdfOptionsLayoutResultFontSizeAuto': {
+    label: { ja: '文字の大きさ: {size}pt（自動）', en: 'Font size: {size} pt (auto)' },
+  },
+  'export.pdfOptionsLayoutResultLeading': {
+    label: { ja: '行間: {gap}pt（文字の大きさの {ratio}）', en: 'Line gap: {gap} pt ({ratio} of the font size)' },
+  },
+  'export.pdfOptionsLayoutResultMargins': {
+    label: {
+      ja: '余白（参考）: 天 {head}mm・地 {foot}mm・ノド {gutter}mm・小口 {fore}mm',
+      en: 'Margins (for reference): top {head} mm, bottom {foot} mm, gutter {gutter} mm, fore-edge {fore} mm',
+    },
+  },
+  'export.pdfOptionsLayoutResultMarginsManuscript': {
+    label: {
+      ja: '余白（参考）: 天 {head}mm・地 {foot}mm・左 {left}mm・右 {right}mm',
+      en: 'Margins (for reference): top {head} mm, bottom {foot} mm, left {left} mm, right {right} mm',
+    },
+  },
+  'export.pdfOptionsLayoutNotFitMargin': {
+    label: {
+      ja: '版面が紙に収まりません。{sides}の余白が {minimum}mm に足りません。字数・行数・文字の大きさを減らしてください。',
+      en: 'The text block does not fit on the page. Margins under {minimum} mm: {sides}. Reduce the characters per line, the lines, or the font size.',
+    },
+  },
+  'export.pdfOptionsLayoutNotFitTooLarge': {
+    label: {
+      ja: '版面が紙より大きくなります。字数・行数・文字の大きさを減らしてください。',
+      en: 'The text block is larger than the page. Reduce the characters per line, the lines, or the font size.',
+    },
+  },
+  'export.pdfOptionsLayoutNotFitPageNumber': {
+    label: {
+      ja: '版面が紙に収まりません。ノンブルを置く{side}の余白が足りません（{side} {margin}mm。ノンブルには {required}mm 要ります）。字数・行数・文字の大きさを減らすか、ノンブルを出さないでください。',
+      en: 'The text block does not fit on the page. The {side} margin is too small for page numbers ({side} {margin} mm; {required} mm needed). Reduce the characters per line, the lines, or the font size, or turn off page numbers.',
+    },
+  },
+  'export.pdfOptionsLayoutNotFitRunningHead': {
+    label: {
+      ja: '版面が紙に収まりません。柱を置く{side}の余白が足りません（{side} {margin}mm。柱には {required}mm 要ります）。字数・行数・文字の大きさを減らすか、柱の位置を変えてください。',
+      en: 'The text block does not fit on the page. The {side} margin is too small for running heads ({side} {margin} mm; {required} mm needed). Reduce the characters per line, the lines, or the font size, or change the running head position.',
+    },
+  },
+  'export.pdfOptionsLayoutSide': {
+    label: { ja: '{side}（{margin}mm）', en: '{side} ({margin} mm)' },
+  },
+  'export.pdfOptionsLayoutSideSeparator': {
+    label: { ja: '・', en: ', ' },
+  },
+  'export.pdfOptionsLayoutSideHead': {
+    label: { ja: '天', en: 'top' },
+  },
+  'export.pdfOptionsLayoutSideFoot': {
+    label: { ja: '地', en: 'bottom' },
+  },
+  'export.pdfOptionsLayoutSideGutter': {
+    label: { ja: 'ノド', en: 'gutter' },
+  },
+  'export.pdfOptionsLayoutSideFore': {
+    label: { ja: '小口', en: 'fore-edge' },
+  },
+  'export.pdfOptionsLayoutSideLeft': {
+    label: { ja: '左', en: 'left' },
+  },
+  'export.pdfOptionsLayoutSideRight': {
+    label: { ja: '右', en: 'right' },
+  },
+  'export.pdfOptionsLayoutUnavailable': {
+    label: { ja: '書字方向が分からないため、版面を計算できません。', en: 'The layout cannot be calculated because the writing mode is unknown.' },
+  },
+  'export.pdfOptionsPageNumberPositionBottomCenter': {
+    label: { ja: '地の中央', en: 'Bottom center' },
+  },
+  'export.pdfOptionsPageNumberPositionBottomForeEdge': {
+    label: { ja: '地の小口寄り', en: 'Bottom, outer edge' },
+  },
+  'export.pdfOptionsPageNumberPositionTopForeEdge': {
+    label: { ja: '天の小口寄り', en: 'Top, outer edge' },
+  },
+  'export.pdfOptionsRunningHeadPositionNone': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  'export.pdfOptionsRunningHeadPositionTop': {
+    label: { ja: '天', en: 'Top' },
+  },
+  'export.pdfOptionsRunningHeadPositionBottom': {
+    label: { ja: '地', en: 'Bottom' },
+  },
+  'export.pdfOptionsRunningHeadPositionForeEdge': {
+    label: { ja: '小口', en: 'Outer edge' },
+  },
+  'export.pdfOptionsRunningHeadContentBookTitle': {
+    label: { ja: '書名', en: 'Book title' },
+  },
+  'export.pdfOptionsRunningHeadContentChapterTitle': {
+    label: { ja: '章の題名', en: 'Chapter title' },
+  },
+  'export.pdfOptionsRunningHeadContentNone': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  // PUBLICATION-EXPORT-LAYOUT1: 2 段組のときだけ出す 2 つの設定（一覧は `.local-notes/publication-export-layout1/strings.md`）。
+  'export.pdfOptionsTwoColumnChapterTitleSpan': {
+    label: { ja: '段抜き', en: 'Across columns' },
+  },
+  'export.pdfOptionsTwoColumnChapterTitleFirstColumnVertical': {
+    label: { ja: '上段だけ', en: 'Top column only' },
+  },
+  'export.pdfOptionsTwoColumnChapterTitleFirstColumnHorizontal': {
+    label: { ja: '左段だけ', en: 'Left column only' },
+  },
+  'export.pdfOptionsTwoColumnHeadingBreakPage': {
+    label: { ja: '改ページ', en: 'New page' },
+  },
+  'export.pdfOptionsTwoColumnHeadingBreakColumn': {
+    label: { ja: '改段', en: 'New column' },
+  },
+  'export.publicationOptionsHangingNone': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  'export.publicationOptionsHangingAllowEnd': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'export.publicationOptionsHangingForceEnd': {
+    label: { ja: '強制', en: 'Always' },
+  },
+  'export.publicationOptionsLineBreakStrict': {
+    label: { ja: '強い', en: 'Strict' },
+  },
+  'export.publicationOptionsLineBreakNormal': {
+    label: { ja: '標準', en: 'Normal' },
+  },
+  'export.publicationOptionsLineBreakLoose': {
+    label: { ja: '弱い', en: 'Loose' },
+  },
+  'export.epubOptionsTypesettingNote': {
+    label: { ja: 'ぶら下げと禁則の強さは、読むアプリによっては効きません。', en: 'Hanging punctuation and line-breaking rules may not take effect in some reading apps.' },
   },
   'export.webBookSuccess': {
     label: { ja: 'Web Bookを作成しました。', en: 'Created Web Book.' },
@@ -1152,23 +2630,8 @@ export const UI_TEXT_REGISTRY = {
   'export.webBookSuccessWithWarnings': {
     label: { ja: 'Web Bookを作成しました。ただし一部の装飾やリンク・画像は近似または省略されました。', en: 'Created Web Book with warnings.' },
   },
-  'export.webBookPlainModeBlocked': {
-    label: { ja: 'Web Bookの作成は通常表示に戻してから実行してください。', en: 'Return to normal view before creating a Web Book.' },
-  },
-  'export.webBookPaletteInvalid': {
-    label: { ja: 'Web Bookの文書配色が不正なため作成できません。', en: 'Cannot create a Web Book because the document colors are invalid.' },
-  },
-  'export.webBookTypographyInvalid': {
-    label: {
-      ja: 'Web Bookの見出し表示設定が不正なため作成できません。',
-      en: 'Cannot create a Web Book because the heading display settings are invalid.',
-    },
-  },
-  'export.webBookAutoTcyInvalid': {
-    label: {
-      ja: 'Web Bookの自動TCY設定が不正なため作成できません。',
-      en: 'Cannot create a Web Book because the auto TCY settings are invalid.',
-    },
+  'export.webBookFailureValidation': {
+    label: { ja: 'Web Book の書き出し情報が不正です。題名・著者・訳者は各 500 字までです。', en: 'The Web Book export request was invalid. Titles, authors, and translators are limited to 500 characters each.' },
   },
   'export.webBookFailureSourceUnavailable': {
     label: {
@@ -1184,8 +2647,8 @@ export const UI_TEXT_REGISTRY = {
   },
   'export.webBookFailureHtmlTooLarge': {
     label: {
-      ja: '画像を埋め込んだ結果、単一 HTML のサイズが上限（100 MiB）を超えたため作成を中止しました。書き出しオプションで「Web 公開用パッケージ」を選んでください。',
-      en: 'Web Book creation was canceled because the single HTML file would exceed the 100 MiB limit after embedding images. Choose the Web package output profile instead.',
+      ja: '画像を埋め込んだ結果、単一 HTML のサイズが上限（100 MiB）を超えたため作成を中止しました。右の「出力の形」で「Web 公開用パッケージ」を選んでください。',
+      en: 'Web Book creation was canceled because the single HTML file would exceed the 100 MiB limit after embedding images. Under Output on the right, choose the Web-public package.',
     },
   },
   'export.webBookCapacityTitle': {
@@ -1259,21 +2722,6 @@ export const UI_TEXT_REGISTRY = {
       ja: '{count} 件の画像を埋め込めなかったため、Web Book は作成されませんでした。',
       en: '{count} image(s) could not be embedded, so no Web Book was created.',
     },
-  },
-  'menu.exportBookLeME': {
-    label: { ja: 'Book 全体を LeME 互換 Markdown で書き出し', en: 'Export Book as LeME Markdown' },
-  },
-  'menu.exportBookDenden': {
-    label: {
-      ja: 'Book 全体を でんでんコンバーター向け Markdown で書き出し',
-      en: 'Export Book as Denden Markdown',
-    },
-  },
-  'menu.exportBookAozora': {
-    label: { ja: 'Book 全体を青空文庫風テキストで書き出し', en: 'Export Book as Aozora Text' },
-  },
-  'menu.exportBookWebBook': {
-    label: { ja: 'Book 全体の Web Bookを作成', en: 'Create Web Book for Entire Book' },
   },
   'menu.bookPageViewer': {
     label: { ja: 'Book 全体をページビューアで開く', en: 'Open Book in Page Viewer' },
@@ -1526,70 +2974,18 @@ export const UI_TEXT_REGISTRY = {
       en: 'Adds "著　" / "訳　" role labels to the author/translator lines. When off, only the names are shown. Disabled when both "Show Book Info" and "Show Chapter Info" are off.',
     },
   },
-  /**
-   * Web Book 専用。単独文書は「文書情報の後ろで改ページ」、Book は
-   * 「作品情報の後ろで改ページ」。`breakAfterDocumentInfo` を共有し、
-   * label / helper / disabled 条件だけ scope で出し分ける。
-   */
-  'export.webBookOptionsBreakAfterDocumentInfo': {
-    label: { ja: '文書情報の後ろで改ページ', en: 'Page break after document info' },
-    helper: {
-      ja: '文書情報を独立したページにし、その直後から本文または目次を始めます。「文書情報を表示」がオフの場合は無効です。',
-      en: 'Puts document info on its own page, then starts the body or TOC. Disabled when "Show document info" is off.',
-    },
-  },
-  'export.webBookOutputProfile': {
-    label: { ja: '出力形式', en: 'Output format' },
-    helper: { ja: '単一 HTML は画像を埋め込みます。Web 公開用パッケージは画像を assets フォルダに出力します。', en: 'Single HTML embeds images. The web-public package writes images into an assets folder.' },
-  },
+  // Web Book の出力の形の選択肢（プレビューの窓の Web Book のタブ。PV-4c で、対話の見出しの key は消した）。
   'export.webBookOutputProfileSingleHtml': { label: { ja: '単一 HTML', en: 'Single HTML' } },
   'export.webBookOutputProfilePackage': { label: { ja: 'Web 公開用パッケージ（HTML と assets フォルダ）', en: 'Web-public package (HTML and assets folder)' } },
-  'export.webBookOptionsBreakAfterBookInfo': {
-    label: { ja: '作品情報の後ろで改ページ', en: 'Page break after book info' },
-    helper: {
-      ja: '作品情報を独立したページにし、その直後から本文または目次を始めます。「作品情報を表示」がオフの場合は無効です。章ファイル情報には適用しません。',
-      en: 'Puts book info on its own page, then starts the body or TOC. Disabled when "Show Book Info" is off. Does not apply to chapter info.',
-    },
-  },
   /**
-   * Web Book 専用（WB-R9）。単独文書は「文書情報を簡易表紙として表示」、Book は
-   * 「作品情報を簡易表紙として表示」。selection field は `documentInfoTitlePage` を
-   * 共有し、label / helper / disabled 条件だけ scope で出し分ける。ON の間は
-   * 「後ろで改ページ」を必ず ON にする（簡易表紙は常に独立ページ）。
+   * WB-R9 の簡易表紙の、組み方・書字方向の選択肢（プレビューの窓の右の欄）。簡易表紙が ON の間は
+   * 「後ろで改ページ」を必ず ON にする（簡易表紙は常に独立ページ）。PV-4c で、対話の見出しの key は消した。
    */
-  'export.webBookOptionsDocumentInfoTitlePage': {
-    label: { ja: '文書情報を簡易表紙として表示', en: 'Show document info as a title page' },
-    helper: {
-      ja: '文書情報を1ページ分の簡易表紙として表示します。オンの間は「文書情報の後ろで改ページ」が常にオンになります。「文書情報を表示」がオフの場合は無効です。',
-      en: 'Shows document info as a simple one-page title page. While on, "Page break after document info" is always on. Disabled when "Show document info" is off.',
-    },
-  },
-  'export.webBookOptionsBookInfoTitlePage': {
-    label: { ja: '作品情報を簡易表紙として表示', en: 'Show book info as a title page' },
-    helper: {
-      ja: '作品情報を1ページ分の簡易表紙として表示します。オンの間は「作品情報の後ろで改ページ」が常にオンになります。「作品情報を表示」がオフの場合は無効です。章ファイル情報には適用しません。',
-      en: 'Shows book info as a simple one-page title page. While on, "Page break after book info" is always on. Disabled when "Show Book Info" is off. Does not apply to chapter info.',
-    },
-  },
-  'export.webBookOptionsTitlePageLayout': {
-    label: { ja: '簡易表紙のレイアウト', en: 'Title page layout' },
-    helper: {
-      ja: '「通常」はタイトルを上付き、著者・訳者を地付きにします。「中央」はページの中央に配置します（縦書きではタイトルが上、著者・訳者が下になり、左右中央に揃います）。',
-      en: '"Normal" places the title at the start and the credits at the end (jizuki). "Center" centers the metadata within the page (in vertical writing, the title goes to the top and the credits to the bottom, horizontally centered).',
-    },
-  },
   'export.webBookOptionsTitlePageLayoutNormal': {
     label: { ja: '通常', en: 'Normal' },
   },
   'export.webBookOptionsTitlePageLayoutCenter': {
     label: { ja: '中央', en: 'Center' },
-  },
-  'export.webBookOptionsTitlePageWritingMode': {
-    label: { ja: '簡易表紙の書字方向', en: 'Title page writing direction' },
-    helper: {
-      ja: '簡易表紙の情報だけの書字方向です。本文・目次の書字方向は変わりません。',
-      en: 'Writing direction of the title page metadata only. Body and TOC writing direction are unchanged.',
-    },
   },
   'export.webBookOptionsTitlePageWritingModeInherit': {
     label: { ja: '本文に合わせる', en: 'Same as body' },
@@ -1599,20 +2995,6 @@ export const UI_TEXT_REGISTRY = {
   },
   'export.webBookOptionsTitlePageWritingModeHorizontal': {
     label: { ja: '横書き', en: 'Horizontal' },
-  },
-  'export.htmlOptionsIncludeTableOfContents': {
-    label: { ja: '目次を表示', en: 'Show table of contents' },
-    helper: {
-      ja: '見出しから生成した目次を本文冒頭に表示します。含める見出しレベルは下の選択で指定できます。',
-      en: 'Shows a table of contents generated from headings at the top of the document. Choose which heading levels to include below.',
-    },
-  },
-  'export.htmlOptionsTableOfContentsMaxLevel': {
-    label: { ja: '目次に含める見出しレベル', en: 'TOC heading level range' },
-    helper: {
-      ja: '「目次を表示」がオンのとき、どの見出しレベルまで目次に含めるか選べます（既定は「H1〜H6」）。目次に含まれない見出しにはリンク用 id も付きません。「目次を表示」がオフの場合は無効です。',
-      en: 'When "Show table of contents" is on, chooses how deep headings appear in the TOC (default: "H1–H6"). Headings outside the range get no TOC anchor id. Disabled when the TOC is off.',
-    },
   },
   'export.htmlOptionsIncludeChapterInfo': {
     label: { ja: '章ファイル情報を表示', en: 'Show Chapter Info' },
@@ -1663,8 +3045,8 @@ export const UI_TEXT_REGISTRY = {
   },
   'export.bookFailureHtmlTooLarge': {
     label: {
-      ja: '画像を埋め込んだ結果、単一 HTML のサイズが上限（100 MiB）を超えたため作成を中止しました。書き出しオプションで「Web 公開用パッケージ」を選んでください。',
-      en: 'Web Book creation was canceled because the single HTML file would exceed the 100 MiB limit after embedding images. Choose the Web package output profile instead.',
+      ja: '画像を埋め込んだ結果、単一 HTML のサイズが上限（100 MiB）を超えたため作成を中止しました。右の「出力の形」で「Web 公開用パッケージ」を選んでください。',
+      en: 'Web Book creation was canceled because the single HTML file would exceed the 100 MiB limit after embedding images. Under Output on the right, choose the Web-public package.',
     },
   },
   'export.bookResultDetailsTitleAssetError': {
@@ -1675,6 +3057,66 @@ export const UI_TEXT_REGISTRY = {
   },
   'menu.viewSettings': {
     label: { ja: '表示設定', en: 'View Settings' },
+  },
+  'menu.manuscriptCount': {
+    label: { ja: '原稿用紙換算', en: 'Manuscript Page Count' },
+  },
+  'manuscriptCount.title': {
+    label: { ja: '原稿用紙換算', en: 'Manuscript page count' },
+  },
+  'manuscriptCount.thisDocument': {
+    label: { ja: 'この文書', en: 'This document' },
+  },
+  'manuscriptCount.documentSheets': {
+    label: { ja: '400 字詰め 約 {sheets} 枚（{lines} 行）', en: 'About {sheets} sheets of 400-character paper ({lines} lines)' },
+  },
+  'manuscriptCount.characters': {
+    label: { ja: '字数 {characters} 字', en: '{characters} characters' },
+  },
+  'manuscriptCount.book': {
+    label: { ja: 'Book 全体', en: 'Whole book' },
+  },
+  'manuscriptCount.bookChapters': {
+    label: { ja: 'Book 全体（{chapters} 章）', en: 'Whole book ({chapters} chapters)' },
+  },
+  'manuscriptCount.bookSheets': {
+    label: { ja: '約 {sheets} 枚（{lines} 行）', en: 'About {sheets} sheets ({lines} lines)' },
+  },
+  'manuscriptCount.savedFiles': {
+    label: { ja: '保存した内容で数えています', en: 'Counted from the saved files' },
+  },
+  'manuscriptCount.counting': {
+    label: { ja: '数えています…', en: 'Counting…' },
+  },
+  'manuscriptCount.info': {
+    label: { ja: '数え方', en: 'How pages are counted' },
+  },
+  'manuscriptCount.explanation': {
+    label: {
+      ja: '400 字詰め原稿用紙（20 字×20 行）に換算した目安です。段落ごとに 20 字で折り返した行を数え、20 行で 1 枚にします。禁則やぶら下げは考えないので、実際の原稿用紙と少し違うことがあります。空行は 1 行です。文書の末尾の空行は数えません。改ページで次の枚に移り、白紙のページは指定した枚数を足します。ルビの読みと画像は数えず、縦中横は 1 字です。Book 全体は、章ごとに次の枚から数えます。字数は換算に使った字だけを数えるため、左の欄の文字数（改行や記号を含む）とは異なります。',
+      en: 'This is an estimate for manuscript paper with 20 characters per line and 20 lines per sheet. Each paragraph wraps at 20 characters. Line-breaking rules and hanging punctuation are ignored. Blank lines count as one line, and trailing blank lines are skipped. A page break moves to the next sheet, and blank pages add the specified number of sheets. Ruby readings and images are skipped, and each tate-chu-yoko group counts as one character. Each chapter of a book starts on a fresh sheet. The character count is for this estimate. The sidebar count includes line breaks and markup.',
+    },
+  },
+  'manuscriptCount.rubyAsText': {
+    label: {
+      ja: 'ルビ表示がオフのため、この文書はルビの読みと《》も字として数えています。',
+      en: 'Ruby display is off, so ruby readings and 《》 are counted as characters in this document.',
+    },
+  },
+  'manuscriptCount.plainModeBlocked': {
+    label: {
+      ja: '原稿用紙換算は、ソースモードと段落プレーン編集を閉じてから使えます。',
+      en: 'Close Source Mode and Paragraph Plain to use Manuscript Page Count.',
+    },
+  },
+  'manuscriptCount.documentFailed': {
+    label: { ja: 'この文書の原稿用紙換算ができませんでした。', en: 'Could not count manuscript pages for this document.' },
+  },
+  'manuscriptCount.bookUnavailable': {
+    label: { ja: 'Book 全体の枚数を数えられませんでした。', en: 'Could not count manuscript pages for the whole book.' },
+  },
+  'manuscriptCount.bookMissingChapters': {
+    label: { ja: '読み取れない章があるため、Book 全体の枚数を表示できません。', en: 'Some chapters could not be read. The book count is unavailable.' },
   },
   'menu.pageViewer': {
     label: { ja: 'ページビューア', en: 'Page Viewer' },
@@ -1897,6 +3339,27 @@ export const UI_TEXT_REGISTRY = {
     label: {
       ja: '付箋のマーカーを含む範囲は削除・切り取りできません。付箋を削除するには、マーカーを右クリックしてください。',
       en: 'A range containing a sticky-note marker cannot be deleted or cut. To delete the note, right-click its marker.',
+    },
+  },
+  // RELEASE-FIX1-C: 検索の置換が、ルビ・縦中横の一部だけに当たる一致を置き換えなかった件数。
+  'editor.searchReplace.skippedPartialHint': {
+    label: {
+      ja: '{count} 件は、ルビや縦中横の一部だけに当たるため、置き換えませんでした。',
+      en: '{count} match(es) were skipped because they cover only part of a ruby or tate-chu-yoko.',
+    },
+  },
+  // RELEASE-FIX1-C: 段落プレーン編集・Source Mode の間、「置換」「すべて置換」を押せない理由（title）。
+  'editor.searchReplace.unavailableInPlainModes': {
+    label: {
+      ja: '段落プレーン編集・ソースモードの間は、置換できません',
+      en: 'Replace is not available in Paragraph Plain or Source Mode',
+    },
+  },
+  // RELEASE-FIX1-C: 付箋のマーカーを含む段落は、コードブロックにしない（マーカーが失われるため）。
+  'editor.codeBlock.noteAnchorHint': {
+    label: {
+      ja: '付箋のマーカーを含む段落は、コードブロックにできません。',
+      en: 'A paragraph containing a sticky-note marker cannot be turned into a code block.',
     },
   },
   // EDITOR-INPUT-RULE-INLINE-NODE1: code の入力規則（`` ` ``）が、中身の inline node で変換しなかった理由。
@@ -2190,6 +3653,14 @@ export const UI_TEXT_REGISTRY = {
   },
   'explorer.docInfo.characters': {
     label: { ja: '文字数', en: 'Characters' },
+  },
+  // EDITOR-SELECTION-CHARCOUNT1: 選択が空でないときの文字数の表示（{selected} は選択の数、{total} は全体の数）。
+  'explorer.docInfo.selectionCount': {
+    label: { ja: '選択 {selected} ／ {total}', en: 'Selected {selected} / {total}' },
+  },
+  // 同じ表示の読み上げ用の名前。
+  'explorer.docInfo.selectionCountLabel': {
+    label: { ja: '選択 {selected} 字、全体 {total} 字', en: '{selected} of {total} characters selected' },
   },
   'explorer.docInfo.created': {
     label: { ja: '作成', en: 'Created' },
@@ -2735,98 +4206,19 @@ export const UI_TEXT_REGISTRY = {
       en: "Couldn't start the new input method. The previous input method stays in use.",
     },
   },
-  // PUBLIC-ENTRY1: Local Window Experimental product entry（既定 OFF）。
-  'displaySettings.section.experimental': {
-    label: { ja: '実験的機能', en: 'Experimental' },
-  },
-  'displaySettings.experimentalLocalIme.enabled': {
-    label: {
-      ja: '長文編集モード（実験的）',
-      en: 'Long document editing mode (Experimental)',
-    },
-    // PIS-S10-ENTRY-UI1: 製品の入口がPISの起動の説明文（作者が承認した文言。3行）。
-    helper: {
-      ja:
-        '文字を専用の入力欄で受け取ってから本文へ入れる、新しい入力の方式です（既定はOFF）。\n' +
-        'ルビの直後や書式の境目でも、変換中の文字が詰まったり消えたりしにくくなります。\n' +
-        '通常の入力と一部の動きが異なります。問題が起きたときはOFFにすると、すぐに通常の入力へ戻ります。',
-      en:
-        'A new input method that receives text in a dedicated input field and then enters it into the document (off by default).\n' +
-        'Text being converted is less likely to stall or disappear, even right after ruby or at formatting boundaries.\n' +
-        'Some behavior differs from the standard input. If something goes wrong, turn it off to return to the standard input immediately.',
-    },
-  },
-  // PIS-S10-ENTRY1a: Local Windowの開発用の経路（`NYOZE_INPUT_STRATEGY=local-window`）だけで使う説明文。変えない。
-  // 従来どおり`helper`で読む（表示の言語が「混在」のときも日本語）。
-  'displaySettings.experimentalLocalIme.localWindowHelper': {
-    label: {
-      ja: '長文編集モード（実験的）',
-      en: 'Long document editing mode (Experimental)',
-    },
-    helper: {
-      ja:
-        '実験的機能です。既定はOFFで、ONにしたときだけ有効になります。\n' +
-        '本文への入力の方式を切り替えます。問題が起きた場合はOFFへ戻してください。',
-      en:
-        'Experimental. Off by default; it only takes effect while turned on.\n' +
-        'It switches how text is entered into the document. If something goes wrong, turn it off.',
-    },
-  },
   // PIS-S10-PREEDIT-DISPLAY1: 変換中の文字の表示（PISで長文編集モードがONのときだけ出す）。
-  'displaySettings.experimentalLocalIme.preeditDisplay': {
+  'displaySettings.input.preeditDisplay': {
     label: { ja: '変換中の文字の表示', en: 'Display of text being converted' },
     helper: {
       ja: '押し出す: 入力中の文字の分だけ、後ろの本文が動きます。重ねる: 後ろの本文は動かず、入力中の文字を本文の上に重ねて表示します。',
       en: 'Push: the following text moves to make room for the text being converted. Overlay: the following text stays in place and the text being converted is drawn over it.',
     },
   },
-  'displaySettings.experimentalLocalIme.preeditDisplay.inline': {
+  'displaySettings.input.preeditDisplay.inline': {
     label: { ja: '後ろの本文を押し出す', en: 'Push the following text' },
   },
-  'displaySettings.experimentalLocalIme.preeditDisplay.overlay': {
+  'displaySettings.input.preeditDisplay.overlay': {
     label: { ja: '後ろの本文に重ねる', en: 'Overlay the following text' },
-  },
-  'displaySettings.experimentalLocalIme.linuxUnsupported': {
-    label: {
-      ja: 'Linuxでも試験的に利用できますが、動作保証および公式サポートの対象外です。',
-      en: 'Available experimentally on Linux, but not officially supported or guaranteed.',
-    },
-  },
-  'toolbar.experimentalLocalIme.enable': {
-    label: { ja: '長文編集モードをオン', en: 'Turn on long document editing mode' },
-  },
-  'toolbar.experimentalLocalIme.disable': {
-    label: { ja: '長文編集モードをオフ', en: 'Turn off long document editing mode' },
-  },
-  'toolbar.experimentalLocalIme.attention': {
-    label: {
-      ja: '長文編集モード（確認が必要）',
-      en: 'Long document editing mode (needs attention)',
-    },
-  },
-  'displaySettings.experimentalLocalIme.status': {
-    label: { ja: '状態', en: 'Status' },
-  },
-  'displaySettings.experimentalLocalIme.status.inactive': {
-    label: { ja: '待機中', en: 'Idle' },
-  },
-  'displaySettings.experimentalLocalIme.status.active': {
-    label: { ja: '編集中', en: 'Editing' },
-  },
-  'displaySettings.experimentalLocalIme.status.attention': {
-    label: { ja: '確認が必要', en: 'Needs attention' },
-  },
-  'displaySettings.experimentalLocalIme.status.halted': {
-    label: { ja: '停止（再起動まで無効）', en: 'Stopped until restart' },
-  },
-  'displaySettings.experimentalLocalIme.stop': {
-    label: { ja: '安全に停止', en: 'Stop safely' },
-  },
-  'displaySettings.experimentalLocalIme.retry': {
-    label: { ja: '再試行', en: 'Retry' },
-  },
-  'displaySettings.experimentalLocalIme.copyDraft': {
-    label: { ja: '下書きをコピー', en: 'Copy draft' },
   },
   'inputSurface.notice.awaitingSave': {
     label: { ja: '変換中の文字を確定すると保存を続けます。', en: 'Confirm the composing text to continue saving.' },
@@ -2848,155 +4240,37 @@ export const UI_TEXT_REGISTRY = {
   'inputSurface.accessibleName': {
     label: { ja: '本文の入力', en: 'Document text input' },
   },
-  'displaySettings.experimentalLocalIme.discard': {
-    label: { ja: '下書きを破棄して停止…', en: 'Discard draft and stop…' },
-  },
-  'displaySettings.experimentalLocalIme.discard.confirm': {
-    label: { ja: '下書きを破棄して停止', en: 'Discard draft and stop' },
-    helper: {
-      ja: '保持中の下書きを破棄します。取り消せません。',
-      en: 'Discards the retained draft. This cannot be undone.',
-    },
-  },
-  'displaySettings.experimentalLocalIme.forceReset': {
-    label: { ja: '強制リセット…', en: 'Force reset…' },
-  },
-  'displaySettings.experimentalLocalIme.forceReset.confirm': {
-    label: { ja: '破棄して初期化', en: 'Discard and reset' },
-    helper: {
-      ja: '未確定の入力を破棄します。取り消せません。',
-      en: 'Discards input that has not been committed yet. This cannot be undone.',
-    },
-  },
-  'localImeExperimentalPreview.notice.attention': {
-    label: {
-      ja:
-        '長文編集モードが未確定の入力を保持したまま停止しています。' +
-        '再試行、下書きのコピー、または確認付きの破棄を選んでください。',
-      en:
-        'Long document editing mode is holding uncommitted text. ' +
-        'Retry, copy the draft, or explicitly confirm discarding it.',
-    },
-  },
-  'localImeExperimentalPreview.notice.attentionNonRetryable': {
-    label: {
-      ja:
-        '長文編集モードが未確定の入力を保持したまま停止しています。' +
-        '強制リセットは保持中の未確定入力を破棄します。',
-      en:
-        'Long document editing mode is holding uncommitted text. ' +
-        'Force reset discards the retained uncommitted input.',
-    },
-  },
-  'localImeExperimentalPreview.notice.attentionNonRetryableNoPayload': {
-    label: {
-      ja:
-        '長文編集モードが停止しました。未確定入力は保持していません。' +
-        '強制リセットは長文編集モードの状態だけを初期化します。',
-      en:
-        'Long document editing mode stopped without retaining uncommitted text. ' +
-        'Force reset only clears the long document editing mode state.',
-    },
-  },
-  'displaySettings.experimentalLocalIme.forceReset.confirmNoPayload': {
-    label: {
-      ja: '状態を初期化',
-      en: 'Reset state',
-    },
-    helper: {
-      ja: '未確定入力は保持されていません。長文編集モードの状態だけを初期化します。',
-      en: 'No uncommitted text is retained. This only clears the long document editing mode state.',
-    },
-  },
-  'localImeExperimentalPreview.notice.halted': {
-    label: {
-      ja:
-        '長文編集モードをこの起動では停止しました。以降は通常のエディタで編集できます。',
-      en:
-        'Long document editing mode stopped for this session. Editing continues in the normal editor.',
-    },
-  },
-  'localImeExperimentalPreview.notice.unapplied': {
-    label: {
-      ja: '長文編集モードを終了しました。通常のエディタで操作を再実行してください。',
-      en: 'Long document editing mode ended. Please redo that action in the normal editor.',
-    },
-  },
-  'localImeExperimentalPreview.notice.awaitingComposition': {
-    label: {
-      ja: '変換の確定を待っています。確定後に長文編集モードをOFFにします。',
-      en:
-        'Waiting for the current conversion to commit; long document editing mode turns off after that.',
-    },
-  },
-  'localImeExperimentalPreview.notice.busy': {
-    label: {
-      ja: '確定処理中のためOFFにできませんでした。少し待ってからもう一度お試しください。',
-      en: 'Could not turn it off while committing. Please wait a moment and try again.',
-    },
-  },
   // PIS-S10-ENTRY-UI1: 切り替えを止めたときの文（理由ごと。作者が承認した文言）。
-  'localImeExperimentalPreview.notice.switchBlocked.composing': {
+  'inputMethod.notice.switchBlocked.composing': {
     label: {
       ja: '変換中は切り替えられません。変換を確定してから、もう一度お試しください。',
       en: "You can't switch while converting. Finish the conversion and try again.",
     },
   },
-  'localImeExperimentalPreview.notice.switchBlocked.hostPendingInput': {
+  'inputMethod.notice.switchBlocked.hostPendingInput': {
     label: {
       ja: 'ルビ・縦中横の直後の入力が確定していないため、切り替えられません。Escキーを押してから、もう一度お試しください。',
       en: "Input right after ruby or tate-chu-yoko has not been committed, so you can't switch. Press Esc and try again.",
     },
   },
-  'localImeExperimentalPreview.notice.switchBlocked.surfacePayload': {
+  'inputMethod.notice.switchBlocked.surfacePayload': {
     label: {
       ja: '入力欄に確定できなかった文字が残っているため、切り替えられません。コピーするか破棄してから、もう一度お試しください。',
       en: "Uncommitted text remains in the input field, so you can't switch. Copy or discard it, then try again.",
     },
   },
-  'localImeExperimentalPreview.notice.switchBlocked.startFailed': {
-    label: {
-      ja: '長文編集モードを開始できませんでした。通常の入力のまま続けます。',
-      en: "Couldn't start long document editing mode. The standard input stays in use.",
-    },
-  },
   // PIS-S10-ENTRY1b（E4）。ENTRY-UI1で作者が承認した文言（「本文に入りません」）。
-  'localImeExperimentalPreview.notice.confirmDiscardComposition': {
+  'inputMethod.notice.confirmDiscardComposition': {
     label: {
       ja: '変換が終わっていません。変換中の文字を破棄して切り替えますか？（破棄した文字は本文に入りません）',
       en: 'The conversion has not finished. Discard the text being converted and switch? (The discarded text will not be entered.)',
     },
   },
-  'localImeExperimentalPreview.notice.confirmDiscardComposition.confirm': {
+  'inputMethod.notice.confirmDiscardComposition.confirm': {
     label: { ja: '破棄して切り替える', en: 'Discard and switch' },
   },
-  'localImeExperimentalPreview.notice.dismiss': {
+  'inputMethod.notice.dismiss': {
     label: { ja: '通知を閉じる', en: 'Dismiss notification' },
-  },
-  'localImeExperimentalPreview.status.off': {
-    label: {
-      ja: '長文編集モード: オフ',
-      en: 'Long document editing mode: Off',
-    },
-  },
-  // PIS-S10-ENTRY-UI1（D9）: 製品の入口がPISの起動で、長文編集モードがON。
-  'localImeExperimentalPreview.status.on': {
-    label: {
-      ja: '長文編集モード: オン',
-      en: 'Long document editing mode: On',
-    },
-  },
-  'localImeExperimentalPreview.status.ready': {
-    label: {
-      ja: '長文編集モード: 待機中',
-      en: 'Long document editing mode: Waiting',
-    },
-  },
-  'localImeExperimentalPreview.status.editing': {
-    label: {
-      ja: '長文編集モード: 編集中',
-      en: 'Long document editing mode: Editing',
-    },
   },
   'displaySettings.fontSize': {
     label: { ja: 'フォントサイズ', en: 'Font Size' },
@@ -3451,6 +4725,221 @@ export const UI_TEXT_REGISTRY = {
   },
   'displaySettings.support.repository': {
     label: { ja: 'リポジトリ', en: 'Repository' },
+  },
+  'displaySettings.section.recovery': {
+    label: { ja: '保存と復元', en: 'Saving and Recovery' },
+  },
+  'displaySettings.recovery.snapshots': {
+    label: { ja: '未保存の内容の控えを取る', en: 'Keep recovery copies of unsaved changes' },
+    helper: {
+      ja: '保存していない内容を、数秒おきに、このパソコンの中の控えのフォルダに書きます。元のファイルは変わりません。異常終了した時に、次の起動で復元できます。',
+      en: 'Saves unsaved changes to the recovery folder on this computer every few seconds. Your original file stays unchanged. If the app quits unexpectedly, you can recover your changes the next time you open it.',
+    },
+  },
+  // DOCUMENT-AUTOSAVE1: 選択の名前と説明は、作者がまとまり ③ の確かめで直した（2026-12-19）。英語は同じ意味で書いた。
+  'displaySettings.autosave.mode': {
+    label: { ja: 'ファイルの自動保存', en: 'Autosave files' },
+    helper: {
+      ja: '変更された文書を自動で保存します。保存前の新規の文書は保存しません。（控えには残ります）',
+      en: 'Automatically saves documents that have changes. New documents that have not been saved yet are not saved. (They are still kept as recovery copies.)',
+    },
+  },
+  'displaySettings.autosave.option.off': {
+    label: { ja: 'しない', en: 'Off' },
+  },
+  'displaySettings.autosave.option.afterChange': {
+    label: { ja: '変更のあと（数秒後）', en: 'After changes (a few seconds later)' },
+  },
+  'displaySettings.autosave.option.every1m': {
+    label: { ja: '1 分ごと', en: 'Every minute' },
+  },
+  'displaySettings.autosave.option.every5m': {
+    label: { ja: '5 分ごと', en: 'Every 5 minutes' },
+  },
+  'displaySettings.autosave.option.every10m': {
+    label: { ja: '10 分ごと', en: 'Every 10 minutes' },
+  },
+  'autosave.pausedConflict': {
+    label: {
+      ja: 'ファイルが外で変更されたため、この文書の自動保存を止めました。手動で保存すると、確認のあとで再開します。',
+      en: 'Autosave for this document was paused because the file was changed outside Nyoze. Save manually to confirm and resume.',
+    },
+  },
+  'autosave.pausedFailed': {
+    label: {
+      ja: 'この文書を自動保存できませんでした。手動で保存すると再開します。',
+      en: 'This document could not be autosaved. Save manually to resume.',
+    },
+  },
+  // RELEASE-FIX1 A4: 「保存して閉じる」が、外で変わった前面でないタブで止まった時の知らせ。
+  'saveBeforeClose.stoppedByConflict': {
+    label: {
+      ja: '「{name}」は、Nyoze の外で変更されています。閉じるのをやめました。このタブを開いて保存すると、上書きするかどうかを選べます。',
+      en: '“{name}” was changed outside Nyoze, so closing was stopped. Open this tab and save it to choose whether to overwrite.',
+    },
+  },
+  // RECOVERY-RESTORE1: 文言は設計 §5 の表（作者が確かめる）。英語は同じ意味で書いた。
+  'recoveryRestore.title': {
+    label: { ja: '保存されていない内容の控え', en: 'Unsaved Content Snapshots' },
+  },
+  'recoveryRestore.intro': {
+    label: { ja: '前回、保存されていない内容がありました。開くと、未保存のタブとして入ります。元のファイルは、保存するまで変わりません。', en: 'There was unsaved content last time. Opening a snapshot adds it as an unsaved tab. The original file stays unchanged until you save.' },
+  },
+  'recoveryRestore.state.unchanged': {
+    label: { ja: '元のファイルは控えの時から変わっていません。', en: 'The original file has not changed since this snapshot.' },
+  },
+  'recoveryRestore.state.changed': {
+    label: { ja: '元のファイルは、控えの後に変更されています。保存の時に確かめます。', en: 'The original file was changed after this snapshot. You will be asked when you save.' },
+  },
+  'recoveryRestore.state.noBase': {
+    label: { ja: '元のファイルと比べられないため、無題として開きます。', en: 'This snapshot cannot be compared with the original file, so it opens as an untitled document.' },
+  },
+  'recoveryRestore.state.missing': {
+    label: { ja: '元のファイルが見つからないため、無題として開きます。', en: 'The original file was not found, so this snapshot opens as an untitled document.' },
+  },
+  'recoveryRestore.state.untitled': {
+    label: { ja: '無題の文書です。', en: 'An untitled document.' },
+  },
+  'recoveryRestore.state.unknown': {
+    label: { ja: '情報の読めない控えです。無題として開きます。', en: 'The details of this snapshot cannot be read. It opens as an untitled document.' },
+  },
+  'recoveryRestore.state.unreadable': {
+    label: { ja: 'この控えは読めないため、開けません。', en: 'This snapshot cannot be read, so it cannot be opened.' },
+  },
+  'recoveryRestore.notIncluded': {
+    label: { ja: '入力欄に残っていた字は、本文に入っていません:', en: 'Text left in the input field is not in the body:' },
+  },
+  'recoveryRestore.unnamed': {
+    label: { ja: '名前の分からない控え', en: 'Unnamed snapshot' },
+  },
+  'recoveryRestore.savedAt': {
+    label: { ja: '{time} の控え', en: 'Snapshot from {time}' },
+  },
+  'recoveryRestore.characters': {
+    label: { ja: '{count} 字', en: '{count} characters' },
+  },
+  'recoveryRestore.metaSeparator': {
+    label: { ja: '・', en: ' · ' },
+  },
+  'recoveryRestore.open': {
+    label: { ja: '開く', en: 'Open' },
+  },
+  'recoveryRestore.trash': {
+    label: { ja: 'ごみ箱へ', en: 'Move to Trash' },
+  },
+  'recoveryRestore.openFolder': {
+    label: { ja: '控えのフォルダを開く', en: 'Open Recovery Folder' },
+  },
+  'recoveryRestore.openAll': {
+    label: { ja: 'すべて開く', en: 'Open All' },
+  },
+  'recoveryRestore.later': {
+    label: { ja: 'あとで', en: 'Later' },
+  },
+  'recoveryRestore.notice.tabLimit': {
+    label: { ja: 'タブがいっぱいです（12 個まで）。', en: 'Too many tabs are open (up to 12).' },
+  },
+  'recoveryRestore.notice.sameFileDirty': {
+    label: { ja: '同じファイルが未保存の変更つきで開いています。', en: 'The same file is open with unsaved changes.' },
+  },
+  'recoveryRestore.notice.openFailed': {
+    label: { ja: '控えを開けませんでした。', en: 'Could not open the snapshot.' },
+  },
+  'recoveryRestore.notice.trashFailed': {
+    label: { ja: 'ごみ箱へ送れませんでした。', en: 'Could not move it to the Trash.' },
+  },
+  // RECOVERY-RENDERER-GONE1: 編集画面が落ちた・止まった時の確認（main の dialog）。文言は設計 §4（作者が確かめる）。英語は同じ意味で書いた。
+  'rendererLoss.gone.title': {
+    label: { ja: '編集画面が異常終了しました', en: 'The editor stopped unexpectedly' },
+  },
+  'rendererLoss.gone.message': {
+    label: { ja: '編集画面が異常終了しました。', en: 'The editor stopped unexpectedly.' },
+  },
+  'rendererLoss.gone.detail.clean': {
+    label: { ja: '保存していない変更はありませんでした。読み込み直すと、続けて編集できます。', en: 'There were no unsaved changes. Reload to keep editing.' },
+  },
+  'rendererLoss.gone.detail.snapshot': {
+    label: { ja: '{time} までの内容は、控えに残っています。読み込み直すと、控えから戻せます。', en: 'Your content up to {time} is kept in a recovery copy. Reload to restore it from the copy.' },
+  },
+  'rendererLoss.gone.detail.snapshotNoTime': {
+    label: { ja: '保存していない内容は、控えに残っています。読み込み直すと、控えから戻せます。', en: 'Your unsaved content is kept in a recovery copy. Reload to restore it from the copy.' },
+  },
+  'rendererLoss.gone.detail.lost': {
+    label: { ja: '最後に保存した後の変更は失われました。', en: 'Changes made after your last save were lost.' },
+  },
+  'rendererLoss.button.reload': {
+    label: { ja: '読み込み直す', en: 'Reload' },
+  },
+  'rendererLoss.button.closeWindow': {
+    label: { ja: 'ウインドウを閉じる', en: 'Close Window' },
+  },
+  'rendererLoss.button.keepAndClose': {
+    label: { ja: '控えを残して閉じる', en: 'Keep the Copy and Close' },
+  },
+  'rendererLoss.button.keepAndQuit': {
+    label: { ja: '控えを残して終了', en: 'Keep the Copy and Quit' },
+  },
+  'rendererLoss.button.close': {
+    label: { ja: '閉じる', en: 'Close' },
+  },
+  'rendererLoss.button.quit': {
+    label: { ja: '終了する', en: 'Quit' },
+  },
+  'rendererLoss.wait.title': {
+    label: { ja: '編集画面が応答しません', en: 'The editor is not responding' },
+  },
+  'rendererLoss.wait.message': {
+    label: { ja: '編集画面が応答しません。', en: 'The editor is not responding.' },
+  },
+  'rendererLoss.wait.detail.snapshot': {
+    label: { ja: '今は保存できません。{time} までの内容は、控えに残っています。閉じると、次に開いた時に控えから戻せます。', en: 'It cannot be saved right now. Your content up to {time} is kept in a recovery copy. If you close now, you can restore it from the copy the next time you open the app.' },
+  },
+  'rendererLoss.wait.detail.snapshotNoTime': {
+    label: { ja: '今は保存できません。保存していない内容は、控えに残っています。閉じると、次に開いた時に控えから戻せます。', en: 'It cannot be saved right now. Your unsaved content is kept in a recovery copy. If you close now, you can restore it from the copy the next time you open the app.' },
+  },
+  'rendererLoss.wait.detail.none': {
+    label: { ja: '今は保存できません。閉じると、最後に保存した後の変更は失われます。', en: 'It cannot be saved right now. If you close now, changes made after your last save will be lost.' },
+  },
+  'rendererLoss.wait.then.saveClose': {
+    label: { ja: '待つと、応答した時に続けて保存して閉じます。', en: 'If you wait, it will save and close when the editor responds.' },
+  },
+  'rendererLoss.wait.then.discardClose': {
+    label: { ja: '待つと、応答した時に続けて破棄して閉じます。', en: 'If you wait, it will discard your changes and close when the editor responds.' },
+  },
+  'rendererLoss.wait.then.saveQuit': {
+    label: { ja: '待つと、応答した時に続けて保存して終了します。', en: 'If you wait, it will save and quit when the editor responds.' },
+  },
+  'rendererLoss.wait.then.discardQuit': {
+    label: { ja: '待つと、応答した時に続けて破棄して終了します。', en: 'If you wait, it will discard your changes and quit when the editor responds.' },
+  },
+  'rendererLoss.button.wait': {
+    label: { ja: '閉じずに待つ', en: 'Wait Without Closing' },
+  },
+  'rendererLoss.button.closeWithoutSaving': {
+    label: { ja: '保存せずに閉じる', en: 'Close Without Saving' },
+  },
+  'rendererLoss.button.quitWithoutSaving': {
+    label: { ja: '保存せずに終了', en: 'Quit Without Saving' },
+  },
+  'recovery.writeFailed': {
+    label: { ja: '未保存の内容の控えを書けません。', en: 'Could not write a recovery copy of your unsaved changes.' },
+  },
+  'displaySettings.support.diagnosticsLog': {
+    // DIAG-LOG1: 説明の文は仕様の案の D-33。
+    label: { ja: '診断ログを記録する', en: 'Record diagnostics log' },
+    helper: {
+      ja: '起動・終了・異常の時刻などを、このパソコンの中に記録します。原稿の内容、文書の名前、入力した文字は記録しません。自動では送信しません。',
+      en: 'Records the times of startup, exit, and problems on this computer. It does not record your manuscript, document names, or what you type. Nothing is sent automatically.',
+    },
+  },
+  'displaySettings.support.clearDiagnostics': {
+    label: { ja: 'いまある診断情報を消す', en: 'Clear Existing Diagnostics' },
+  },
+  'displaySettings.support.clearDiagnosticsDone': {
+    label: { ja: '診断情報を消しました。', en: 'Diagnostics cleared.' },
+  },
+  'displaySettings.support.clearDiagnosticsFailed': {
+    label: { ja: '一部の診断情報を消せませんでした。', en: 'Some diagnostics could not be cleared.' },
   },
   'displaySettings.support.reportBug': {
     label: { ja: '不具合を報告', en: 'Report a Bug' },

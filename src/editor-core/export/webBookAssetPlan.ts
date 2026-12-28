@@ -46,12 +46,20 @@ export function assetHolePart(refId: string): HtmlTemplatePart[] {
   return [{ kind: 'asset', refId }]
 }
 
+/**
+ * Append a fragment in order. `target.push(...part)` にしない: 部品の数は原稿の長さに比例し、約 12 万個で引数の数の上限に当たって
+ * `RangeError` になる（RELEASE-FIX1 D1）。
+ */
+export function appendTemplateParts(target: HtmlTemplatePart[], part: readonly HtmlTemplatePart[]): void {
+  for (const item of part) target.push(item)
+}
+
 /** Concatenate template fragments in order. Never reorders or searches content. */
 export function concatTemplateParts(
   ...parts: ReadonlyArray<readonly HtmlTemplatePart[]>
 ): HtmlTemplatePart[] {
   const result: HtmlTemplatePart[] = []
-  for (const part of parts) result.push(...part)
+  for (const part of parts) appendTemplateParts(result, part)
   return result
 }
 

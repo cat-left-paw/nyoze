@@ -9,8 +9,6 @@ import {
   IconSettings,
   IconSwitchHorizontal,
   IconSwitchVertical,
-  IconToggleLeft,
-  IconToggleRight,
 } from '@tabler/icons-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UiLanguageMode, WritingMode } from '../../settings/types'
@@ -47,11 +45,6 @@ export type EditorTabUtilityActionsProps = {
   /** `CommandAvailability.canParagraphPlain` のうち、この button の disabled 判定にだけ使う値。 */
   canParagraphPlain: boolean
   onToggleFullPlainEdit: () => void
-  localImeExperimentalPreviewVisible: boolean
-  localImeExperimentalPreviewInteractive: boolean
-  localImeExperimentalPreviewToggleOn: boolean
-  localImeExperimentalPreviewNeedsAttention: boolean
-  onLocalImeExperimentalPreviewChange: (enabled: boolean) => void
   displaySettingsOpen: boolean
   onOpenDisplaySettings: () => void
   onOpenDisplaySettingsForTypewriter: () => void
@@ -85,11 +78,6 @@ export function EditorTabUtilityActions({
   onToggleParagraphPlainMode,
   canParagraphPlain,
   onToggleFullPlainEdit,
-  localImeExperimentalPreviewVisible,
-  localImeExperimentalPreviewInteractive,
-  localImeExperimentalPreviewToggleOn,
-  localImeExperimentalPreviewNeedsAttention,
-  onLocalImeExperimentalPreviewChange,
   displaySettingsOpen,
   onOpenDisplaySettings,
   onOpenDisplaySettingsForTypewriter,
@@ -222,40 +210,6 @@ export function EditorTabUtilityActions({
       >
         <IconFileCode size={ICON_SIZE} stroke={ICON_STROKE} />
       </button>
-      {localImeExperimentalPreviewVisible && (
-        <button
-          className={`toolbar-btn-icon-only toolbar-local-ime-toggle${localImeExperimentalPreviewToggleOn ? ' toggle-active' : ''}${localImeExperimentalPreviewNeedsAttention ? ' needs-attention' : ''}`}
-          onClick={() =>
-            onLocalImeExperimentalPreviewChange(!localImeExperimentalPreviewToggleOn)
-          }
-          onMouseDown={(event) => event.preventDefault()}
-          disabled={!localImeExperimentalPreviewInteractive}
-          type='button'
-          data-local-ime-control-surface='true'
-          data-toolbar-action='toggle-local-ime'
-          data-tooltip={t(
-            localImeExperimentalPreviewNeedsAttention
-              ? 'toolbar.experimentalLocalIme.attention'
-              : localImeExperimentalPreviewToggleOn
-                ? 'toolbar.experimentalLocalIme.disable'
-                : 'toolbar.experimentalLocalIme.enable',
-          )}
-          aria-label={t(
-            localImeExperimentalPreviewNeedsAttention
-              ? 'toolbar.experimentalLocalIme.attention'
-              : localImeExperimentalPreviewToggleOn
-                ? 'toolbar.experimentalLocalIme.disable'
-                : 'toolbar.experimentalLocalIme.enable',
-          )}
-          aria-pressed={localImeExperimentalPreviewToggleOn}
-        >
-          {localImeExperimentalPreviewToggleOn ? (
-            <IconToggleRight size={ICON_SIZE} stroke={ICON_STROKE} />
-          ) : (
-            <IconToggleLeft size={ICON_SIZE} stroke={ICON_STROKE} />
-          )}
-        </button>
-      )}
       <span className='toolbar-sep'>|</span>
       <TypewriterVisualFocusMenu
         uiLanguageMode={uiLanguageMode}

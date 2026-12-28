@@ -65,6 +65,7 @@ export function useNoteAnchorInsert({
       getPlainModeKind,
       getBridge: () => window.nyozeBridge?.project ?? null,
       insertAnchor: (id, range) => coreRef.current?.insertNoteAnchor(id, range) ?? false,
+      canInsertAnchor: (range) => coreRef.current?.canInsertNoteAnchor(range) ?? false,
     }),
     [coreRef, getActiveFilePath, getPlainModeKind, isInternalDoc],
   )
@@ -76,7 +77,7 @@ export function useNoteAnchorInsert({
     // modal 操作で selection が動く前にキャレット位置を捕捉する
     const range = rangeOverride ?? core.getSelectionRange()
     busyRef.current = true
-    return prepareNoteAnchorInsert(buildDeps())
+    return prepareNoteAnchorInsert(buildDeps(), range)
       .then((result) => {
         if (result.kind === 'blocked') {
           pendingRef.current = null

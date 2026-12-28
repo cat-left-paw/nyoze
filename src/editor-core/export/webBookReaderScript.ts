@@ -247,7 +247,7 @@ export function buildWebBookReaderScript(): string {
   function applyTransform() {
     if (destroyed || isPrinting()) return;
     var offset = pageIndex * pitch;
-    root.style.setProperty('--wb-page-offset', String(-offset) + 'px');
+    flow.style.setProperty('--wb-page-offset', String(-offset) + 'px');
   }
 
   function applyScreenGeometry(layout) {
@@ -303,7 +303,7 @@ export function buildWebBookReaderScript(): string {
       pitch = 0;
       gap = COLUMN_GAP;
       pageIndex = 0;
-      root.style.setProperty('--wb-page-offset', '0px');
+      flow.style.setProperty('--wb-page-offset', '0px');
       setAria();
       return;
     }
@@ -315,7 +315,7 @@ export function buildWebBookReaderScript(): string {
     pitch = layout.pitch;
     gap = layout.gap;
     applyScreenGeometry(layout);
-    root.style.setProperty('--wb-page-offset', '0px');
+    flow.style.setProperty('--wb-page-offset', '0px');
     void flow.offsetHeight;
 
     var viewportScroll = isVertical ? viewport.scrollHeight : viewport.scrollWidth;

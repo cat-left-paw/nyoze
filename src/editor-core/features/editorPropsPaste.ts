@@ -5,6 +5,7 @@ import { parseMarkdown } from '../io/parseMarkdown'
 import type { LineBreakPolicy, MarkdownDocumentOptions } from '../types'
 import { isNyozeClipboardHtml } from './clipboardInternalMark'
 import { isTrivialClipboardHtml } from './clipboardPasteHtmlTriviality'
+import { preparePasteSelectionForSlice, removeEmptiedInlineContainers } from './inlineContainerEdge'
 import { buildLiteralPlainPasteTransaction, isLiteralPlainPasteData } from './literalPlainPaste'
 
 type LogPush = (event: string, detail: string) => void
@@ -81,7 +82,7 @@ export function createEditorPropsPasteHandler({
   event: ClipboardEvent,
   _slice: Slice,
 ) => boolean {
-  return (view: EditorView, event: ClipboardEvent): boolean => {
+  return (view: EditorView, event: ClipboardEvent, slice: Slice): boolean => {
     if (getIsComposing(view.composing)) return false
     if (isSelectionInsideCodeBlock(view.state)) return false
 
@@ -96,24 +97,29 @@ export function createEditorPropsPasteHandler({
       const literalTr = buildLiteralPlainPasteTransaction(view.state, literalText)
       if (literalTr) {
         event.preventDefault()
-        view.dispatch(literalTr.scrollIntoView())
+        view.dispatch(removeEmptiedInlineContainers(literalTr, view.state).scrollIntoView())
         pushLog('paste', `literalPlain chars=${literalText.length}`)
         return true
       }
     }
 
     const plainText = clipboardData.getData('text/plain')
-    if (!plainText) return false
+    if (!plainText) {
+      preparePasteSelectionForSlice(view, slice)
+      return false
+    }
 
     const htmlText = clipboardData.getData('text/html')
     // CLIPBOARD-INTERNAL-PASTE1: Nyoze の中でコピーした内容は ProseMirror の標準の貼り付け
     // （`data-pm-slice` からコピーした slice をそのまま組み立て直す）に任せる。
     // `text/plain` を Markdown として読み直すと、文字の記号が見出し・強調などになる。
     if (isNyozeClipboardHtml(htmlText)) {
+      preparePasteSelectionForSlice(view, slice)
       pushLog('paste', `nyozeInternal chars=${plainText.length}`)
       return false
     }
     if (htmlText.trim().length > 0 && !isTrivialClipboardHtml(htmlText)) {
+      preparePasteSelectionForSlice(view, slice)
       return false
     }
 
@@ -127,7 +133,7 @@ export function createEditorPropsPasteHandler({
     if (!result.ok) return false
 
     event.preventDefault()
-    view.dispatch(result.tr.scrollIntoView())
+    view.dispatch(removeEmptiedInlineContainers(result.tr, view.state).scrollIntoView())
     pushLog('paste', `markdownPlain policy=${lineBreakPolicy} chars=${plainText.length}`)
     return true
   }

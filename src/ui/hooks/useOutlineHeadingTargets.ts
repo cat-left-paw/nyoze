@@ -4,7 +4,7 @@ import type { EditorCoreHandle } from '../../editor-core/types'
 import { createOutlineTargetReferences, type OutlineHeadingRow, type OutlineHeadingTarget } from '../../editor-core/features/outlineTargetReference'
 import type { ActiveHeadingStore } from './activeHeadingStore'
 import { arePositionSetsEqual } from './headingUiState'
-import { toggleHeadingFoldViaDocumentAction } from '../utils/localImeHeadingFoldCommand'
+import { toggleHeadingFoldViaDocumentAction } from '../utils/headingFoldCommand'
 
 export function useOutlineHeadingTargets(
   coreRef: RefObject<EditorCoreHandle | null>,

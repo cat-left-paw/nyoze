@@ -13,7 +13,6 @@ import {
   IconHighlight,
   IconLicense,
   IconNumbers,
-  IconFlask,
   IconPencilStar,
   IconShadowOff,
   IconThumbUp,
@@ -76,7 +75,7 @@ import { isWindowsCompatibilitySectionVisible } from "../../settings/rendererAcc
 import type { CaretColorMode } from "../../theme/caretColor";
 import { useFocusTrap } from "../hooks/useFocusTrap";
 import { createUiTextGetter } from "../i18n/uiText";
-import type { LocalImeExperimentalPreviewView } from "../hooks/useLocalImeExperimentalPreview";
+import type { InputMethodSettingView } from "../hooks/useInputMethodSetting";
 import { DisplayNumberSlider } from "./DisplayNumberSlider";
 import {
   HEADING_FONT_SCALE_MAX,
@@ -92,16 +91,30 @@ import {
 import { formatNativeSelectOptionLabel } from "../utils/nativeSelectOptionLabel";
 import { ThemeSwatchSelect } from "./ThemeSwatchSelect";
 import { InputSettingsSection } from "./InputSettingsSection";
+import { DiagnosticsLogSettingItem } from "./DiagnosticsLogSettingItem";
+import { useDisplaySettingsDiagnostics } from "../hooks/useDisplaySettingsDiagnostics";
 import {
   getDocumentPresetSwatches,
   getDocumentThemeSwatches,
   getUiPresetSwatches,
   getUiThemeSwatches,
 } from "../utils/themeSwatchOptions";
+import { DOCUMENT_AUTOSAVE_VALUES, type DocumentAutoSaveMode } from "../../settings/documentAutoSave";
 import type { ThemeSwatchOption } from "../utils/themeSwatchOptions";
+
+const DOCUMENT_AUTOSAVE_OPTION_KEYS = {
+  off: "displaySettings.autosave.option.off",
+  "after-change": "displaySettings.autosave.option.afterChange",
+  "every-1m": "displaySettings.autosave.option.every1m",
+  "every-5m": "displaySettings.autosave.option.every5m",
+  "every-10m": "displaySettings.autosave.option.every10m",
+} as const satisfies Record<DocumentAutoSaveMode, string>;
 
 type DisplaySettingsModalProps = {
   open: boolean;
+  recoverySetting: { enabled: boolean | null; change(enabled: boolean): void };
+  /** DOCUMENT-AUTOSAVE1: 元のファイルへの自動保存（読み込みの間は null）。 */
+  autoSaveSetting: { value: DocumentAutoSaveMode | null; change(value: DocumentAutoSaveMode): void };
   displaySettings: DisplaySettings;
   writingMode: WritingMode;
   /** Document Type 別の既定表示方向（frontmatter `writingMode` 無しの文書にだけ効く）。 */
@@ -236,12 +249,11 @@ type DisplaySettingsModalProps = {
   onSendFeedback: () => void;
   onOpenRepository: () => void;
   /**
-   * PUBLIC-ENTRY1: Local Window Experimentalの製品view。
-   * `settingVisible` が false（不明platform / 作者 pilot 起動）では
-   * セクションを一切 render しない。判定は pure policy 側が正本。
+   * 入力の方式（PIS）の製品view。`settingVisible` が false（製品の入口がない起動）では
+   * 「入力」の節を一切 render しない。判定は pure policy 側が正本。
    * Linux では注意文だけを追加表示し、capability 自体は main の available 判定が正本。
    */
-  localImeExperimentalPreview?: LocalImeExperimentalPreviewView | null;
+  inputMethodSetting?: InputMethodSettingView | null;
   /** 表示設定を開く直前の要求: 該当セクションを展開（ツールバー Typewriter 導線など） */
   expandSectionOnOpen?: DisplaySettingsSectionKey | null;
   onExpandSectionOnOpenConsumed?: () => void;
@@ -287,7 +299,7 @@ function SectionHeading({
 }
 
 export function DisplaySettingsModal({
-  open,
+  open, recoverySetting, autoSaveSetting,
   displaySettings,
   writingMode,
   documentTypeWritingModeDefaults,
@@ -402,7 +414,7 @@ export function DisplaySettingsModal({
   onSendBugReport,
   onSendFeedback,
   onOpenRepository,
-  localImeExperimentalPreview,
+  inputMethodSetting,
   expandSectionOnOpen,
   onExpandSectionOnOpenConsumed,
 }: DisplaySettingsModalProps) {
@@ -410,6 +422,7 @@ export function DisplaySettingsModal({
   const overlayRef = useRef<HTMLDivElement>(null);
   const previousOpenRef = useRef(open);
   useFocusTrap(overlayRef, open);
+  useDisplaySettingsDiagnostics(open);
 
   const [fontInput, setFontInput] = useState("");
   const [systemFonts, setSystemFonts] = useState<string[] | null>(null);
@@ -2712,160 +2725,19 @@ export function DisplaySettingsModal({
             )}
           </div>
 
-          {/* ── PUBLIC-ENTRY1: available platform の Local Window Experimental ── */}
-          {localImeExperimentalPreview?.settingVisible ? localImeExperimentalPreview.inputSurface ? (
+          {/* ── 入力（PIS）。製品の入口がない起動（利用できないplatform）では出さない。LOCAL-WINDOW-RETIRE1でLocal Windowの節を撤去した ── */}
+          {inputMethodSetting?.settingVisible && inputMethodSetting.inputSurface ? (
             <InputSettingsSection
               heading={<SectionHeading title={t("displaySettings.section.input")} icon={IconCursorText} isOpen={sectionOpenState.input} onToggle={() => toggleSection("input")} />}
               isOpen={sectionOpenState.input}
-              classicInputOn={localImeExperimentalPreview.inputSurface.classicInputOn}
-              onChangeClassicInput={localImeExperimentalPreview.inputSurface.onChangeClassicInput}
-              interactive={localImeExperimentalPreview.settingInteractive}
-              preeditDisplay={localImeExperimentalPreview.inputSurface.preeditDisplay}
-              onChangePreeditDisplay={localImeExperimentalPreview.inputSurface.onChangePreeditDisplay}
+              classicInputOn={inputMethodSetting.inputSurface.classicInputOn}
+              onChangeClassicInput={inputMethodSetting.inputSurface.onChangeClassicInput}
+              interactive={inputMethodSetting.settingInteractive}
+              preeditDisplay={inputMethodSetting.inputSurface.preeditDisplay}
+              onChangePreeditDisplay={inputMethodSetting.inputSurface.onChangePreeditDisplay}
               platform={platform}
               t={t}
             />
-          ) : (
-            <div className="settings-section">
-              <SectionHeading
-                title={t("displaySettings.section.experimental")}
-                icon={IconFlask}
-                isOpen={sectionOpenState.experimental}
-                onToggle={() => toggleSection("experimental")}
-              />
-              {sectionOpenState.experimental && (
-                <div
-                  className="settings-section-body"
-                  data-testid="settings-experimental-local-ime"
-                >
-                  <div className="setting-item">
-                    <div className="setting-item-info">
-                      <label className="setting-checkbox-label">
-                        <input
-                          type="checkbox"
-                          data-testid="settings-experimental-local-ime-toggle"
-                          checked={localImeExperimentalPreview.toggleOn}
-                          disabled={!localImeExperimentalPreview.settingInteractive}
-                          onChange={(e) =>
-                            localImeExperimentalPreview.onChangeEnabled(e.target.checked)
-                          }
-                        />
-                        {t("displaySettings.experimentalLocalIme.enabled")}
-                      </label>
-                      <div
-                        className="setting-item-desc setting-item-desc-multiline"
-                        data-testid="settings-experimental-local-ime-description"
-                      >
-                        {/* ENTRY-UI1: PISの起動の説明文。Local Windowの開発用の経路は従来の文のまま。 */}
-                        {localImeExperimentalPreview.inputSurface
-                          ? t("displaySettings.experimentalLocalIme.enabled", "helper")
-                          : t("displaySettings.experimentalLocalIme.localWindowHelper", "helper")}
-                      </div>
-                      {platform === "linux" && (
-                        <div
-                          className="setting-item-desc"
-                          data-testid="settings-experimental-local-ime-linux"
-                        >
-                          {t("displaySettings.experimentalLocalIme.linuxUnsupported")}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  {/* ENTRY-UI1: 「状態」の行は、Local Windowの開発用の経路だけ（PISはcheckboxと本文の上の通知が正本）。 */}
-                  {!localImeExperimentalPreview.inputSurface &&
-                    localImeExperimentalPreview.effectiveEnabled && (
-                    <div className="setting-item">
-                      <div className="setting-item-info">
-                        <div className="setting-item-name">
-                          {t("displaySettings.experimentalLocalIme.status")}
-                        </div>
-                        <div
-                          className="setting-item-desc"
-                          data-testid="settings-experimental-local-ime-status"
-                        >
-                          {t(
-                            localImeExperimentalPreview.runtimeState === "enabled-active"
-                              ? "displaySettings.experimentalLocalIme.status.active"
-                              : localImeExperimentalPreview.runtimeState === "recovery-suspended"
-                                ? "displaySettings.experimentalLocalIme.status.attention"
-                                : "displaySettings.experimentalLocalIme.status.inactive",
-                          )}
-                        </div>
-                        {localImeExperimentalPreview.controls.showAttentionNotice && (
-                          <div className="setting-item-desc">
-                            {t(
-                              localImeExperimentalPreview.controls.showRetry
-                                ? "localImeExperimentalPreview.notice.attention"
-                                : localImeExperimentalPreview.controls.recoveryHasRetainedPayload
-                                  ? "localImeExperimentalPreview.notice.attentionNonRetryable"
-                                  : "localImeExperimentalPreview.notice.attentionNonRetryableNoPayload",
-                            )}
-                          </div>
-                        )}
-                        {localImeExperimentalPreview.forceResetPending && (
-                          <div className="setting-item-desc">
-                            {t("displaySettings.experimentalLocalIme.discard.confirm", "helper")}
-                          </div>
-                        )}
-                      </div>
-                      <div className="setting-item-control settings-experimental-actions">
-                        {localImeExperimentalPreview.controls.showRetry && (
-                          <button
-                            type="button"
-                            className="font-register-btn"
-                            data-testid="settings-experimental-local-ime-retry"
-                            onClick={localImeExperimentalPreview.onRetryRecovery}
-                          >
-                            {t("displaySettings.experimentalLocalIme.retry")}
-                          </button>
-                        )}
-                        {localImeExperimentalPreview.recoveryDraftCopyAvailable && (
-                          <button
-                            type="button"
-                            className="font-register-btn"
-                            data-testid="settings-experimental-local-ime-copy-draft"
-                            onClick={localImeExperimentalPreview.onCopyRecoveryDraft}
-                          >
-                            {t("displaySettings.experimentalLocalIme.copyDraft")}
-                          </button>
-                        )}
-                        {localImeExperimentalPreview.forceResetPending ? (
-                          <>
-                            <button
-                              type="button"
-                              className="font-register-btn"
-                              data-testid="settings-experimental-local-ime-force-reset-confirm"
-                              onClick={localImeExperimentalPreview.onConfirmForceReset}
-                            >
-                              {t("displaySettings.experimentalLocalIme.discard.confirm")}
-                            </button>
-                            <button
-                              type="button"
-                              className="font-register-btn"
-                              data-testid="settings-experimental-local-ime-force-reset-cancel"
-                              onClick={localImeExperimentalPreview.onCancelForceReset}
-                            >
-                              {t("common.cancel")}
-                            </button>
-                          </>
-                        ) : (
-                          localImeExperimentalPreview.controls.showForceReset && (
-                            <button
-                              type="button"
-                              className="font-register-btn"
-                              data-testid="settings-experimental-local-ime-force-reset"
-                              onClick={localImeExperimentalPreview.onRequestForceReset}
-                            >
-                              {t("displaySettings.experimentalLocalIme.discard")}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
           ) : null}
 
           {/* ── WINDOWS-RENDERER-ACCESSIBILITY-COMPAT1: Windows 互換性 ── */}
@@ -2925,6 +2797,51 @@ export function DisplaySettingsModal({
               )}
             </div>
           ) : null}
+
+          <div className="settings-section">
+            <SectionHeading
+              title={t("displaySettings.section.recovery")}
+              icon={IconFileText}
+              isOpen={sectionOpenState.recovery}
+              onToggle={() => toggleSection("recovery")}
+            />
+            {sectionOpenState.recovery && (
+              <div className="settings-section-body">
+                <div className="setting-item">
+                  <div className="setting-item-info">
+                    <label className="setting-checkbox-label">
+                      <input type="checkbox" data-testid="settings-recovery-toggle"
+                        checked={recoverySetting.enabled === true} disabled={recoverySetting.enabled === null}
+                        onChange={event => recoverySetting.change(event.target.checked)} />
+                      {t("displaySettings.recovery.snapshots")}
+                    </label>
+                    <div className="setting-item-desc setting-item-desc-multiline">
+                      {t("displaySettings.recovery.snapshots", "helper")}
+                    </div>
+                  </div>
+                </div>
+                <div className="setting-item">
+                  <div className="setting-item-info">
+                    <div className="setting-item-name">{t("displaySettings.autosave.mode")}</div>
+                    <div className="setting-item-desc setting-item-desc-multiline">
+                      {t("displaySettings.autosave.mode", "helper")}
+                    </div>
+                  </div>
+                  <div className="setting-item-control">
+                    <select className="setting-select" data-testid="settings-document-autosave"
+                      value={autoSaveSetting.value ?? "off"} disabled={autoSaveSetting.value === null}
+                      onChange={event => autoSaveSetting.change(event.target.value as DocumentAutoSaveMode)}>
+                      {DOCUMENT_AUTOSAVE_VALUES.map(mode => (
+                        <option key={mode} value={mode}>
+                          {formatNativeSelectOptionLabel(t(DOCUMENT_AUTOSAVE_OPTION_KEYS[mode]), autoSaveSetting.value === mode, platform)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* ── Section 12: サポート ── */}
           <div className="settings-section">
@@ -3003,6 +2920,7 @@ export function DisplaySettingsModal({
                     </div>
                   </div>
                 )}
+                <DiagnosticsLogSettingItem t={t} />
                 <div className="setting-item">
                   <div className="setting-item-info">
                     <div className="setting-item-name">

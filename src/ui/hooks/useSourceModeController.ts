@@ -23,6 +23,7 @@ export type SourceModeController = {
   subscribe: (listener: () => void) => () => void
   getStateVersion: () => number
   notifyStateChange: () => void
+  isComposing: () => boolean
   hasEditor: () => boolean
   getValue: () => string | null
   setValue: (value: string, options?: { resetHistory?: boolean }) => void
@@ -68,6 +69,9 @@ export function useSourceModeController(): SourceModeController {
   const controllerRef = useRef<SourceModeController | null>(null)
 
   if (controllerRef.current === null) {
+    // A CodeMirror Text is immutable. Share one conversion between the existing
+    // change callback and synchronous readers, including recovery.
+    let draft: { doc: EditorState['doc']; value: string } | undefined
     const emitStateChange = () => {
       stateVersionRef.current += 1
       listenersRef.current.forEach((listener) => listener())
@@ -117,6 +121,7 @@ export function useSourceModeController(): SourceModeController {
 
     controllerRef.current = {
       attachEditor(editor) {
+        draft = undefined
         attachedEditorRef.current = editor
         emitStateChange()
       },
@@ -132,12 +137,15 @@ export function useSourceModeController(): SourceModeController {
       notifyStateChange() {
         emitStateChange()
       },
+      isComposing: () => attachedEditorRef.current?.view.composing === true,
       hasEditor() {
         return attachedEditorRef.current !== null
       },
       getValue() {
-        const editor = attachedEditorRef.current
-        return editor ? editor.view.state.doc.toString() : null
+        const doc = attachedEditorRef.current?.view.state.doc
+        if (!doc) return null
+        if (doc !== draft?.doc) draft = { doc, value: doc.toString() }
+        return draft.value
       },
       setValue(value, options) {
         const editor = attachedEditorRef.current

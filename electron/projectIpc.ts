@@ -528,6 +528,7 @@ export function resolveBookExportTargetIpc(
       kind: "ready",
       bookId: target.bookId,
       bookDisplayName: target.bookDisplayName,
+      bookWritingMode: target.bookWritingMode,
     };
   }
   if (target.kind === "no-current-book") {

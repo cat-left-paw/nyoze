@@ -3,8 +3,6 @@ import type { EditorTab } from "../hooks/useAppUiState";
 import { normalizeForCompare } from "../hooks/useFileExplorer";
 import type { FileExplorerRole } from "../../project/fileExplorerRoles";
 import { ProjectRoleIcon } from "./projectRoleIcons";
-import { useLocalImeDraftDirtyTabId } from "../hooks/useLocalImeDraftDirty";
-import { resolveLocalImeEffectiveTabDirty } from "../../editor-core/features/localImeDraftDirtyState";
 import { useEditorTabDrag } from "../hooks/useEditorTabDrag";
 import { resolveDropEdge, type TabReorderRequest } from "../utils/tabReorder";
 
@@ -44,11 +42,6 @@ export function EditorTabStrip({
   tabLimitReached,
   editorTabActionsSlot,
 }: EditorTabStripProps) {
-  /**
-   * OVERLAY-DIRTY1: 未commit paragraph overlay draft の contribution。
-   * `tab.dirty`（canonical host dirty）は書き換えず、表示時に OR するだけ。
-   */
-  const draftDirtyTabId = useLocalImeDraftDirtyTabId(activeTabId);
   const drag = useEditorTabDrag(onReorderTab);
   return (
     <div className="editor-tab-strip">
@@ -57,11 +50,9 @@ export function EditorTabStrip({
           const tabRole = tab.filePath
             ? tabRoles?.get(normalizeForCompare(tab.filePath))
             : undefined;
-          const effectiveDirty = resolveLocalImeEffectiveTabDirty({
-            canonicalHostDirty: tab.dirty || tab.id === paragraphPlainDraftDirtyTabId,
-            tabId: tab.id,
-            draftDirtyTabId,
-          });
+          // `tab.dirty`（canonical host dirty）に、段落プレーン編集の未確定の寄与をORする（表示だけ）。
+          // LOCAL-WINDOW-RETIRE1: Local Windowの下書きの寄与（書き手はLocal Windowだけ）を撤去した。
+          const effectiveDirty = tab.dirty || tab.id === paragraphPlainDraftDirtyTabId;
           return (
             <button
               key={tab.id}

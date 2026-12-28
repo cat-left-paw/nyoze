@@ -16,13 +16,16 @@ import {
 } from "../utils/externalEditConflict";
 import { applyEol, type EolKind } from "../../editor-core/io/eolHelper";
 import {
-  prepareLocalImeDocumentLeave,
-  resolveLocalImeDocumentLeaveDerivedDirty,
-  type LocalImeDocumentLeaveCapture,
-  type LocalImeDocumentLeaveDirtyNotice,
-  type LocalImeDocumentLeaveFailureReason,
-} from "./localImeDocumentLeaveSafety";
+  prepareDocumentLeave,
+  resolveDocumentLeaveDerivedDirty,
+  type DocumentLeaveCapture,
+  type DocumentLeaveDirtyNotice,
+  type DocumentLeaveFailureReason,
+} from "./documentLeaveSafety";
 import { getPathBaseName } from "../utils/path";
+import { getUiText } from "../i18n/uiText";
+import type { UiLanguageMode } from "../../settings/types";
+import { clearSaveAsHint, resolveSaveAsDefaultPath } from "../utils/saveAsDefaultPath";
 
 // --- Types ---
 
@@ -36,6 +39,8 @@ export type DirtyTabInfo = {
   readonly savedStat: SavedFileStat;
   /** BETA-SP11: 読み込み時に検出した改行種別。 */
   readonly eol: EolKind;
+  /** RECOVERY-RESTORE1: 「名前を付けて保存」の最初の候補だけに使う（`resolveSaveAsDefaultPath`）。 */
+  readonly saveAsHint?: string;
 };
 
 /** bridge 側のファイル操作 API（テスト時に差し替え可能） */
@@ -82,6 +87,19 @@ export type SaveBeforeCloseFailureReason =
   | { kind: "conflict"; conflictKind: "modified" | "deleted" }
   | { kind: "canceled" }
   | { kind: "save-error"; errorKind: SaveErrorKind; errorMessage?: string };
+
+/**
+ * 外で変わった、前面でないタブがあって閉じるのをやめた時の知らせ（最初の 1 つの名前）。このタブは確認の画面を出さずに
+ * 止まるので、知らせないと「保存して閉じる」が黙って失敗したように見える。利用者が取り消した時などは null。
+ */
+export function describeSaveBeforeCloseStop(
+  result: SaveBeforeCloseResult,
+  uiLanguageMode: UiLanguageMode,
+): string | null {
+  if (result.ok || result.reason.kind !== "conflict") return null;
+  const name = result.failedTab.title;
+  return getUiText(uiLanguageMode, "saveBeforeClose.stoppedByConflict").replace("{name}", () => name);
+}
 
 export type SaveBeforeCloseTabOutcome =
   | { ok: true; backupWarning?: string }
@@ -132,7 +150,7 @@ export type SaveAllDirtyTabsDeps = {
   /** tab の filePath / title を更新する（Save As 時） */
   patchTab: (
     tabId: string,
-    patch: { title?: string; filePath?: string | null },
+    patch: { title?: string; filePath?: string | null; saveAsHint?: undefined },
   ) => void;
   bridge: SaveBeforeCloseBridge;
 };
@@ -151,17 +169,17 @@ export function collectDirtyTabs(
  * barrier 前に同期 capture する Local IME draft dirty contribution。
  * 本文 snapshot は持たず、tab owner と document identity だけを固定する。
  */
-export type LocalImeSaveBeforeCloseDirtyCapture = LocalImeDocumentLeaveCapture;
+export type SaveBeforeCloseDirtyCapture = DocumentLeaveCapture;
 
-export type LocalImeSaveBeforeClosePreparation<T extends { id: string; dirty: boolean }> =
+export type SaveBeforeClosePreparation<T extends { id: string; dirty: boolean }> =
   | {
       readonly ok: true;
       readonly tabs: T[];
-      readonly capture: LocalImeSaveBeforeCloseDirtyCapture;
+      readonly capture: SaveBeforeCloseDirtyCapture;
     }
   | {
       readonly ok: false;
-      readonly reason: LocalImeDocumentLeaveFailureReason;
+      readonly reason: DocumentLeaveFailureReason;
     };
 
 /**
@@ -173,22 +191,22 @@ export function prepareSaveBeforeCloseTabsSnapshot<
 >(input: {
   readonly activeTabId: string;
   readonly localImeDraftDirtyOwnerTabId: string | null;
-  readonly readLocalImeDraftDirtyNotice: () => LocalImeDocumentLeaveDirtyNotice;
-  readonly prepareLocalImeDocumentAction: () => { status: string };
+  readonly readLocalImeDraftDirtyNotice: () => DocumentLeaveDirtyNotice;
+  readonly prepareDocumentAction: () => { status: string };
   /** barrier 後にだけ読む。呼び出し側の最新 close snapshot source。 */
   readonly readTabsAfterBarrier: () => readonly T[];
   readonly readActiveTabIdAfterBarrier?: () => string;
   readonly readLocalImeDraftDirtyOwnerTabIdAfterBarrier?: () => string | null;
-  readonly isLocalImeDocumentActionPending?: () => boolean;
-}): LocalImeSaveBeforeClosePreparation<T> {
-  const prepared = prepareLocalImeDocumentLeave({
+  readonly isDocumentActionPending?: () => boolean;
+}): SaveBeforeClosePreparation<T> {
+  const prepared = prepareDocumentLeave({
     operation: "save-before-close",
     readBeforeBarrier: () => ({
       activeTabId: input.activeTabId,
       dirtyOwnerTabId: input.localImeDraftDirtyOwnerTabId,
       dirtyNotice: input.readLocalImeDraftDirtyNotice(),
     }),
-    prepareDocumentAction: () => input.prepareLocalImeDocumentAction(),
+    prepareDocumentAction: () => input.prepareDocumentAction(),
     readAfterBarrier: () => ({
       activeTabId:
         input.readActiveTabIdAfterBarrier?.() ?? input.activeTabId,
@@ -199,14 +217,14 @@ export function prepareSaveBeforeCloseTabsSnapshot<
       dirtyNotice: input.readLocalImeDraftDirtyNotice(),
       tabs: input.readTabsAfterBarrier(),
       documentActionPending:
-        input.isLocalImeDocumentActionPending?.() ?? false,
+        input.isDocumentActionPending?.() ?? false,
     }),
   });
   if (!prepared.ok) return prepared;
 
   const tabs = prepared.tabs.map((tab) => ({
     ...tab,
-    dirty: resolveLocalImeDocumentLeaveDerivedDirty({
+    dirty: resolveDocumentLeaveDerivedDirty({
       canonicalDirty: tab.dirty,
       capture: prepared.capture,
       tabId: tab.id,
@@ -293,7 +311,7 @@ export async function saveInactiveTabToFileDetailed(
   }
 
   // --- untitled tab: Save As ---
-  const defaultPath = tab.title || "document.md";
+  const defaultPath = resolveSaveAsDefaultPath({ ...tab, filePath: null });
   const saveAsResult = await bridge.saveAs(mdToWrite, defaultPath);
   if (!saveAsResult?.saved || !saveAsResult.filePath) {
     if (saveAsResult?.errorKind === "canceled" || !saveAsResult?.errorKind) {
@@ -316,6 +334,7 @@ export async function saveInactiveTabToFileDetailed(
   deps.patchTab(tab.id, {
     title: baseName,
     filePath: saveAsResult.filePath,
+    ...clearSaveAsHint(tab),
   });
   deps.markTabClean(tab.id, md);
   deps.fetchAndPatchSavedStat(tab.id, saveAsResult.filePath);
@@ -338,7 +357,7 @@ export async function saveTabWithSaveAsDetailed(
   const { bridge } = deps;
   const md = tab.markdownSnapshot;
   const mdToWrite = applyEol(md, tab.eol);
-  const defaultPath = tab.filePath ?? tab.title ?? "document.md";
+  const defaultPath = resolveSaveAsDefaultPath(tab);
 
   const saveAsResult = await bridge.saveAs(mdToWrite, defaultPath);
   if (!saveAsResult?.saved || !saveAsResult.filePath) {
@@ -361,6 +380,7 @@ export async function saveTabWithSaveAsDetailed(
   deps.patchTab(tab.id, {
     title: baseName,
     filePath: saveAsResult.filePath,
+    ...clearSaveAsHint(tab),
   });
   deps.markTabClean(tab.id, md);
   deps.fetchAndPatchSavedStat(tab.id, saveAsResult.filePath);

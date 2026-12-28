@@ -370,6 +370,21 @@ export function resolveTypeDerivedLineBreakPolicy(
   return null;
 }
 
+/**
+ * 文書の実効の改行の方式。互換の `nyozeLineBreakPolicy` → Document Type → `fallback`（タブの方式・アプリの既定）の順。
+ * PUBLICATION-EXPORT-S1: エディタのタブ（`useAppUiState.ts`）と外部出力の章（`export/exportSource.ts`）が同じ関数で決める。
+ */
+export function resolveEffectiveLineBreakPolicy(
+  fields: Pick<FrontmatterFields, "nyozeLineBreakPolicy" | "documentType" | "nyozeType" | "type">,
+  fallback: LineBreakPolicy,
+): LineBreakPolicy {
+  const fmPolicy = fields.nyozeLineBreakPolicy;
+  if (fmPolicy === "obsidian-paragraph" || fmPolicy === "commonmark-strict") {
+    return fmPolicy;
+  }
+  return resolveTypeDerivedLineBreakPolicy(resolveDocumentType(fields)) ?? fallback;
+}
+
 export function resolveTypeRecommendedWritingMode(
   type: DocumentType,
 ): WritingMode | null {

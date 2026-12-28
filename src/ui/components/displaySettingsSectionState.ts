@@ -13,11 +13,10 @@ export type DisplaySettingsSectionKey =
   | 'caret'
   | 'paragraphPlain'
   | 'typewriter'
-  /** P3-EXP1: 実験的機能（macOS packaged capability があるときだけ表示）。 */
-  | 'experimental'
   | 'input'
   /** WINDOWS-RENDERER-ACCESSIBILITY-COMPAT1: Windows でだけ表示する互換性 section。 */
   | 'windowsCompatibility'
+  | 'recovery'
   | 'support'
 
 export type DisplaySettingsSectionOpenState = Record<DisplaySettingsSectionKey, boolean>
@@ -37,9 +36,9 @@ export const DEFAULT_DISPLAY_SETTINGS_SECTION_OPEN_STATE: DisplaySettingsSection
   caret: false,
   paragraphPlain: false,
   typewriter: false,
-  experimental: false,
   input: false,
   windowsCompatibility: false,
+  recovery: false,
   support: false,
 }
 

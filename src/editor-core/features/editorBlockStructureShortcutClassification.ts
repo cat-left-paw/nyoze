@@ -36,7 +36,7 @@ export type EditorBlockStructureShortcutProbe = {
   cancelable?: boolean
 }
 
-export type LocalImeBlockStructureOperation =
+export type BlockStructureCommandOperation =
   | 'toggle-heading-1'
   | 'toggle-heading-2'
   | 'toggle-heading-3'
@@ -95,9 +95,9 @@ export function classifyEditorBlockStructureShortcut(
   return null
 }
 
-export function editorBlockStructureShortcutToLocalImeOperation(
+export function editorBlockStructureShortcutToCommandOperation(
   name: EditorBlockStructureShortcutName,
-): LocalImeBlockStructureOperation {
+): BlockStructureCommandOperation {
   if (name === 'heading-1') return 'toggle-heading-1'
   if (name === 'heading-2') return 'toggle-heading-2'
   if (name === 'heading-3') return 'toggle-heading-3'
@@ -105,8 +105,8 @@ export function editorBlockStructureShortcutToLocalImeOperation(
   return 'clear-format'
 }
 
-export function localImeOperationToEditorBlockStructureShortcut(
-  operation: LocalImeBlockStructureOperation,
+export function commandOperationToEditorBlockStructureShortcut(
+  operation: BlockStructureCommandOperation,
 ): EditorBlockStructureShortcutName {
   if (operation === 'toggle-heading-1') return 'heading-1'
   if (operation === 'toggle-heading-2') return 'heading-2'
@@ -115,9 +115,9 @@ export function localImeOperationToEditorBlockStructureShortcut(
   return 'clear-format'
 }
 
-export function isLocalImeBlockStructureOperation(
+export function isBlockStructureCommandOperation(
   operation: string,
-): operation is LocalImeBlockStructureOperation {
+): operation is BlockStructureCommandOperation {
   return (
     operation === 'toggle-heading-1' ||
     operation === 'toggle-heading-2' ||

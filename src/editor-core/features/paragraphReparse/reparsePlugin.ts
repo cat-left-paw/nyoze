@@ -28,12 +28,14 @@
  * - 読み直せない場面（`canReparseNow()` が false: 変換中・PIS の保持文字・段落プレーン編集・Source Mode・read-only・
  *   Local Window）は、`held` で待つ。timer・polling・rAF は使わない。次の transaction（または pointer を離したとき）で判定し直す。
  *
+ * Redo の履歴がある間は、読み直さない（RELEASE-FIX1-C C7）。
  * 置き換えるものがなければ transaction を作らない。保存・離脱の経路は変えない（読み直しの有無で保存される文字は同じ）。
  * 文書全体の走査・文書直下の子ごとの `doc.resolve()` はしない（`apply` は変更のあった範囲と、印の textblock だけを見る）。
  */
 import { Plugin, PluginKey, type EditorState, type Selection, type Transaction } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
 import type { StepMap } from '@tiptap/pm/transform'
+import { redoDepth } from '@tiptap/pm/history'
 import { isParagraphReparseTarget, type ParagraphReparseContext } from './reparseCandidate'
 import {
   buildParagraphReparseTransaction,
@@ -115,7 +117,7 @@ export function reparseHeldAfterPointerRelease(
 ): boolean {
   if (tracker.isDown() || view.isDestroyed) return false
   const state = paragraphReparsePluginKey.getState(view.state)
-  if (!state || state.held.length === 0 || !options.canReparseNow()) return false
+  if (!state || state.held.length === 0 || !options.canReparseNow() || wouldDropRedo(view.state)) return false
   const { doc, selection } = view.state
   for (const pos of state.held) {
     const node = blockAt(doc, pos)
@@ -131,6 +133,11 @@ export function reparseHeldAfterPointerRelease(
     }
   }
   return false
+}
+
+/** RELEASE-FIX1-C C7: 読み直しは本文を変えるので、Redo の履歴を消す。Undo した後に段落を離れただけで Redo できなくしない。 */
+function wouldDropRedo(state: EditorState): boolean {
+  return redoDepth(state) > 0
 }
 
 function blockAt(doc: PMNode, pos: number | null): PMNode | null {
@@ -316,6 +323,7 @@ export function createParagraphReparsePlugin(
           schedule(() => {
             // 予約した後に本文が変わっていたら（同じ task の中で別の dispatch があった）、位置を信用せずやめる。
             if (view.isDestroyed || view.state.doc !== doc || tracker.isDown() || !options.canReparseNow()) return
+            if (wouldDropRedo(view.state)) return
             const tr = buildParagraphReparseTransaction(view.state, pos, options.getContext(), {
               source: 'leave',
               mapSelection: false,

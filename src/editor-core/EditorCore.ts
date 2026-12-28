@@ -1,11 +1,7 @@
 import { Editor } from '@tiptap/core'
+import { createMarkdownVersion } from './io/markdownVersion'
 import { EditorState, Selection, type Transaction } from '@tiptap/pm/state'
 import { parseMarkdown } from './io/parseMarkdown'
-import { exportAozoraTextFromDoc, type AozoraTextExportOptions } from './export/aozoraTextExport'
-import { exportLeMECompatibleMarkdownFromDoc, type LeMEMarkdownExportOptions } from './export/lemeMarkdownExport'
-import { exportDendenCompatibleMarkdownFromDoc, type DendenMarkdownExportOptions } from './export/dendenMarkdownExport'
-import { exportWebBookFromDoc } from './export/webBookExport'
-import type { WebBookExportOptions } from './export/webBookExport'
 import { serializeMarkdown } from './io/serializeMarkdown'
 import { resolveEffectiveDocumentMarkdownOptionsForLoad } from './io/emptyParagraphPreservation'
 import {
@@ -68,14 +64,14 @@ import {
   createListenerSubscriptions,
   createMarkdownIoController,
   createOutlineNavigationController,
-  createLocalImeIntegration,
-  createLocalImeHostTransactionNotifier,
+  createEditorInstrumentation,
+  createHostTransactionNotifier,
   createEditorWidgetClickWiring,
   createParagraphPlainModeController,
   createPseudoCaretController,
   createSearchController,
   createTypewriterModeController,
-  createVisualFocusCurrentLineController,
+  createVisualFocusDisplay,
   deleteHorizontalRuleWithKey,
   emitSearchCloseFocusTraceForTest,
   inspectPmCollapsedAfterSpecialInline,
@@ -106,17 +102,13 @@ import {
   toClientRectSnapshot,
   resetHomeEndState,
   notifySelectionChanged,
-  createBareArrowNavigationDisplayHandoff,
-  createLocalImeNavigationHandoffCallbacks,
-  createLocalImePseudoCaretSlotAttachCallbacks,
-  createLocalImeHostInputDomWiring,
   scheduleMacosArrowScrollClampForView,
   registerMacosArrowScrollClampHostInteractions,
   type SearchCloseFocusRestoreToken,
 } from './features'
 import { FOLD_ELLIPSIS_CLASS } from './extensions/headingFold'
 import { searchHighlightPluginKey } from './extensions/searchHighlight'
-import { replaceMatchInDoc, replaceAllMatchesInDoc } from './features'
+import { notifyEditorAction, registerEditorActionNoticeSink, registerHeadingUnfoldSink, replaceMatchInDoc, replaceAllMatchesInDoc } from './features'
 import { serializeClipboardSliceToPlainText } from './io/clipboardSlicePlainText'
 import { AOZORA_TCY_BODY_PATTERN } from './schema/aozoraTcy'
 import { createInputSurfaceIntegration, isInputSurfacePathActive, connectLazyInputSurface, getInputSurfaceFocusPort, selectSinglePseudoCaretExternalGeometrySource, createInputSurfaceDisplayCallbacks, createParagraphReparsePort, runParagraphReparseCommand, getInputSurfaceNoticeSnapshot } from './features'
@@ -160,6 +152,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
   const updateListeners = new Set<UpdateListener>()
   const foldChangeListeners = new Set<UpdateListener>()
   const searchStateListeners = new Set<SearchStateListener>()
+  const viewStateListeners = new Set<() => void>() // EDITOR-SELECTION-CHARCOUNT1
   const listenerSubscriptions = createListenerSubscriptions({
     logListeners,
     selectionListeners,
@@ -169,13 +162,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     searchStateListeners,
   })
   let isComposing = false
-  // Local Windowのhost integration。legacy strategyは生成しない。
-  const localImeIntegration = createLocalImeIntegration()
+  // host transactionの集計と性能の計測のport（LOCAL-WINDOW-RETIRE1でLocal Windowを撤去した）。
+  const editorInstrumentation = createEditorInstrumentation()
   const searchCloseFocusRestoreCoreInstanceId = allocateSearchCloseFocusRestoreCoreInstanceId()
   let searchCloseFocusRestoreEpoch = 0
-  let visualFocusCurrentLineController: ReturnType<typeof createVisualFocusCurrentLineController> | null = null
+  let visualFocusCurrentLineController: ReturnType<typeof createVisualFocusDisplay> | null = null
   let pseudoCaretController: ReturnType<typeof createPseudoCaretController> | null = null
   let inputSurfaceIntegration: ReturnType<typeof createInputSurfaceIntegration> = null
+  const markdownVersion = createMarkdownVersion()
   let enableRubyFlag = true
   const autoTcyRuntimeController = createAutoTcyRuntimeController()
   let documentLineBreakPolicy: LineBreakPolicy = options.lineBreakPolicy ?? 'obsidian-paragraph'
@@ -224,14 +218,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
   const editorHolder: { current: Editor | null } = { current: null }
 
   const onEditorPropsKeyDown = createEditorPropsKeyDownHandler({
-    getIsComposing: (viewComposing) => isComposing || viewComposing || localImeIntegration.isActive(),
+    getIsComposing: (viewComposing) => isComposing || viewComposing,
     onBareArrowNavigationKeydown: (view, event) => {
       scheduleMacosArrowScrollClampForView(view, event, {
         clampSettingEnabled: options.getMacosArrowScrollClampEnabled?.() ?? true,
         typewriterEnabled: options.getTypewriterModeEnabled?.() ?? false,
         wysiwygSuppressForSourceMode: options.getIsSourceModeActive?.() ?? false,
         paragraphPlainActive: paragraphPlainControllerRef.current?.isActive() ?? false,
-        composing: isComposing || view.composing || localImeIntegration.isActive(),
+        composing: isComposing || view.composing,
         selectionCollapsed: view.state.selection.empty,
         defaultPrevented: event.defaultPrevented,
       })
@@ -249,7 +243,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     pushLog,
   })
   const onEditorPropsPaste = createEditorPropsPasteHandler({
-    getIsComposing: (viewComposing) => isComposing || viewComposing || localImeIntegration.isActive(),
+    getIsComposing: (viewComposing) => isComposing || viewComposing,
     getLineBreakPolicy: readLineBreakPolicy,
     getDocumentMarkdownOptions: () => documentMarkdownOptions,
     pushLog,
@@ -259,19 +253,10 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     updateListeners,
     pushLog,
   })
-  /**
-   * P3-A1b2: Undo / Redo 由来の selection 更新を局所 IME auto-arm の候補から外すため、
-   * TipTap が渡す transaction も読む。再 arm すると直後の Redo が local overlay の
-   * 空 history へ吸われて無言 no-op になる。
-   */
-  type SelectionUpdateWithTransaction = Parameters<typeof baseOnSelectionUpdate>[0] & {
-    transaction?: Transaction
-  }
-  const localImeHostTransactionNotice = createLocalImeHostTransactionNotifier(localImeIntegration)
-  const onSelectionUpdate = (payload: SelectionUpdateWithTransaction) => {
+  const hostTransactionNotifier = createHostTransactionNotifier(editorInstrumentation)
+  const onSelectionUpdate = (payload: Parameters<typeof baseOnSelectionUpdate>[0]) => {
     notifySelectionChanged(payload.editor.state.selection.from)
     baseOnSelectionUpdate(payload)
-    localImeHostTransactionNotice.noteSelectionUpdate(payload.transaction)
     typewriterModeController?.handleSelectionUpdate()
     visualFocusCurrentLineController?.scheduleUpdate()
     pseudoCaretController?.scheduleUpdate()
@@ -317,11 +302,12 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
   const editor = new Editor({
     extensions: buildExtensions({
       paragraphReparse: paragraphReparsePort,
-      autoTcy: autoTcyRuntimeController.getExtensionOptions(() => localImeIntegration.beginFlushPerfSpan('auto-tcy')),
+      onViewStateUpdate: () => {
+        for (const listener of viewStateListeners) listener()
+      },
+      autoTcy: autoTcyRuntimeController.getExtensionOptions(() => editorInstrumentation.beginFlushPerfSpan('auto-tcy')),
       visualFocus: {
         getBlockHighlightEnabled: () => options.getVisualFocusBlockHighlightEnabled?.() ?? false,
-        getDimNonFocusedBlocksEnabled: () =>
-          options.getVisualFocusDimNonFocusedBlocksEnabled?.() ?? false,
         getSourceModeActive: () => options.getIsSourceModeActive?.() ?? false,
         getParagraphPlainActive: () => paragraphPlainControllerRef.current?.isActive() ?? false,
         getComposing: () => isCompositionActive(),
@@ -339,14 +325,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     },
     onSelectionUpdate,
     onUpdate,
-    onTransaction: (payload) => localImeHostTransactionNotice.noteTransaction(payload),
+    onTransaction: (payload) => hostTransactionNotifier.noteTransaction(payload),
   })
 
   editorHolder.current = editor
   const rubyOverlay = attachRubyOverlay(editor, options.element) // EDITOR-RUBY-OVERLAY-P0: flag OFF は null
   /** アプリcommand・表示用composition判定。Host DOMの入力経路はHost専用判定を保つ。 */
   function isCompositionActive(): boolean {
-    const view = editorHolder.current?.view; return isComposing || view?.composing === true || localImeIntegration.isActive() || (view ? getInputSurfaceFocusPort(view.dom)?.isComposing() === true : false)
+    const view = editorHolder.current?.view; return isComposing || view?.composing === true || (view ? getInputSurfaceFocusPort(view.dom)?.isComposing() === true : false)
   }
 
   paragraphPlainControllerRef.current = createParagraphPlainModeController({
@@ -362,7 +348,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     getIsSourceModeActive: options.getIsSourceModeActive ?? (() => false),
     getOffsetRatio: options.getTypewriterOffsetRatio ?? (() => 0),
     getFollowBandRatio: options.getTypewriterFollowBandRatio ?? (() => 0.16),
-    joinPostFlushFrame: (consumer) => localImeIntegration.joinPostFlushFrame(consumer),
+    joinPostFlushFrame: (consumer) => editorInstrumentation.joinPostFlushFrame(consumer),
   })
   const unsubscribeTypewriterParagraphPlainMode = paragraphPlainControllerRef.current.onModeChange(() => {
     typewriterModeController?.syncRuntimeState()
@@ -457,17 +443,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     clearStoredMarks: () => clearStoredMarksAtBoundary(editor),
     pushLog,
   })
-  const onCompositionStart = (event: CompositionEvent) => {
-    // PRIMARYOWN1: pending acquisitionをhost IME cycle開始時に失効し、cycle全体を
-    // host ownerのまま保つ。文字列やinputTypeは分類しない。
-    localImeHostTransactionNotice.noteCompositionStart()
-    handleCompositionStart(event)
-  }
-  const { onBeforeInput, onInput, onCompositionEnd } = createLocalImeHostInputDomWiring({
-    notifier: localImeHostTransactionNotice, getHostCompositionActive: () => isComposing || editor.view.composing,
-    handleBeforeInput, handleInput, handleCompositionEnd,
-  })
-
+  registerHeadingUnfoldSink(editor.view, emitFoldChange) // RELEASE-FIX1-C C4: キーで章を開いたことをアウトラインへ伝える
   const widgetClick = createEditorWidgetClickWiring({
     editor,
     emitFoldChange,
@@ -506,15 +482,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     unregisterMacosArrowScrollClampHost = registerMacosArrowScrollClampHostInteractions(editorSurface)
   }
 
-  visualFocusCurrentLineController = createVisualFocusCurrentLineController({
-    view: editor.view,
+  visualFocusCurrentLineController = createVisualFocusDisplay({
+    editor,
     editorSurface,
     getEnabled: () => options.getVisualFocusCurrentLineHighlightEnabled?.() ?? false,
+    getDimEnabled: () => options.getVisualFocusDimNonFocusedBlocksEnabled?.() ?? false,
     getIsSourceModeActive: () => options.getIsSourceModeActive?.() ?? false,
     getIsParagraphPlainActive: () => paragraphPlainControllerRef.current?.isActive() ?? false,
     getIsComposing: () => isCompositionActive(),
-    // 局所 IME slot active 中は current line 帯を隠す（設計書 §4.7）。
-    getIsLocalImeEditingActive: () => localImeIntegration.isActive(),
   })
   visualFocusCurrentLineController.scheduleUpdate()
 
@@ -528,52 +503,17 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     getIsParagraphPlainActive: () => paragraphPlainControllerRef.current?.isActive() ?? false,
     getIsComposing: () => isCompositionActive(),
     getExternalGeometrySource: () => inputSurfaceIntegration
-      ? selectSinglePseudoCaretExternalGeometrySource([localImeIntegration.getPseudoCaretExternalGeometrySource(), inputSurfaceIntegration.getPseudoCaretExternalGeometrySource()])
-      : localImeIntegration.getPseudoCaretExternalGeometrySource(),
-    joinPostFlushFrame: (consumer) => localImeIntegration.joinPostFlushFrame(consumer),
+      ? selectSinglePseudoCaretExternalGeometrySource([inputSurfaceIntegration.getPseudoCaretExternalGeometrySource()])
+      : null,
+    joinPostFlushFrame: (consumer) => editorInstrumentation.joinPostFlushFrame(consumer),
   })
   pseudoCaretController.scheduleUpdate()
 
-  // Local Windowのhost Arrow表示通知。session lifecycleは持たない。
-  const onBareArrowNavigationDisplayHandoff = createBareArrowNavigationDisplayHandoff({
-    view: editor.view,
-    noteTypewriterClassifiedArrowIntent: () =>
-      typewriterModeController?.noteClassifiedBareArrowNavigationIntent(),
-    notePseudoCaretIntent: (event) => pseudoCaretController?.noteKeyboardNavigationIntent(event),
-    clampSettingEnabled: () => options.getMacosArrowScrollClampEnabled?.() ?? true,
-    typewriterEnabled: () => options.getTypewriterModeEnabled?.() ?? false,
-    wysiwygSuppressForSourceMode: () => options.getIsSourceModeActive?.() ?? false,
-    paragraphPlainActive: () => paragraphPlainControllerRef.current?.isActive() ?? false,
-  })
-
-  localImeIntegration.attach({
-    view: editor.view,
-    editorSurface,
-    getIsSourceModeActive: () => options.getIsSourceModeActive?.() ?? false,
-    getIsParagraphPlainActive: () => paragraphPlainControllerRef.current?.isActive() ?? false,
-    getHostCompositionActive: () => isComposing || editor.view.composing,
-    getLineBreakPolicy: readLineBreakPolicy,
-    getDocumentMarkdownOptions: () => documentMarkdownOptions,
-    ...createLocalImePseudoCaretSlotAttachCallbacks({
-      pseudoCaretController,
-      visualFocusController: visualFocusCurrentLineController,
-    }),
-    onBareArrowNavigationDisplayHandoff,
-    ...createLocalImeNavigationHandoffCallbacks({
-      view: editor.view,
-      noteTypewriterJumpSuppressHomeEnd: () => typewriterModeController?.noteJumpNavigationSuppress('home-end-page'),
-      noteTypewriterJumpSuppressPageUpDown: () => typewriterModeController?.noteJumpNavigationSuppress('page-up-down'),
-      notePseudoCaretIntent: (event) => {
-        pseudoCaretController?.noteKeyboardNavigationIntent(event)
-        pseudoCaretController?.scheduleUpdate()
-      },
-    }),
-  })
+  editorInstrumentation.attach({ view: editor.view })
   const createInputSurface = () => createInputSurfaceIntegration({
     editor,
     getSourceMode: () => options.getIsSourceModeActive?.() ?? false,
     getParagraphPlain: () => paragraphPlainControllerRef.current?.isActive() ?? false,
-    getLocalWindowActive: () => localImeIntegration.isActive(),
     onParagraphPlainModeChange: (listener) => paragraphPlainControllerRef.current!.onModeChange(listener),
     ...createInputSurfaceDisplayCallbacks({ pseudoCaretController, visualFocusController: visualFocusCurrentLineController, typewriterModeController,
       onCompositionFinished: () => pushLog('commandAvailabilityInvalidate', 'input-surface-compositionend'),
@@ -624,18 +564,19 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     replaceMatchInDoc,
     replaceAllMatchesInDoc,
     emitSearchStateChange,
-    scrollToPos: (pos) => {
-      outlineNavigationController.scrollToPos(pos)
-    },
+    // 検索の一致への移動は、入力の方式に依らず本文・入力欄へ focus を移さない（PUBLICATION-EXPORT-S1 の (7)・PIS-SEARCH-ENTER）。
+    scrollToPos: (pos) => outlineNavigationController.scrollToPos(pos, { focus: false }),
+    isReplaceBlocked: () => (paragraphPlainControllerRef.current?.isActive() ?? false) || (options.getIsSourceModeActive?.() ?? false),
+    notifyReplaceSkipped: (count) => notifyEditorAction(editor.view, { kind: 'replace-skipped', count }),
     pushLog,
   })
   /**
    * 本文を置き換える入口（`loadMarkdown` と EDITOR-TAB-HISTORY1 の復元）が共有する前後の処理。
    * 片方だけ直さない。`reset()` は hover preview を畳まない従来の形のまま。
    */
-  function prepareDocumentReplace(surfaceReason: string, localImeReason: string): boolean {
+  function prepareDocumentReplace(surfaceReason: string): boolean {
     if (inputSurfaceIntegration && !inputSurfaceIntegration.guardDocumentChange(surfaceReason)) return false
-    if (!localImeIntegration.notifyDocumentChange(localImeReason)) return false
+    editorInstrumentation.notifyDocumentChange()
     inputSurfaceIntegration?.documentChanged()
     // STICKY-NOTE-ENDMARKER-LAYOUT1: document / tab 切替で hover preview を畳む。
     noteAnchorHoverPreviewController?.hide()
@@ -643,6 +584,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     return true
   }
   function finishDocumentReplace(): void {
+    markdownVersion.invalidate()
     documentLineBreakPolicy = readLineBreakPolicy()
     searchController.refreshImmediately()
     inputSurfaceIntegration?.documentLoaded()
@@ -663,7 +605,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     setDocumentMarkdownOptions: (options) => { documentMarkdownOptions = options },
     isRubyEnabled: () => enableRubyFlag,
     serialize: sourcePreservation.serialize, joinWithFrontmatter, peekMarkdown: () => markdownIoController.peekMarkdown(),
-    prepareDocumentReplace: () => prepareDocumentReplace('core-document-restore', 'document-restore'),
+    prepareDocumentReplace: () => prepareDocumentReplace('core-document-restore'),
     readSearchState: () => searchHighlightPluginKey.getState(editor.state) ?? null,
     closeSearch: () => { editor.commands.closeSearch() },
     setSearchQuery: (query, caseSensitive) => { editor.commands.setSearchQuery(query, caseSensitive) },
@@ -699,7 +641,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
   const commandAvailabilityController = createCommandAvailabilityController({
     getState: () => editor.state,
     getIsComposing: () => isCompositionActive(),
-    getIsHistoryComposing: () => isComposing || editor.view.composing || localImeIntegration.isHistoryBlocking(),
+    getIsHistoryComposing: () => isComposing || editor.view.composing,
     getEnableRuby: () => enableRubyFlag,
     canMoveListUp: (state) => moveListItemUp(state, undefined),
     canMoveListDown: (state) => moveListItemDown(state, undefined),
@@ -721,12 +663,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
   })
 
   // Attach DOM listeners
+  // LOCAL-WINDOW-RETIRE1: 以前はLocal Windowへの通知の後にHostのhandlerを呼んでいた。Hostのhandlerの順・引数・
+  // 呼ぶ条件は同じで、通知だけを外した（compositionendの後のmicrotaskはLocal Windowの通知だけだった）。
   const unbindDomEvents = bindEditorDomEvents(editor.view.dom, {
-    onCompositionStart,
+    onCompositionStart: handleCompositionStart,
     onCompositionUpdate,
-    onCompositionEnd,
-    onBeforeInput,
-    onInput,
+    onCompositionEnd: handleCompositionEnd,
+    onBeforeInput: handleBeforeInput,
+    onInput: handleInput,
     onKeyDown,
     onClick,
     onMouseOver,
@@ -784,53 +728,16 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     return true
   }
 
-  /**
-   * HTML / Web Book export 専用の一時変換（実機報告、2026-07）。`commonmark-strict` の
-   * 記事・文書系文書は、段落間隔を横書き前提の CSS margin/line-height で
-   * 表現する commonmark 流の段落構造（長い hardBreak 連結や 0.86em 相当の
-   * margin）のまま縦書き HTML へ出すと、列間隔が過大に見える。段落間隔を
-   * 詰めて表示する `obsidian-paragraph`（小説・本文既定）相当の段落構造へ
-   * 出力直前だけ変換することで、CSS 側を書字方向ごとに調整しなくても
-   * Web Book の縦書き表示を小説・本文と同等の詰まった見た目にできる。
-   *
-   * `applyLineBreakPolicyImmediately` と同じ「現在の doc を現在の policy で
-   * serialize → 目的の policy で再 parse」の変換経路を再利用するが、
-   * editor state（`editor.view.dispatch`）・`documentLineBreakPolicy` /
-   * `documentMarkdownOptions`・frontmatter・保存ファイルのいずれも一切
-   * 書き換えない。variable を返すだけの純粋な一時変換で、呼び出し元は
-   * この一時 doc を `exportWebBookFromDoc` へ渡すだけに使う。
-   * - frontmatter の `documentType` は書き換えない（この変換と無関係）。
-   * - `obsidian-paragraph` の文書はそのまま `editor.state.doc` を使う
-   *   （変換不要、変換前後で内容が変わらないため）。
-   * - page-break / blank-page / ruby / TCY / underline / noteAnchor /
-   *   custom block directive は、通常の保存・読み込みと同じ
-   *   `serializeMarkdown` / `parseMarkdown` を経由するため round-trip する。
-   */
-  function resolveHtmlExportDoc() {
-    const activePolicy = readLineBreakPolicy()
-    if (activePolicy !== 'commonmark-strict') {
-      return editor.state.doc
-    }
-    const markdownForExport = serializeMarkdown(
-      editor.state.doc,
-      activePolicy,
-      documentMarkdownOptions,
-    )
-    return parseMarkdown(editor.schema, markdownForExport, 'obsidian-paragraph', {
-      enableRuby: enableRubyFlag,
-    })
-  }
-
   // --- Public API ---
 
   const handle: EditorCoreHandle = {
-    undo(): boolean { return localImeIntegration.tryCommitShortcutEdit('undo') || basicCommandsController.undo() },
-    redo(): boolean { return localImeIntegration.tryCommitShortcutEdit('redo') || basicCommandsController.redo() },
+    undo(): boolean { return basicCommandsController.undo() },
+    redo(): boolean { return basicCommandsController.redo() },
 
     // P2-G1a: Edit menu routing 用の限定 port。局所 IME 側の判定だけを返し、
     // 通常 PM / Source Mode / Paragraph Plain への fallback は P2-G1b が行う。
-    routeLocalImeEditMenuCommand(operation) {
-      return localImeIntegration.routeEditMenuCommand(operation)
+    routeEditMenuCommand(operation) {
+      return editorInstrumentation.routeEditMenuCommand(operation)
     },
 
     execute(command: 'bold' | 'italic' | 'strike' | 'highlight' | 'underline') {
@@ -905,22 +812,6 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       return customBlockDirectiveController.insertBlankPage(count)
     },
 
-    exportAozoraText(options?: AozoraTextExportOptions) {
-      return exportAozoraTextFromDoc(editor.state.doc, options)
-    },
-
-    exportLeMEMarkdown(options?: LeMEMarkdownExportOptions) {
-      return exportLeMECompatibleMarkdownFromDoc(editor.state.doc, options)
-    },
-
-    exportDendenMarkdown(options?: DendenMarkdownExportOptions) {
-      return exportDendenCompatibleMarkdownFromDoc(editor.state.doc, options)
-    },
-
-    exportWebBook(options?: WebBookExportOptions) {
-      return exportWebBookFromDoc(resolveHtmlExportDoc(), options)
-    },
-
     moveListItemUp(): boolean {
       return basicCommandsController.moveListItemUp()
     },
@@ -989,6 +880,10 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       return inlineAnnotationController.insertNoteAnchor(id, range)
     },
 
+    canInsertNoteAnchor(range?: { from: number; to: number }) {
+      return inlineAnnotationController.canInsertNoteAnchor(range)
+    },
+
     setNoteAnchorPreviews(previews: Record<string, string>) {
       noteAnchorPreviewController?.setNoteAnchorPreviews(previews)
     },
@@ -1040,12 +935,10 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     setNoteAnchorProtectionNoticeHandler: (handler, onDetachedByEdit = null) => { registerNoteAnchorProtectionNoticeSink(editor.view, handler); registerNoteAnchorEditDetachListener(editor.view, onDetachedByEdit) },
     // EDITOR-INPUT-RULE-INLINE-NODE1: 書式の入力規則が変換しなかった理由の通知の受け口（表示は App 側）。
     setInlineMarkInputRuleNoticeHandler: (handler) => registerInlineMarkInputRuleNoticeSink(editor.view, handler),
+    setEditorActionNoticeHandler: (handler) => registerEditorActionNoticeSink(editor.view, handler),
     setInputRestrictionNoticeHandler: (handler) => registerInputRestrictionNoticeSink(editor.view, handler),
-    beginLocalImeLocalWindowTransition: (kind) => localImeIntegration.beginLocalWindowTransition(kind),
-    cancelLocalImeLocalWindowTransition: (kind) => localImeIntegration.cancelLocalWindowTransition(kind),
-    completeLocalImeLocalWindowTransition: (kind, writingMode) => localImeIntegration.completeLocalWindowTransition(kind, writingMode),
     loadMarkdown(md: string) {
-      if (!prepareDocumentReplace('core-document-load', 'document-load')) return false
+      if (!prepareDocumentReplace('core-document-load')) return false
       markdownIoController.loadMarkdown(md)
       finishDocumentReplace()
       return true
@@ -1056,6 +949,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     },
 
     setFrontmatterPrefix(prefix: string) {
+      if (prefix !== markdownIoController.getFrontmatterPrefix()) markdownVersion.invalidate()
       markdownIoController.setFrontmatterPrefix(prefix)
     },
 
@@ -1063,19 +957,23 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       return markdownIoController.saveMarkdown()
     },
 
+    getMarkdownVersion: () => markdownVersion.read(editor.state.doc, readLineBreakPolicy(), documentMarkdownOptions.preserveEmptyParagraphs, enableRubyFlag),
+    readPendingParagraphText: () => paragraphPlainControllerRef.current?.readPendingText() ?? null,
+    readRetainedInputText: () => inputSurfaceIntegration?.readRetainedText() ?? null,
     peekMarkdown(): string {
       return markdownIoController.peekMarkdown()
     },
 
-    runWithLocalImePerfSpan(span, run) {
-      return localImeIntegration.runWithFlushPerfSpan(span, run)
+    runWithEditorPerfSpan(span, run) {
+      return editorInstrumentation.runWithFlushPerfSpan(span, run)
     },
     reset() {
       if (inputSurfaceIntegration && !inputSurfaceIntegration.guardDocumentChange('core-document-reset')) return false
-      if (!localImeIntegration.notifyDocumentChange('document-reset')) return false
+      editorInstrumentation.notifyDocumentChange()
       inputSurfaceIntegration?.documentChanged()
       resetHomeEndState()
       markdownIoController.reset()
+      markdownVersion.invalidate()
       documentLineBreakPolicy = readLineBreakPolicy()
       searchController.refreshImmediately()
       inputSurfaceIntegration?.documentLoaded()
@@ -1172,6 +1070,13 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
 
     onUpdate(listener: UpdateListener) {
       return listenerSubscriptions.onUpdate(listener)
+    },
+    // EDITOR-SELECTION-CHARCOUNT1: view の state の変化（タブの復元・clearHistory を含む）。受け手は state を読むだけにする。
+    onViewStateUpdate(listener: () => void) {
+      viewStateListeners.add(listener)
+      return () => {
+        viewStateListeners.delete(listener)
+      }
     },
 
     getCommandAvailability(): CommandAvailability {
@@ -1345,13 +1250,10 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     /**
      * FILE-EXPLORER-CREATE-DELETE-FOCUS1: 現在の正規 focus owner へ戻す限定 API。
      * live state だけを読み token / epoch / timer は持たず、実 focus は host PM の
-     * `commands.focus()` か controller の `tryFocusLocalWindowRoot()`（identity /
-     * generation / 接続を再証明する）だけで行う。本文 / selection / dirty は変えない。
-     * 既に誰かが focus を持っていれば奪わず、active な Local Window session で local
-     * focus を証明できないときは host へ倒さず `'skipped'` で終える（fail-closed）。
+     * `commands.focus()`（PIS では入力面）だけで行う。本文 / selection / dirty は変えない。
+     * 既に誰かが focus を持っていれば奪わない。
      */
     focusCurrentEditingOwner(handoffFrom) {
-      const live = localImeIntegration.readSearchCloseFocusLive()
       const ownerDocument = editor.view.dom.ownerDocument
       const decision = resolveEditingFocusRestore({
         focusVacant: isEditingFocusHandoffAllowed(
@@ -1364,46 +1266,21 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
         ),
         hostRootConnected: editor.view.dom.isConnected === true,
         hostComposing: editor.view.composing === true,
-        live: live
-          ? {
-              mode: live.mode,
-              documentIdentity: live.documentIdentity || null,
-              controllerGeneration: live.generation,
-              localRootConnected: live.localRootConnected,
-              compositionActive: live.compositionActive,
-            }
-          : null,
       })
       if (decision.target === 'skip') return 'skipped'
-      if (decision.target === 'local-window') {
-        if (!live) return 'skipped'
-        const focused = localImeIntegration.tryFocusLocalWindowRoot({
-          documentIdentity: live.documentIdentity,
-          controllerGeneration: live.generation,
-        })
-        // 再証明に失敗した active session を host へ渡さない（dirty draft 保全）。
-        return focused ? 'local-window' : 'skipped'
-      }
       editor.commands.focus()
       return 'host-editor'
     },
 
     captureSearchCloseFocusRestore() {
       searchCloseFocusRestoreEpoch = nextSearchCloseFocusRestoreEpoch(searchCloseFocusRestoreEpoch)
-      const live = localImeIntegration.readSearchCloseFocusLive()
       const token = {
         epoch: searchCloseFocusRestoreEpoch,
         coreInstanceId: searchCloseFocusRestoreCoreInstanceId,
-        documentIdentity: live?.documentIdentity ?? null,
-        controllerGeneration: live?.generation ?? null,
       }
       emitSearchCloseFocusTraceForTest('capture-search-close-focus-restore', {
         epoch: token.epoch,
         coreInstanceId: token.coreInstanceId,
-        mode: live?.mode ?? null,
-        generation: live?.generation ?? null,
-        localRootPresent: live?.localRootConnected === true,
-        identity: token.documentIdentity,
       })
       return token
     },
@@ -1417,16 +1294,13 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     },
 
     applySearchCloseFocusRestore(token: SearchCloseFocusRestoreToken) {
-      const live = localImeIntegration.readSearchCloseFocusLive()
       const ownerDocument = editor.view.dom.ownerDocument
       const active = ownerDocument.activeElement
       const searchRoot = ownerDocument.querySelector('.search-bar')
-      const localRoot = ownerDocument.querySelector('[data-nyoze-local-window-editor="true"]')
       const hostRoot = editor.view.dom
       const focusOwner = classifySearchCloseFocusOwner({
         activeElement: active,
         searchContainsActive: Boolean(searchRoot && active && searchRoot.contains(active)),
-        localContainsActive: Boolean(localRoot && active && localRoot.contains(active)),
         hostContainsActive: Boolean(active && hostRoot.contains(active)),
       })
       const decision = resolveSearchCloseFocusRestore({
@@ -1434,15 +1308,6 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
         currentEpoch: searchCloseFocusRestoreEpoch,
         currentCoreInstanceId: searchCloseFocusRestoreCoreInstanceId,
         focusOwner,
-        live: live
-          ? {
-              mode: live.mode,
-              documentIdentity: live.documentIdentity || null,
-              controllerGeneration: live.generation,
-              localRootConnected: live.localRootConnected,
-              compositionActive: live.compositionActive,
-            }
-          : null,
       })
       emitSearchCloseFocusTraceForTest('apply-search-close-focus-restore', {
         epoch: token.epoch,
@@ -1450,29 +1315,10 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
         coreInstanceId: searchCloseFocusRestoreCoreInstanceId,
         tokenCoreInstanceId: token.coreInstanceId,
         decision: decision.action,
-        reason: 'reason' in decision ? decision.reason : null,
+        reason: decision.reason,
         focusOwner,
-        mode: live?.mode ?? null,
-        generation: live?.generation ?? null,
-        localRootPresent: live?.localRootConnected === true,
-        identity: live?.documentIdentity ?? null,
       })
       if (decision.action === 'skip') return
-      if (
-        decision.action === 'focus-local-window' &&
-        token.documentIdentity &&
-        token.controllerGeneration != null &&
-        localImeIntegration.tryFocusLocalWindowRoot({
-          documentIdentity: token.documentIdentity,
-          controllerGeneration: token.controllerGeneration,
-        })
-      ) {
-        emitSearchCloseFocusTraceForTest('focus-restore-local-window', {
-          generation: token.controllerGeneration,
-          identity: token.documentIdentity,
-        })
-        return
-      }
       emitSearchCloseFocusTraceForTest('focus-restore-host-editor', {
         decision: decision.action,
       })
@@ -1495,17 +1341,11 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       pseudoCaretController?.scheduleUpdate()
     },
     refreshInputSurfaceDisplay() { inputSurfaceIntegration?.displayChanged() },
-    getLocalImeLocalWindowSnapshotForE2e: () => localImeIntegration.getLocalWindowSnapshotForE2e(),
-    getLocalImeNavigationPerformanceSnapshotForE2e: () => localImeIntegration.getNavigationPerformanceSnapshotForE2e(),
-    setLocalImeLocalWindowFailureForE2e: (failure) => localImeIntegration.setLocalWindowFailureForE2e(failure),
-    injectLocalImeLocalWindowRestartStartFailureForE2e: (kind) => localImeIntegration.injectLocalWindowRestartStartFailureForE2e(kind),
-    dispatchLocalImeLocalWindowHostContentChangeForE2e: (kind) => localImeIntegration.dispatchLocalWindowHostContentChangeForE2e(kind),
-    setLocalImeLocalWindowSelectionForE2e: (anchor, head) => localImeIntegration.setLocalWindowSelectionForE2e(anchor, head),
-    dispatchLocalImeLocalWindowGrowthForE2e: (additionalBlocks, text) => localImeIntegration.dispatchLocalWindowGrowthForE2e(additionalBlocks, text),
+    getNavigationPerformanceSnapshotForE2e: () => editorInstrumentation.getNavigationPerformanceSnapshotForE2e(),
     destroy() {
       searchCloseFocusRestoreEpoch = nextSearchCloseFocusRestoreEpoch(searchCloseFocusRestoreEpoch)
       if (inputSurfaceIntegration && !inputSurfaceIntegration.guardDocumentChange('core-destroy')) return false
-      if (!localImeIntegration.destroy()) return false
+      editorInstrumentation.destroy()
       inputSurfaceLifecycle.destroy()
       unsubscribeTypewriterParagraphPlainMode()
       visualFocusCurrentLineController?.destroy()
@@ -1528,6 +1368,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       noteAnchorJumpController?.destroy()
       noteAnchorJumpController = null
       listenerSubscriptions.clearAll()
+      viewStateListeners.clear()
       rubyOverlay?.destroy()
       editor.destroy()
       return true

@@ -6,6 +6,7 @@ import ListItem from '@tiptap/extension-list-item'
 import Strike from '@tiptap/extension-strike'
 import StarterKit from '@tiptap/starter-kit'
 import { NyozeCodeBlockHighlight } from './codeBlockHighlight'
+import { keepInlineTextInCodeBlockRule } from './codeBlockTextGuard'
 import { HtmlInlineAtom } from '../schema/htmlInlineAtom'
 import { HtmlBlockAtom } from '../schema/htmlBlockAtom'
 import { NoteAnchor } from '../schema/noteAnchor'
@@ -24,16 +25,17 @@ import { SearchHighlight } from './searchHighlight'
 import { ReferenceDefinitionDecoration } from './referenceDefinitionDecoration'
 import { SpecialInlineBoundarySentinel } from './specialInlineBoundarySentinel'
 import { NoteAnchorProtection } from './noteAnchorProtection'
-import { LocalImeLocalWindowReservation } from './localImeLocalWindowReservationDecoration'
 import { ViewDescIdentity } from './viewDescIdentity'
 import { VisualFocusBlockDecoration } from './visualFocusBlockDecoration'
 import type { VisualFocusBlockDecorationOptions } from './visualFocusBlockDecoration'
 import { InlineMarkInputRulesHost } from './inlineMarkInputRulesHost'
 import { ParagraphReparse } from './paragraphReparse'
+import { ViewStateObserver } from './viewStateObserver'
 import type { ParagraphReparsePluginOptions } from '../features/paragraphReparse/reparsePlugin'
 import { isInputSurfaceCapable } from '../features/inputSurface/inputSurfaceGate'
 import { InputSurfaceFocus } from '../features/inputSurface/focusCommand'
 import { withSourceSpellingInputRuleGuard } from './sourceSpellingInputRuleGuard'
+import { keepPreUpdateTiptapBehavior } from './tiptapBehaviorPins'
 
 export const DEFAULT_EDITOR_CONTENT = `
   <p></p>
@@ -49,6 +51,8 @@ export type BuildExtensionsOptions = {
   visualFocus?: VisualFocusBlockDecorationOptions
   /** EDITOR-PARAGRAPH-REPARSE1: 渡したときだけ、段落を離れたときの読み直しの plugin を editor の生成時に登録する。 */
   paragraphReparse?: ParagraphReparsePluginOptions
+  /** EDITOR-SELECTION-CHARCOUNT1: 渡したときだけ、view の state の変化を知らせる plugin を editor の生成時に登録する。 */
+  onViewStateUpdate?: () => void
 }
 
 export function buildExtensions(options?: BuildExtensionsOptions) {
@@ -57,9 +61,10 @@ export function buildExtensions(options?: BuildExtensionsOptions) {
     ...(isInputSurfaceCapable() ? [InputSurfaceFocus] : []),
     // MD-ESCAPE-EXPLICIT1: StarterKit の入力規則（見出し・引用・リスト・水平線）は、綴りのある文字（ファイルの `\#` など）を
     // 含む範囲では何もしない。子の拡張は名前・順序を変えず、規則だけを包む。
+    // PUBLICATION-EXPORT-S1-DEPS: Tiptap の更新で子の既定に加わった、文書を変えるキー・貼り付けの動きを止める。
     StarterKit.extend({
       addExtensions() {
-        return (this.parent?.() ?? []).map(withSourceSpellingInputRuleGuard)
+        return (this.parent?.() ?? []).map(withSourceSpellingInputRuleGuard).map(keepPreUpdateTiptapBehavior)
       },
     }).configure({
       bold: false,
@@ -152,7 +157,12 @@ export function buildExtensions(options?: BuildExtensionsOptions) {
       autolink: false,
       linkOnPaste: false,
     }),
-    withSourceSpellingInputRuleGuard(NyozeCodeBlockHighlight),
+    withSourceSpellingInputRuleGuard(NyozeCodeBlockHighlight.extend({
+      // RELEASE-FIX1-C C5: 「``` 」でコードブロックにするとき、ルビ・画像などを文字で残す。
+      addInputRules() {
+        return (this.parent?.() ?? []).map((rule) => keepInlineTextInCodeBlockRule(rule, () => this.editor.view))
+      },
+    })),
     Highlight,
     Underline,
     // MD-ESCAPE-EXPLICIT1: 文字の元の綴り（`\*` `&amp;`）を覚える、表示に出ない mark。
@@ -181,11 +191,7 @@ export function buildExtensions(options?: BuildExtensionsOptions) {
       : []),
     // EDITOR-PARAGRAPH-REPARSE1: 段落を離れたときの読み直し（Decoration を持たないので、合成順の注記の対象外）。
     ...(options?.paragraphReparse ? [ParagraphReparse.configure(options.paragraphReparse)] : []),
-    // LOCAL-WINDOW-RESERVATION-PLUGIN-LIFETIME1: Local Window の source / reservation
-    // Decoration は host の**固定** plugin 構成に含める。Start / Stop で
-    // `state.reconfigure()` しないため、host の全 plugin view が再生成されない。
-    // 旧方式は `state.plugins` の末尾へ動的追加していたので、Decoration 合成順を
-    // 変えないよう **必ず最後**（VisualFocusBlockDecoration より後）に置くこと。
-    LocalImeLocalWindowReservation,
+    // EDITOR-SELECTION-CHARCOUNT1: state の変化の通知（Decoration を持たないので、合成順の注記の対象外）。
+    ...(options?.onViewStateUpdate ? [ViewStateObserver.configure({ onViewStateUpdate: options.onViewStateUpdate })] : []),
   ]
 }

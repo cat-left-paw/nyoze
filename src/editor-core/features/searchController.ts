@@ -1,5 +1,6 @@
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { LineBreakPolicy, SearchState } from '../types'
+import { readSearchReplaceResult } from './searchReplace'
 import { createSearchRefreshScheduler } from './searchRefreshScheduler'
 
 type LogPush = (event: string, detail: string) => void
@@ -31,6 +32,10 @@ type CreateSearchControllerOptions = {
   ) => Transaction
   emitSearchStateChange: () => void
   scrollToPos: (pos: number) => void
+  /** 段落プレーン編集・Source Mode の間は true。本文を直接書き換えると編集中の下書きと食い違うので、置換を断る。 */
+  isReplaceBlocked: () => boolean
+  /** ルビ・縦中横の一部だけに当たるため置き換えなかった件数を知らせる（1 回の置換で最大 1 回）。 */
+  notifyReplaceSkipped: (count: number) => void
   pushLog: LogPush
 }
 
@@ -49,6 +54,8 @@ export function createSearchController({
   replaceAllMatchesInDoc,
   emitSearchStateChange,
   scrollToPos,
+  isReplaceBlocked,
+  notifyReplaceSkipped,
   pushLog,
 }: CreateSearchControllerOptions): {
   setSearchQuery: (query: string, caseSensitive: boolean) => number
@@ -135,7 +142,7 @@ export function createSearchController({
   }
 
   function replaceCurrentMatch(replacement: string): number {
-    if (getIsComposing()) return -1
+    if (getIsComposing() || isReplaceBlocked()) return -1
 
     refreshScheduler.flushNow()
     const pluginState = getSearchPluginState()
@@ -145,6 +152,13 @@ export function createSearchController({
 
     refreshScheduler.cancel()
     const tr = replaceMatchInDoc(getEditorState(), match, replacement, getLineBreakPolicy())
+    if (readSearchReplaceResult(tr).skipped > 0) {
+      // 置き換えられない一致で止まらないように、次の一致へ進む。
+      notifyReplaceSkipped(1)
+      searchNext()
+      pushLog('search', `replace skipped "${match.from}-${match.to}"`)
+      return getSearchStateSnapshot().matchCount
+    }
     dispatch(tr)
     refreshScheduler.cancel()
     refreshSearchMatches(match.from)
@@ -153,13 +167,12 @@ export function createSearchController({
   }
 
   function replaceAllMatches(replacement: string): number {
-    if (getIsComposing()) return 0
+    if (getIsComposing() || isReplaceBlocked()) return 0
 
     refreshScheduler.flushNow()
     const pluginState = getSearchPluginState()
     if (!pluginState || pluginState.matches.length === 0) return 0
 
-    const count = pluginState.matches.length
     refreshScheduler.cancel()
     const tr = replaceAllMatchesInDoc(
       getEditorState(),
@@ -167,11 +180,13 @@ export function createSearchController({
       replacement,
       getLineBreakPolicy(),
     )
-    dispatch(tr)
+    const { replaced, skipped } = readSearchReplaceResult(tr)
+    if (replaced > 0) dispatch(tr)
     refreshScheduler.cancel()
     refreshSearchMatches()
-    pushLog('search', `replaceAll count=${count} → "${replacement}"`)
-    return count
+    if (skipped > 0) notifyReplaceSkipped(skipped)
+    pushLog('search', `replaceAll count=${replaced} skipped=${skipped} → "${replacement}"`)
+    return replaced
   }
 
   function closeSearch(): void {

@@ -4,7 +4,7 @@ import {
   resolveAutoTcyDigitRange,
   resolveAutoTcyNumbersOnly,
   type AutoTcyDigitRange,
-} from '../features/autoTcy'
+} from '../io/autoTcy'
 import {
   applyAutoTcyDecorationTransaction,
   buildAutoTcyDecorationState,

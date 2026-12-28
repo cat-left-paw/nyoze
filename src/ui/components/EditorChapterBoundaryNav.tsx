@@ -5,7 +5,7 @@ import {
   IconChevronsUp,
 } from '@tabler/icons-react'
 import type { Icon } from '@tabler/icons-react'
-import type { PointerEvent as ReactPointerEvent } from 'react'
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import type { UiLanguageMode, WritingMode } from '../../settings/types'
 import { createUiTextGetter } from '../i18n/uiText'
 import { useFloatingTooltip } from '../hooks/useFloatingTooltip'
@@ -27,6 +27,18 @@ type GroupPointerHandlers = {
   onPointerEnter: () => void
   onPointerLeave: () => void
   onPointerDown: () => void
+}
+
+/**
+ * PUBLICATION-EXPORT-S1（(6)）: 押しても focus を動かさない（ホイールの経路と同じ）。
+ *
+ * 既定の mousedown は focus をこのボタン（`tabIndex=-1`）へ移す。未保存の確認でキャンセルすると、確認の focus trap が
+ * 開く前の focus（このボタン）へ戻し、続けて打った文字がどこにも入らなかった。既定を止めると、押す前の focus
+ * （PIS の入力欄、以前の入力方式の Host の本文、検索欄など）が残り、focus trap もそこへ戻す。入力の方式で分けない。
+ * click は今どおり発生する。focus を移さないので `focus()` も呼ばない。
+ */
+function keepFocusOnMouseDown(event: ReactMouseEvent<HTMLButtonElement>) {
+  event.preventDefault()
 }
 
 function scheduleDeferredGroupLeave(
@@ -109,6 +121,7 @@ function EditorChapterBoundaryNavButton({
         className={`editor-chapter-boundary-btn is-${variant}`}
         tabIndex={-1}
         onClick={(e) => onClick(!ignoreShiftKey && e.shiftKey)}
+        onMouseDown={keepFocusOnMouseDown}
         onPointerDownCapture={onPointerDownCapture}
         ref={anchorProps.ref}
         onPointerEnter={handlePointerEnter}

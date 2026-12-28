@@ -24,13 +24,12 @@ import { classifyEditorMarkShortcut } from '../../editor-core/features/editorMar
 import {
   classifyEditorBlockStructureShortcut,
 } from '../../editor-core/features/editorBlockStructureShortcutClassification'
-import { runLocalImeOutlineCommand } from '../utils/localImeOutlineCommandPreflight'
+import { runOutlineCommand } from '../utils/outlineCommandPreflight'
 import { classifyListMoveShortcutTarget } from '../utils/listMoveShortcutTarget'
-import { runLocalImeListMoveCommand } from '../utils/localImeListMoveCommandPreflight'
 import {
-  isLocalImeHostBlockStructureShortcutFocusOwner,
-  runLocalImeHostCommand,
-} from '../utils/localImeHostCommandPreflight'
+  isHostBlockStructureShortcutFocusOwner,
+  runHostCommand,
+} from '../utils/hostCommandPreflight'
 import { isParagraphReparseShortcut } from '../utils/paragraphReparseShortcut'
 
 type UseGlobalShortcutsOptions = {
@@ -290,7 +289,7 @@ export function useGlobalShortcuts({
           return
         }
         e.preventDefault()
-        runLocalImeOutlineCommand('outline-fold-toggle', () => {
+        runOutlineCommand('outline-fold-toggle', () => {
           core.toggleCurrentHeadingFold()
         })
         return
@@ -308,11 +307,11 @@ export function useGlobalShortcuts({
         }
         e.preventDefault()
         if (writingMode === 'horizontal-tb') {
-          runLocalImeOutlineCommand('outline-jump-previous-heading', () => {
+          runOutlineCommand('outline-jump-previous-heading', () => {
             core.jumpToPreviousHeading()
           })
         } else {
-          runLocalImeOutlineCommand('outline-jump-next-heading', () => {
+          runOutlineCommand('outline-jump-next-heading', () => {
             core.jumpToNextHeading()
           })
         }
@@ -331,11 +330,11 @@ export function useGlobalShortcuts({
         }
         e.preventDefault()
         if (writingMode === 'horizontal-tb') {
-          runLocalImeOutlineCommand('outline-jump-next-heading', () => {
+          runOutlineCommand('outline-jump-next-heading', () => {
             core.jumpToNextHeading()
           })
         } else {
-          runLocalImeOutlineCommand('outline-jump-previous-heading', () => {
+          runOutlineCommand('outline-jump-previous-heading', () => {
             core.jumpToPreviousHeading()
           })
         }
@@ -439,7 +438,7 @@ export function useGlobalShortcuts({
           cancelable: e.cancelable,
         })
       ) {
-        if (!isLocalImeHostBlockStructureShortcutFocusOwner(document.activeElement)) return
+        if (!isHostBlockStructureShortcutFocusOwner(document.activeElement)) return
         e.preventDefault()
         onReparseParagraph()
         return
@@ -455,11 +454,11 @@ export function useGlobalShortcuts({
           : blockStructure === 'heading-2' ? 2
           : blockStructure === 'heading-3' ? 3
           : 0
-        if (!isLocalImeHostBlockStructureShortcutFocusOwner(document.activeElement)) {
+        if (!isHostBlockStructureShortcutFocusOwner(document.activeElement)) {
           return
         }
         e.preventDefault()
-        runLocalImeHostCommand('host-command-heading', () => {
+        runHostCommand('host-command-heading', () => {
           core.toggleHeading(headingLevel)
         })
         return
@@ -476,8 +475,6 @@ export function useGlobalShortcuts({
       // whether the item can actually move, so the native jump never fires for
       // non-moveable positions (heading, plain paragraph, first/last list item).
       //
-      // Local Window focus時はdocument-action barrierで安全にcloseしてから、
-      // 既存moveListItemUp/Downをexact 1回だけ実行する。
       // `isProseMirrorFocused()` 自体は変更せず、`classifyListMoveShortcutTarget()`
       // が内部でそのまま再利用する。
       if (mod && !shift && !alt) {
@@ -487,21 +484,6 @@ export function useGlobalShortcuts({
             if (targetKind === 'prosemirror') {
               e.preventDefault()
               core.moveListItemUp()
-            } else if (targetKind === 'local-window') {
-              if (
-                isImeUnsafeShortcutKeyboardEvent({
-                  isComposing: e.isComposing,
-                  keyCode: e.keyCode,
-                  key: e.key,
-                  cancelable: e.cancelable,
-                })
-              ) {
-                return
-              }
-              e.preventDefault()
-              runLocalImeListMoveCommand('list-move-up', () => {
-                core.moveListItemUp()
-              })
             }
             return
           }
@@ -510,21 +492,6 @@ export function useGlobalShortcuts({
             if (targetKind === 'prosemirror') {
               e.preventDefault()
               core.moveListItemDown()
-            } else if (targetKind === 'local-window') {
-              if (
-                isImeUnsafeShortcutKeyboardEvent({
-                  isComposing: e.isComposing,
-                  keyCode: e.keyCode,
-                  key: e.key,
-                  cancelable: e.cancelable,
-                })
-              ) {
-                return
-              }
-              e.preventDefault()
-              runLocalImeListMoveCommand('list-move-down', () => {
-                core.moveListItemDown()
-              })
             }
             return
           }
@@ -535,21 +502,6 @@ export function useGlobalShortcuts({
             if (targetKind === 'prosemirror') {
               e.preventDefault()
               core.moveListItemUp()
-            } else if (targetKind === 'local-window') {
-              if (
-                isImeUnsafeShortcutKeyboardEvent({
-                  isComposing: e.isComposing,
-                  keyCode: e.keyCode,
-                  key: e.key,
-                  cancelable: e.cancelable,
-                })
-              ) {
-                return
-              }
-              e.preventDefault()
-              runLocalImeListMoveCommand('list-move-up', () => {
-                core.moveListItemUp()
-              })
             }
             return
           }
@@ -558,21 +510,6 @@ export function useGlobalShortcuts({
             if (targetKind === 'prosemirror') {
               e.preventDefault()
               core.moveListItemDown()
-            } else if (targetKind === 'local-window') {
-              if (
-                isImeUnsafeShortcutKeyboardEvent({
-                  isComposing: e.isComposing,
-                  keyCode: e.keyCode,
-                  key: e.key,
-                  cancelable: e.cancelable,
-                })
-              ) {
-                return
-              }
-              e.preventDefault()
-              runLocalImeListMoveCommand('list-move-down', () => {
-                core.moveListItemDown()
-              })
             }
             return
           }

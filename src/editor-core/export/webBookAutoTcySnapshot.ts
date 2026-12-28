@@ -12,7 +12,7 @@ import {
   DEFAULT_AUTO_TCY_MAX_DIGITS,
   DEFAULT_AUTO_TCY_MIN_DIGITS,
   DEFAULT_AUTO_TCY_NUMBERS_ONLY,
-} from '../features/autoTcy'
+} from '../io/autoTcy'
 
 export type WebBookAutoTcySnapshotInput = {
   enabled: boolean

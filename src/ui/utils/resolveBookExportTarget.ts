@@ -11,7 +11,8 @@ import type { BookExportChapterLoadFailure } from '../../../electron/bookExportC
 type ProjectBridge = NonNullable<typeof window.nyozeBridge>['project']
 
 export type BookExportTarget =
-  | { ok: true; bookId: string; bookDisplayName: string }
+  /** `bookWritingMode`: 本（v3）に決めた書字方向（無ければ `null`。PDF の版面の計算に使う。S6a-2a）。 */
+  | { ok: true; bookId: string; bookDisplayName: string; bookWritingMode: 'vertical-rl' | 'horizontal-tb' | null }
   | { ok: false; reason: 'not-in-project' | 'no-current-book' | 'unavailable' }
   | { ok: false; reason: 'loader-failed'; failure: BookExportChapterLoadFailure }
 
@@ -37,5 +38,6 @@ export async function resolveBookExportTarget(
     ok: true,
     bookId: result.bookId,
     bookDisplayName: result.bookDisplayName,
+    bookWritingMode: result.bookWritingMode,
   }
 }

@@ -40,7 +40,6 @@ export type EditMenuCommandRoute =
 /**
  * focus target が属する編集領域。impure 側が `closest()` で**内側優先**に 1 つだけ解決する。
  *
- * - Local Window: 通常の`.ProseMirror` routeへ委譲
  * - `source-mode`: `.source-mode-host`（`.cm-content` を含む）
  * - `paragraph-plain`: `textarea.tategaki-plain-overlay`
  * - `prosemirror`: `.ProseMirror`（**`contenteditable` の値は問わない**。read-only の

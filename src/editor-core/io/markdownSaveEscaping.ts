@@ -1,3 +1,4 @@
+import { keepPrecedingText } from './fallbackEmphasis'
 import { ASCII_PUNCTUATION_CHAR } from './sourceSpelling'
 
 /**
@@ -7,24 +8,35 @@ import { ASCII_PUNCTUATION_CHAR } from './sourceSpelling'
  */
 export class MarkdownSaveInlineWriter {
   private output = ''
+  private outputTail = ''
   private pendingBackslash = false
   private pendingLegacyDouble = false
   changedBackslashes = false
 
   constructor(readonly protectBackslashes = true) {}
 
+  /** 次に書く文字のすぐ前に実際に書いた文字の終わり（装飾の区切りを含む）。ルビに「｜」が要るかの判定に使う。 */
+  get precedingText(): string {
+    return this.pendingBackslash ? '\\' : this.outputTail
+  }
+
+  private append(text: string): void {
+    this.output += text
+    this.outputTail = keepPrecedingText(this.outputTail, text)
+  }
+
   raw(text: string, legacyText = text): void {
     if (!text) return
     if (text !== legacyText) this.changedBackslashes = true
     this.flushPending(text.charAt(0))
-    this.output += text
+    this.append(text)
   }
 
   private flushPending(next: string): void {
     if (this.pendingBackslash) {
       const double = ASCII_PUNCTUATION_CHAR.test(next)
       if (double !== this.pendingLegacyDouble) this.changedBackslashes = true
-      this.output += double ? '\\\\' : '\\'
+      this.append(double ? '\\\\' : '\\')
       this.pendingBackslash = false
     }
   }

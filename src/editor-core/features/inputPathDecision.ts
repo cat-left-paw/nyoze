@@ -8,30 +8,32 @@
 export type InputPath = 'input-surface' | 'host'
 
 export type InputStrategyCapabilityView = {
-  readonly productStrategy: 'input-surface' | 'local-window' | 'none'
-  readonly authorPilot: boolean
+  readonly productStrategy: 'input-surface' | 'none'
   readonly forced: boolean
   /** mainが起動時に読んだ互換設定。renderer生成前に確定する。 */
   readonly startupClassicInputEnabled?: boolean
 }
 
 export const INPUT_STRATEGY_CAPABILITY_NONE: InputStrategyCapabilityView = Object.freeze({
-  productStrategy: 'none', authorPilot: false, forced: false,
+  productStrategy: 'none', forced: false,
 })
 
 /** 設定がない・不正のときは新しい方式。読み込み前の互換設定はmainから受け取る。 */
 export const DEFAULT_INPUT_PATH: InputPath = 'input-surface'
 
-/** rendererが受け取ったbridgeの値の形を確かめる。形が違えば製品の入口なし。 */
+/**
+ * rendererが受け取ったbridgeの値の形を確かめる。形が違えば製品の入口なし。
+ * LOCAL-WINDOW-RETIRE1: 旧`local-window`と旧`authorPilot: true`（作者Pilot）は受け取らない。
+ */
 export function normalizeInputStrategyCapabilityView(value: unknown): InputStrategyCapabilityView {
   if (!value || typeof value !== 'object') return INPUT_STRATEGY_CAPABILITY_NONE
   const v = value as Record<string, unknown>
   const strategy = v.productStrategy
-  if (strategy !== 'input-surface' && strategy !== 'local-window' && strategy !== 'none') return INPUT_STRATEGY_CAPABILITY_NONE
-  if (typeof v.authorPilot !== 'boolean' || typeof v.forced !== 'boolean') return INPUT_STRATEGY_CAPABILITY_NONE
-  if (v.authorPilot && strategy !== 'none') return INPUT_STRATEGY_CAPABILITY_NONE
+  if (strategy !== 'input-surface' && strategy !== 'none') return INPUT_STRATEGY_CAPABILITY_NONE
+  if (typeof v.forced !== 'boolean') return INPUT_STRATEGY_CAPABILITY_NONE
+  if (v.authorPilot === true) return INPUT_STRATEGY_CAPABILITY_NONE
   if (v.forced && strategy !== 'input-surface') return INPUT_STRATEGY_CAPABILITY_NONE
-  return { productStrategy: strategy, authorPilot: v.authorPilot, forced: v.forced, ...(typeof v.startupClassicInputEnabled === 'boolean' ? { startupClassicInputEnabled: v.startupClassicInputEnabled } : {}) }
+  return { productStrategy: strategy, forced: v.forced, ...(typeof v.startupClassicInputEnabled === 'boolean' ? { startupClassicInputEnabled: v.startupClassicInputEnabled } : {}) }
 }
 
 /** DEFAULT-ON1: trueだけが従来の入力。旧実験設定は製品の決定には使わない。 */
@@ -41,7 +43,6 @@ export function readClassicInputPathPreference(classicInputEnabled: unknown): In
 
 export type InputPathDecisionReason =
   | 'no-product-entry'
-  | 'local-window-product-entry'
   | 'forced'
   | 'preference'
   | 'default'
@@ -65,10 +66,6 @@ export function resolveInputPathDecision(input: {
   const { capability } = input
   if (capability.productStrategy === 'none') {
     return { path: 'host', settingVisible: false, settingInteractive: false, reason: 'no-product-entry' }
-  }
-  // 開発用の指定で製品の入口をLocal Windowへ戻した起動。PISは作らない。
-  if (capability.productStrategy === 'local-window') {
-    return { path: 'host', settingVisible: true, settingInteractive: true, reason: 'local-window-product-entry' }
   }
   if (capability.forced) {
     return { path: 'input-surface', settingVisible: true, settingInteractive: false, reason: 'forced' }

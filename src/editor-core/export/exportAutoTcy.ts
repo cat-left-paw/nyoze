@@ -9,7 +9,7 @@
  *   `<span class="tcy">...</span>`（Nyoze は CSS を出力しない）
  */
 
-import { AUTO_TCY_SYMBOLS, collectAutoTcyRanges } from '../features/autoTcy'
+import { AUTO_TCY_SYMBOLS, collectAutoTcyRanges } from '../io/autoTcy'
 import type { ResolvedExternalExportOptions } from './externalExportOptions'
 
 const AUTO_TCY_EXCLUDED_MARK_NAMES = new Set(['link', 'code'])

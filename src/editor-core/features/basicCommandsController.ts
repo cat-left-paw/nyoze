@@ -10,6 +10,7 @@ import {
   unwrapObsidianParagraphCodeBlockTransform,
 } from './blockTransformCommands'
 import { runHostHistoryCommand } from './hostHistoryCommand'
+import { moveSelectionOutOfInlineContainerEdge } from './inlineContainerEdge'
 
 type Dispatch = (tr: Transaction) => void
 type LogPush = (event: string, detail: string) => void
@@ -194,6 +195,7 @@ export function createBasicCommandsController({
 
   function insertHorizontalRule(): void {
     if (getIsComposing()) return
+    moveSelectionOutOfInlineContainerEdge(editor.view)
     editor.chain().focus().setHorizontalRule().run()
     pushLog('command', 'insertHorizontalRule')
   }

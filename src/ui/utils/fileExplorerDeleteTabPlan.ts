@@ -43,7 +43,7 @@ export type FileExplorerDeleteTabState = {
   readonly localImeDraftDirtyOwnerTabId: string | null
   readonly localImeDraftDirtyNotice: LocalImeDraftDirtyNoticeLike
   /** Local Window の document action barrier が進行中か。 */
-  readonly localImeDocumentActionPending: boolean
+  readonly documentActionPending: boolean
   /**
    * active 文書に Source Mode draft / Paragraph Plain の未確定 overlay 入力があるか。
    * これらは `tab.dirty` に即時反映されないため、別 probe として渡す。
@@ -68,7 +68,9 @@ export type FileExplorerDeleteTabBlockReason =
   | 'dirty-tab'
   | 'active-document-draft'
   | 'local-window-dirty'
-  | 'local-window-action-pending'
+  | 'document-action-pending'
+  /** PIS の入力欄の未確定の文字（保持文字・変換中の文字）。{@link gateFileExplorerDeleteTabPreflight} が返す。 */
+  | 'input-surface-pending'
 
 export type FileExplorerDeleteTabPreflight =
   | { readonly ok: true; readonly plan: FileExplorerDeleteTabPlan }
@@ -132,10 +134,10 @@ export function resolveFileExplorerDeleteTabPreflight(
   if (affectedTabIds.length === 0) return { ok: true, plan }
 
   // Local Window の document action が進行中なら、どの tab の状態も確定していない。
-  if (state.localImeDocumentActionPending) {
+  if (state.documentActionPending) {
     return {
       ok: false,
-      reason: 'local-window-action-pending',
+      reason: 'document-action-pending',
       message: DELETE_BLOCKED_BY_PENDING_DOCUMENT_ACTION_MESSAGE,
     }
   }
@@ -176,6 +178,50 @@ export function resolveFileExplorerDeleteTabPreflight(
   }
 
   return { ok: true, plan }
+}
+
+/**
+ * PUBLICATION-EXPORT-S1（段階 C、(2)）: 削除と document-action barrier。
+ *
+ * PIS の入力欄の未確定の文字（保持文字・変換中の文字）は `tab.dirty` にも
+ * `activeDocumentHasUncommittedDraft`（Source Mode / Paragraph Plain）にも乗らない。今の文書が削除の対象
+ * （active tab が affected）のときだけ barrier を 1 回見て、`ready` でなければ削除を止める。止めたときは入力面の
+ * 既存の通知が出る（port の側の副作用）。保存と違い continuation は登録しない。
+ *
+ * barrier は呼び出し側（hook）から port で渡す。この file は barrier の module を import せず、
+ * {@link resolveFileExplorerDeleteTabPreflight} は barrier を呼ばない。以前の入力方式の起動（participant 0）では
+ * 常に `ready` なので、動きは変わらない。
+ */
+export const FILE_EXPLORER_DELETE_DOCUMENT_ACTION_REASON = 'file-explorer-delete'
+export type FileExplorerDeleteDocumentActionReason = typeof FILE_EXPLORER_DELETE_DOCUMENT_ACTION_REASON
+export type FileExplorerDeleteDocumentActionPort = (
+  reason: FileExplorerDeleteDocumentActionReason,
+) => { readonly status: string }
+
+/** 今の文書が対象でなければ barrier を見ずに true。対象なら barrier が `ready` のときだけ true。 */
+export function isFileExplorerDeleteDocumentActionReady(
+  plan: Pick<FileExplorerDeleteTabPlan, 'activeTabAffected'>,
+  prepareDocumentAction: FileExplorerDeleteDocumentActionPort,
+): boolean {
+  if (!plan.activeTabAffected) return true
+  return prepareDocumentAction(FILE_EXPLORER_DELETE_DOCUMENT_ACTION_REASON).status === 'ready'
+}
+
+/**
+ * 削除確認より前の判定の 2 段目。{@link resolveFileExplorerDeleteTabPreflight} が通したときだけ barrier を見る
+ * （先に拒否したときは barrier を呼ばず、通知を重ねない）。文言は未保存の変更と同じものを使う（新しい文言は足さない）。
+ */
+export function gateFileExplorerDeleteTabPreflight(
+  preflight: FileExplorerDeleteTabPreflight,
+  prepareDocumentAction: FileExplorerDeleteDocumentActionPort,
+): FileExplorerDeleteTabPreflight {
+  if (!preflight.ok) return preflight
+  if (isFileExplorerDeleteDocumentActionReady(preflight.plan, prepareDocumentAction)) return preflight
+  return {
+    ok: false,
+    reason: 'input-surface-pending',
+    message: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE,
+  }
 }
 
 /**
@@ -238,7 +284,7 @@ export function resolveFileExplorerDeleteTabFinalizePlan(
     if (tab.id !== state.activeTabId) return false
     if (state.activeDocumentHasUncommittedDraft) return true
     // active tab の close は document 切替を伴う。barrier 進行中は証明できない。
-    return state.localImeDocumentActionPending
+    return state.documentActionPending
   }
 
   const closeTabIds: string[] = []

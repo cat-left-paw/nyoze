@@ -11,7 +11,7 @@ import {
 
 type Ui = ReturnType<typeof useAppUiState>
 export function useSaveTargetIdentity(ui: Ui, coreRef: RefObject<EditorCoreHandle | null>, source: ReturnType<typeof useSourceModeController>, onRefusal: (detail: SaveIdentityFailureDetail) => void) {
-  const { readTabs, readActiveTabId, documentIdentity, patchTab, showLineBreakPolicyNotice } = ui
+  const { recoveryRef, readTabs, readActiveTabId, documentIdentity, patchTab, showLineBreakPolicyNotice } = ui
   return useMemo(() => {
     const row = (id: string) => readTabs().find(tab => tab.id === id)
     const refuse = (reason: SaveIdentityRefusal): false => {
@@ -30,6 +30,7 @@ export function useSaveTargetIdentity(ui: Ui, coreRef: RefObject<EditorCoreHandl
         ? readSaveCompletionMarkdownForE2e(() => coreRef.current?.peekMarkdown()) ?? tab.markdownSnapshot : tab.markdownSnapshot
       const draft = documentIdentity.readSource()?.ownerTabId === tab.id && source.hasEditor() ? source.getValue() : null
       patchTab(tab.id, savedDocumentPatch(tab, markdown, current, draft))
+      recoveryRef.current?.saved(target)
     }
     return {
       row, patch, complete, refuse,
@@ -64,5 +65,5 @@ export function useSaveTargetIdentity(ui: Ui, coreRef: RefObject<EditorCoreHandl
       },
       isClean: (id: string) => row(id)?.dirty === false,
     }
-  }, [readTabs, readActiveTabId, documentIdentity, patchTab, coreRef, source, onRefusal, showLineBreakPolicyNotice])
+  }, [recoveryRef, readTabs, readActiveTabId, documentIdentity, patchTab, coreRef, source, onRefusal, showLineBreakPolicyNotice])
 }

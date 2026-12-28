@@ -9,6 +9,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { decodePercentEncodedPath } from "./percentDecodePath";
+import { isBackupMode, type BackupMode } from "./backupSpacing";
 
 // ---- Size limits ----
 
@@ -82,6 +83,10 @@ export type ExpectedFileStat = {
 export type WriteFileOptions = {
   expectedStat: ExpectedFileStat | null;
   allowConflictOverwrite: boolean;
+  /** DOCUMENT-AUTOSAVE1: 上書きの前のバックアップの作り方。省略は `'always'`（手動の保存）。 */
+  backup: BackupMode;
+  /** DOCUMENT-AUTOSAVE1: 自動保存の書き込み（記録のためだけ。書くかどうかの判断には使わない）。省略は false。 */
+  automatic: boolean;
 };
 
 /**
@@ -94,14 +99,22 @@ export function validateWriteFileOptionsArg(
   value: unknown,
 ): WriteFileOptions | null {
   if (value === undefined || value === null) {
-    return { expectedStat: null, allowConflictOverwrite: false };
+    return { expectedStat: null, allowConflictOverwrite: false, backup: "always", automatic: false };
   }
   if (typeof value !== "object" || Array.isArray(value)) return null;
 
   const record = value as {
     expectedStat?: unknown;
     allowConflictOverwrite?: unknown;
+    backup?: unknown;
+    automatic?: unknown;
   };
+
+  // DOCUMENT-AUTOSAVE1: 省略だけを `'always'` にする。ほかの値・型（null を含む）は options 全体を不正にする。
+  const backup = record.backup === undefined ? "always" : record.backup;
+  if (!isBackupMode(backup)) return null;
+  const automatic = record.automatic === undefined ? false : validateBooleanArg(record.automatic);
+  if (automatic === null) return null;
 
   const allowConflictOverwriteRaw = record.allowConflictOverwrite;
   const allowConflictOverwrite =
@@ -112,7 +125,7 @@ export function validateWriteFileOptionsArg(
 
   const expectedStatRaw = record.expectedStat;
   if (expectedStatRaw === undefined || expectedStatRaw === null) {
-    return { expectedStat: null, allowConflictOverwrite };
+    return { expectedStat: null, allowConflictOverwrite, backup, automatic };
   }
   if (typeof expectedStatRaw !== "object" || Array.isArray(expectedStatRaw)) {
     return null;
@@ -143,6 +156,8 @@ export function validateWriteFileOptionsArg(
       size: statRecord.size,
     },
     allowConflictOverwrite,
+    backup,
+    automatic,
   };
 }
 

@@ -22,6 +22,7 @@ import {
 } from './usePageViewerLauncher'
 
 type UseBookPageViewerLauncherInput = {
+  onRecoveryOutput?: (kind: 'viewer') => void
   activeTab: EditorTab
   internalDocActive: boolean
   uiLanguageMode: UiLanguageMode
@@ -94,6 +95,7 @@ function toBookPageViewerAppearanceSnapshot(
 }
 
 export function useBookPageViewerLauncher({
+  onRecoveryOutput,
   activeTab,
   internalDocActive,
   uiLanguageMode,
@@ -114,6 +116,7 @@ export function useBookPageViewerLauncher({
 }: UseBookPageViewerLauncherInput) {
   const openBookPageViewer = useCallback(async () => {
     if (internalDocActive) return
+    onRecoveryOutput?.('viewer')
     const filePath = activeTab.filePath
     if (!filePath) {
       showEditorInlineHint(getUiText(uiLanguageMode, 'pageViewer.bookFailureUnavailable'))
@@ -189,6 +192,7 @@ export function useBookPageViewerLauncher({
         return
     }
   }, [
+    onRecoveryOutput,
     activeTab.dirty,
     activeTab.filePath,
     displaySettings,

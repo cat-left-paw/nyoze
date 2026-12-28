@@ -22,9 +22,16 @@ import {
   type InlineMarkTraits,
   type PlannedSegment,
 } from './inlineMarkLayout'
-import { isReferenceDefinitionLineText, isSelfContainedObsidianLine, parseMarkdown } from './parseMarkdown'
+import {
+  htmlBlockContinuesParagraph,
+  isReferenceDefinitionLineText,
+  isSelfContainedObsidianLine,
+  parseMarkdown,
+} from './parseMarkdown'
 import {
   classifyObsidianSeparator,
+  continuesPrecedingListItem,
+  joinsPrecedingList,
   resolveObsidianSeparator,
   serializeWithSource,
   type SegmentKind,
@@ -227,6 +234,7 @@ function serializePreservingSource(
       },
       classifyChild: classifyChildSegmentKind,
       isSelfContainedLine: isSelfContainedObsidianLine,
+      htmlContinuesParagraph: htmlBlockContinuesParagraph,
     },
   })
 }
@@ -279,13 +287,14 @@ interface Candidate {
 /**
  * 見える文字（空白を除く）と inline node（種類・属性）の並び。読み直して装飾が違っても、文字や node が
  * 増えたり減ったりしていないかを比べる。block の種類も並べる。空白を除くのは、行末の空白のように、
- * 装飾に関わらず Markdown が読み直しで落とす空白を、文字が壊れたことにしないため。
+ * 装飾に関わらず Markdown が読み直しで落とす空白を、文字が壊れたことにしないため。ルビの「｜」の有無
+ * （`hasDelimiter`）は書き方の違いで、保存で付けることがあるので比べない。
  */
 function contentSignature(node: PMNode): string {
   let signature = ''
   node.descendants((child) => {
     if (child.isText) signature += (child.text ?? '').replace(/[\t\n\f\r\p{Zs}]/gu, '')
-    else if (child.isInline) signature += `\u0001${child.type.name}${JSON.stringify(child.attrs)}\u0001`
+    else if (child.isInline) signature += `\u0001${child.type.name}${JSON.stringify({ ...child.attrs, hasDelimiter: undefined })}\u0001`
     else signature += `\u0002${child.type.name}\u0002`
     return true
   })
@@ -350,8 +359,11 @@ function expectedBlockCandidates(node: PMNode, policy: LineBreakPolicy): PMNode[
   return empty ? [[node]] : [[node], pieces]
 }
 
-/** 新しい綴り `\\` を読むと付く表示に出ない印を、eq の前だけ外す。本文・保存するrawは変えない。 */
-function normalizeReadBackslashSpelling(node: PMNode): PMNode {
+/**
+ * 書き方だけの違いを、eq の前だけそろえる: 新しい綴り `\\` を読むと付く表示に出ない印と、ルビの「｜」の有無
+ * （前の漢字とつながらないように保存で付けることがある）。本文・保存するrawは変えない。
+ */
+function normalizeWrittenSpelling(node: PMNode): PMNode {
   if (node.isText) {
     const marks = node.marks.filter((mark) => mark.type.name !== SOURCE_SPELLING_MARK_NAME || decodeSourceSpelling(mark.attrs.raw) !== '\\')
     return marks.length === node.marks.length ? node : node.mark(marks)
@@ -359,10 +371,13 @@ function normalizeReadBackslashSpelling(node: PMNode): PMNode {
   let changed = false
   const children: PMNode[] = []
   node.forEach((child) => {
-    const normalized = normalizeReadBackslashSpelling(child)
+    const normalized = normalizeWrittenSpelling(child)
     changed ||= normalized !== child
     children.push(normalized)
   })
+  if (node.attrs.hasDelimiter === false) {
+    return node.type.create({ ...node.attrs, hasDelimiter: true }, Fragment.fromArray(children), node.marks)
+  }
   return changed ? node.copy(Fragment.fromArray(children)) : node
 }
 
@@ -372,7 +387,7 @@ function docMatchesBlocks(doc: PMNode | null, candidates: readonly (readonly PMN
   return candidates.some((expected) => {
     if (doc.childCount !== expected.length) return false
     for (let i = 0; i < expected.length; i += 1) {
-      if (!normalizeReadBackslashSpelling(doc.child(i)).eq(normalizeReadBackslashSpelling(expected[i]))) return false
+      if (!normalizeWrittenSpelling(doc.child(i)).eq(normalizeWrittenSpelling(expected[i]))) return false
     }
     return true
   })
@@ -393,7 +408,7 @@ function docMatchesSignatures(doc: PMNode | null, candidates: readonly (readonly
 class MarkdownWriter {
   private output = ''
   private blockSeparatorNeeded = false
-  private lastDocBlockType: string | null = null
+  private lastDocBlock: PMNode | null = null
   /** INLINE-MARK1: 端の空白から太字・斜体・取り消し線を外す範囲。直下の block の確かめで決まる。 */
   private stripMode: InlineMarkStripMode = 'all'
   /** INLINE-MARK1: 装飾の配置の style。直下の block の確かめで決まる。 */
@@ -402,6 +417,8 @@ class MarkdownWriter {
   private layoutContext: InlineLayoutContext = { adjusted: new Map(), stripped: false }
   private protectBackslashes = true
   private decideBackslashes = true
+  /** 引用の中を書いているか（引用の中は、どの改行モードでも CommonMark として読まれる）。 */
+  private insideBlockquote = false
   /** 実際に出した綴りが旧方式と異なるか。入れ子のwriterと共有し、試行用writerとは共有しない。 */
   private backslashContext = { changed: false }
 
@@ -431,7 +448,7 @@ class MarkdownWriter {
    */
   private serializeBlockSequence(children: PMNode[]): void {
     children.forEach((child, index) => {
-      if (this.lastDocBlockType !== null) {
+      if (this.lastDocBlock !== null) {
         if (this.lineBreakPolicy === 'obsidian-paragraph') {
           this.appendObsidianSeparator(child)
         } else {
@@ -442,12 +459,12 @@ class MarkdownWriter {
       if (this.shouldPreserveEmptyParagraph(children, index)) {
         this.ensureBlockSeparator()
         this.output += '\n'
-        this.lastDocBlockType = child.type.name
+        this.lastDocBlock = child
         return
       }
 
       this.serializeTopLevelBlock(child)
-      this.lastDocBlockType = child.type.name
+      this.lastDocBlock = child
     })
   }
 
@@ -634,11 +651,22 @@ class MarkdownWriter {
     writer.protectBackslashes = this.protectBackslashes
     writer.decideBackslashes = this.decideBackslashes
     writer.backslashContext = this.backslashContext
+    writer.insideBlockquote = this.insideBlockquote
     return writer
   }
 
+  /**
+   * リストの項目の中のコードの 1 行に、項目の字下げを付ける。空行には付けないが、既定の改行モードの引用の外だけは
+   * 付ける: リストのまとまりが、何も無い行で切れる（項目もコードもそこで終わり、閉じの fence が新しい開きになる）ため。
+   */
+  private indentCodeLine(line: string, prefix: string): string {
+    if (line.length > 0) return prefix + line
+    return this.lineBreakPolicy === 'obsidian-paragraph' && !this.insideBlockquote ? prefix : line
+  }
+
   private appendObsidianSeparator(nextBlock: PMNode): void {
-    if (this.lastDocBlockType === null) return
+    const last = this.lastDocBlock
+    if (last === null) return
     // blockquote directly followed by a non-blockquote block with real
     // content is ambiguous CommonMark (lazy continuation would re-absorb
     // the next block on reparse), so force a blank line at that boundary.
@@ -646,10 +674,17 @@ class MarkdownWriter {
     // newline) needs no extra separator — it already reads as a blank line.
     // A9: 直前が html block で出力が改行済み (raw の末尾改行) のときは、
     // 区切りの改行を足さない。足すと空行が1つ挿入されてしまう。
+    // リストの直後も、空行がないと前のリストへ取り込まれる block の前には空行を入れる（今の書き方のリストは、
+    // 種類が同じなら記号も同じ）。
     // 区切りの種類の判定は `sourcePreservation.ts` と共有する（元の文字列で書く連続の境目も同じ規則）。
     const isEmptyParagraph = nextBlock.type.name === 'paragraph' && nextBlock.childCount === 0
     this.output += resolveObsidianSeparator(
-      classifyObsidianSeparator(this.lastDocBlockType, nextBlock.type.name, isEmptyParagraph),
+      classifyObsidianSeparator(
+        last.type.name,
+        nextBlock.type.name,
+        isEmptyParagraph,
+        joinsPrecedingList(last, nextBlock, true, htmlBlockContinuesParagraph),
+      ),
       (suffix) => this.output.endsWith(suffix),
     )
   }
@@ -763,10 +798,10 @@ class MarkdownWriter {
         // 空の codeBlock は open/close を隣接させる。間に空行を入れると、
         // リスト継続・obsidian チャンク分割で close が離れて再parseが崩れる。
         if (body.length > 0) {
-          this.output += body
-          if (!body.endsWith('\n')) {
-            this.output += '\n'
-          }
+          // リストの項目の中（prefix あり）では、本文の行も字下げする。列頭に書くと、開き直したときに
+          // コードが項目の外で切れ、閉じの fence が新しい開きになる。
+          const lines = (body.endsWith('\n') ? body.slice(0, -1) : body).split('\n')
+          this.output += lines.map((line) => this.indentCodeLine(line, prefix) + '\n').join('')
         }
         this.output += prefix + fence
         break
@@ -842,6 +877,7 @@ class MarkdownWriter {
     node.forEach((child) => children.push(child))
 
     const innerWriter = this.nestedWriter(true)
+    innerWriter.insideBlockquote = true
     innerWriter.serializeBlockquoteChildren(children)
     const inner = innerWriter.output
 
@@ -856,18 +892,20 @@ class MarkdownWriter {
   /**
    * blockquote 内の block 列を直列化する。blockquote の子は常に実 CommonMark
    * block 規則で parse される (obsidian-paragraph の行単位分割の対象外) ため、
-   * paragraph が連続する箇所だけ blank line で区切り (lazy continuation で
-   * 再吸収されるのを防ぐ)、それ以外の隣接 block は単一改行で繋ぐ。
+   * paragraph が連続する箇所と、リストの直後で最後の項目の続きに読まれる block の
+   * 前だけ blank line で区切り (lazy continuation で再吸収されるのを防ぐ)、
+   * それ以外の隣接 block は単一改行で繋ぐ。
    */
   private serializeBlockquoteChildren(children: PMNode[]): void {
     children.forEach((child, index) => {
       if (index > 0) {
         const previous = children[index - 1]
         if (
-          previous.type.name === 'paragraph' &&
-          child.type.name === 'paragraph' &&
-          !this.isSelfDelimitingQuoteParagraph(previous) &&
-          !startsWithNoteAnchor(child)
+          (previous.type.name === 'paragraph' &&
+            child.type.name === 'paragraph' &&
+            !this.isSelfDelimitingQuoteParagraph(previous) &&
+            !startsWithNoteAnchor(child)) ||
+          continuesPrecedingListItem(previous, child, htmlBlockContinuesParagraph)
         ) {
           if (this.output.endsWith('\n\n')) {
             // already separated
@@ -950,7 +988,10 @@ class MarkdownWriter {
           // 段落テキストの継続行は lazy 継続で戻るため原文どおり列頭に置く。
           const [head, ...tail] = childOutput.split('\n')
           const indentedTail = tail
-            .map((line) => (line.length > 0 && child.type.name !== 'paragraph' ? contPrefix + line : line))
+            .map((line) => {
+              if (child.type.name === 'codeBlock') return this.indentCodeLine(line, contPrefix)
+              return line.length > 0 && child.type.name !== 'paragraph' ? contPrefix + line : line
+            })
             .join('\n')
           const indented = indentedTail.length > 0 ? `${head}\n${indentedTail}` : head
           if (checkboxToken && indented) {
@@ -1091,7 +1132,7 @@ class MarkdownWriter {
         result.text(this.normalizeInlineText(child.text ?? ''))
       } else {
         // ルビ・縦中横にも、見える backslash の同じ規則を当てる。
-        result.text(encoded ?? '')
+        result.text(encodeAozoraInlineNode(child, result.precedingText) ?? '')
       }
     })
     const text = result.finish()
@@ -1112,7 +1153,7 @@ class MarkdownWriter {
   private formatInlineSegment(result: MarkdownSaveInlineWriter, segment: PlannedSegment): void {
     if (segment.node !== null) {
       if (segment.code) result.raw(formatCodeSpan(segment.text))
-      else result.text(segment.text)
+      else result.text(encodeAozoraInlineNode(segment.node, result.precedingText) ?? segment.text)
       return
     }
     if (segment.code) {

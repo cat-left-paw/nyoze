@@ -1,0 +1,5 @@
+(format 0.2.2 has no separate LICENSE file. The text below is the body of the License section of node_modules/format/Readme.md.)
+
+Copyright 2010 - 2014 Sami Samhuri sami@samhuri.net
+
+[MIT license](http://sjs.mit-license.org)

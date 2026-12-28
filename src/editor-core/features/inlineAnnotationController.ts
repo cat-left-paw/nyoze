@@ -1,4 +1,4 @@
-import type { Editor } from '@tiptap/core'
+import type { Editor, JSONContent } from '@tiptap/core'
 import { TextSelection } from '@tiptap/pm/state'
 import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
@@ -11,6 +11,8 @@ import type {
   SelectionRange,
 } from '../types'
 import { validateDocumentLinkHref } from '../io/linkHrefSafety'
+import { createNoteAnchorId } from '../io/noteAnchor'
+import { moveSelectionOutOfInlineContainerEdge, resolveOutsideInlineContainerEdge } from './inlineContainerEdge'
 import { buildInsertNoteAnchorTransaction } from './noteAnchorInsert'
 
 type LogPush = (event: string, detail: string) => void
@@ -70,6 +72,7 @@ export function createInlineAnnotationController({
   setLink: (href: string | null, range?: SelectionRange) => void
   insertImage: (src: string, alt: string, title?: string) => void
   insertNoteAnchor: (id: string, range?: SelectionRange) => boolean
+  canInsertNoteAnchor: (range?: SelectionRange) => boolean
 } {
   function getLinkHref(): string | undefined {
     return editor.getAttributes('link').href as string | undefined
@@ -184,6 +187,20 @@ export function createInlineAnnotationController({
     return toClientRectSnapshot(paragraphEl)
   }
 
+  /** RELEASE-FIX1-C C6: ルビの端の内側からの範囲を外側へ直す（親文字だけを取り除いて、読みだけのルビを残さない）。 */
+  function outsideRange({ from, to }: SelectionRange): SelectionRange {
+    if (from === to) return { from, to }
+    const { doc } = editor.state
+    return { from: resolveOutsideInlineContainerEdge(doc, from), to: resolveOutsideInlineContainerEdge(doc, to) }
+  }
+
+  /** 範囲を縦中横・傍点で置き換える。端を直した範囲は、消してから入れると caret がルビの中に残るので、1 回で置き換える。 */
+  function replaceRangeWithContent(original: SelectionRange, range: SelectionRange, content: JSONContent | JSONContent[]): void {
+    const chain = editor.chain().focus()
+    if (original.from === range.from && original.to === range.to) chain.deleteRange(range).insertContent(content).run()
+    else chain.insertContentAt(range, content).run()
+  }
+
   function toggleTcy(): void {
     const removedCount = unwrapSelectedTcy(editor.state, (tr) => editor.view.dispatch(tr))
     if (removedCount > 0) {
@@ -191,7 +208,8 @@ export function createInlineAnnotationController({
       return
     }
 
-    const { from, to } = editor.state.selection
+    const original = getSelectionRange()
+    const { from, to } = outsideRange(original)
     if (from === to) return
 
     const selectedText = editor.state.doc.textBetween(from, to, '')
@@ -200,20 +218,16 @@ export function createInlineAnnotationController({
       return
     }
 
-    editor
-      .chain()
-      .focus()
-      .deleteRange({ from, to })
-      .insertContent({
-        type: 'aozoraTcy',
-        content: [{ type: 'text', text: selectedText }],
-      })
-      .run()
+    replaceRangeWithContent(original, { from, to }, {
+      type: 'aozoraTcy',
+      content: [{ type: 'text', text: selectedText }],
+    })
     pushLog('command', `insertTcy ${selectedText}`)
   }
 
   function insertBouten(emphasisChar: string, range?: SelectionRange): void {
-    const { from, to } = range ?? editor.state.selection
+    const original = range ?? getSelectionRange()
+    const { from, to } = outsideRange(original)
     if (from === to) return
     const selectedText = editor.state.doc.textBetween(from, to, '')
     if (!selectedText) return
@@ -226,7 +240,7 @@ export function createInlineAnnotationController({
       content: [{ type: 'text', text: charText }],
     }))
 
-    editor.chain().focus().deleteRange({ from, to }).insertContent(content).run()
+    replaceRangeWithContent(original, { from, to }, content)
     pushLog('command', `insertBouten ${char} (${chars.length} chars)`)
   }
 
@@ -254,12 +268,17 @@ export function createInlineAnnotationController({
 
   function insertImage(src: string, alt: string, title?: string): void {
     const attrs: Record<string, string | null> = { src, alt, title: title || null }
+    moveSelectionOutOfInlineContainerEdge(editor.view)
     editor
       .chain()
       .focus()
       .insertContent({ type: 'nyoze_image', attrs })
       .run()
     pushLog('command', `insertImage ${src}`)
+  }
+
+  function canInsertNoteAnchor(range?: SelectionRange): boolean {
+    return buildInsertNoteAnchorTransaction(editor.state, createNoteAnchorId(), range) !== null
   }
 
   function insertNoteAnchor(id: string, range?: SelectionRange): boolean {
@@ -285,5 +304,6 @@ export function createInlineAnnotationController({
     setLink,
     insertImage,
     insertNoteAnchor,
+    canInsertNoteAnchor,
   }
 }

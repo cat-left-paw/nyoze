@@ -1,5 +1,5 @@
 /** DOM・PM runtimeに依存しないS2の判断。 */
-import { readLocalImeAltGraphState } from '../localImeHistoryHandoffState'
+import { readAltGraphState } from '../historyShortcut'
 
 export type SurfaceState = 'surface' | 'lent' | 'surface-range' | 'host-keyboard' | 'inactive'
 export type SurfaceEvent =
@@ -55,7 +55,7 @@ export function isCompositionMismatch(composing: boolean, event: SurfaceKey): bo
 }
 export function classifySurfaceKey(event: SurfaceKey): 'retain' | 'owner' | 'navigation' | 'shortcut' | 'handoff' {
   if (isModifierOnly(event.key) || event.keyCode === 229) return 'retain'
-  if (readLocalImeAltGraphState(event) !== 'off') return 'retain'
+  if (readAltGraphState(event) !== 'off') return 'retain'
   const command = event.metaKey || event.ctrlKey
   if (!command && event.key.length === 1) return 'retain'
   if (command && !event.altKey && /^[cxv]$/i.test(event.key)) return 'retain'

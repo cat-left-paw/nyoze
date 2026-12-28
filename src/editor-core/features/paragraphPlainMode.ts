@@ -289,6 +289,7 @@ export interface ParagraphPlainModeController {
   commitIfActive(): boolean
   /** True when overlay text differs from the original block markdown. */
   hasPendingOverlayChanges(): boolean
+  readPendingText(): string | null
   /** Execute native undo on the paragraph plain overlay textarea. */
   undoOverlay(): void
   /** Execute native redo on the paragraph plain overlay textarea. */
@@ -2314,6 +2315,7 @@ export function createParagraphPlainModeController(
     isActive,
     commitIfActive,
     hasPendingOverlayChanges,
+    readPendingText: () => !paragraphPlainComposing && hasPendingOverlayChanges() ? paragraphPlainOverlayEl?.value ?? null : null,
     undoOverlay,
     redoOverlay,
     selectAllOverlay,

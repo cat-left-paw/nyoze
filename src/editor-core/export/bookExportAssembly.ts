@@ -135,6 +135,18 @@ function chapterStartsWithExplicitPageBreak(markdown: string): boolean {
   return firstMeaningfulSegment?.type === 'page-break'
 }
 
+/** Shared boundary rule for chapters planned from Markdown or from parsed blocks. */
+export function shouldInsertBookExportChapterPageBreak(
+  options: ResolvedBookExportChapterBoundaryOptions,
+  chapter: Pick<BookExportChapterPlan, 'isFirstChapter' | 'missing' | 'startsWithExplicitPageBreak'>,
+): boolean {
+  return options.pageBreakEnabled &&
+    options.insertPageBreakBetweenChapters &&
+    !chapter.isFirstChapter &&
+    !chapter.missing &&
+    !chapter.startsWithExplicitPageBreak
+}
+
 /**
  * Book の chapter 列（`.nyoze/books.json` v3 の `items` 配列順）に章境界
  * page-break policy を適用し、各 chapter の「直前に page-break を挿む必要が
@@ -158,12 +170,11 @@ export function planBookExportChapters(
     const startsWithExplicitPageBreak =
       !missing && !isEmpty && chapterStartsWithExplicitPageBreak(chapter.markdown!)
 
-    const insertPageBreakBefore =
-      resolved.pageBreakEnabled &&
-      resolved.insertPageBreakBetweenChapters &&
-      !isFirstChapter &&
-      !missing &&
-      !startsWithExplicitPageBreak
+    const insertPageBreakBefore = shouldInsertBookExportChapterPageBreak(resolved, {
+      isFirstChapter,
+      missing,
+      startsWithExplicitPageBreak,
+    })
 
     return {
       index,

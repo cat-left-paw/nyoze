@@ -1,10 +1,10 @@
 import { useCallback, useRef } from 'react'
 import type { useAppUiState } from './useAppUiState'
 import type { SourceModeController } from './useSourceModeController'
-import { guardSourceModeDraft, type GuardResult } from './sourceModeDraftGuard'
+import { guardSourceModeDraft, hasUnappliedSourceModeDraft, type GuardResult } from './sourceModeDraftGuard'
 import type { SaveDocumentTarget } from '../utils/saveDocumentFirstWins'
 
-type Options = { localImeDocumentActionPrepared?: boolean; proveBeforeDiskWrite?: () => boolean }
+type Options = { onDiscard?: () => void; documentActionPrepared?: boolean; proveBeforeDiskWrite?: () => boolean }
 type Save = (force: boolean, target?: SaveDocumentTarget, prepared?: boolean, prove?: () => boolean) => Promise<boolean>
 export function useSourceModeDraftGuard(ui: ReturnType<typeof useAppUiState>, source: SourceModeController, save: Save,
   requestAction: () => Promise<'save' | 'discard' | 'cancel'>, readCore: () => string | null) {
@@ -21,15 +21,20 @@ export function useSourceModeDraftGuard(ui: ReturnType<typeof useAppUiState>, so
       getCoreMarkdown: readCore,
       saveDocument: async () => {
         if (!sameSession()) return false
-        const saved = await runtime.current.save(false, undefined, options?.localImeDocumentActionPrepared, options?.proveBeforeDiskWrite)
+        const saved = await runtime.current.save(false, undefined, options?.documentActionPrepared, options?.proveBeforeDiskWrite)
         return saved && sameSession() && readTabs().find(tab => tab.id === session?.ownerTabId)?.dirty === false
       },
       closeFullPlainEdit: () => { if (sameSession()) runtime.current.close() },
       requestUnsavedContinueAction: async () => {
         const action = await runtime.current.requestAction()
-        return sameSession() ? action : 'cancel'
+        if (!sameSession()) return 'cancel'
+        if (action === 'discard') options?.onDiscard?.()
+        return action
       },
     })
   }, [documentIdentity, readTabs, source, readCore])
-  return { guard, bindClose: (close: () => void) => { runtime.current.close = close } }
+  const hasDraft = useCallback(() => hasUnappliedSourceModeDraft({
+    fullPlainEditActive: documentIdentity.readSource() !== null, getSourceModeDraft: source.getValue, getCoreMarkdown: readCore,
+  }), [documentIdentity, source, readCore])
+  return { guard, hasDraft, bindClose: (close: () => void) => { runtime.current.close = close } }
 }

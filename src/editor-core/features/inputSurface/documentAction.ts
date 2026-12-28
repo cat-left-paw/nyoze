@@ -1,13 +1,13 @@
 import {
-  cancelPendingLocalImeDocumentAction,
-  continuePendingLocalImeDocumentAction,
-  getPendingLocalImeDocumentActionReason,
+  cancelPendingDocumentAction,
+  continuePendingDocumentAction,
+  getPendingDocumentActionReason,
   registerInputSurfaceDocumentActionParticipant,
   unregisterInputSurfaceDocumentActionParticipant,
-  requestLocalImeDocumentAction,
-  type LocalImeDocumentActionParticipant,
-} from '../localImeDocumentActionBarrier'
-import type { LocalImeDocumentActionPreparation } from '../localImeInputSessionState'
+  requestDocumentAction,
+  type DocumentActionParticipant,
+} from '../documentActionBarrier'
+import type { DocumentActionPreparation } from '../documentActionPreparation'
 import type { InputSurface, SurfaceRecord } from './inputSurface'
 
 export type InputSurfaceNoticeSnapshot = {
@@ -34,7 +34,7 @@ const emit = (owner: ReturnType<typeof createInputSurfaceDocumentAction>, snapsh
 }
 
 /** 保存・離脱の判定はpayloadだけを読み、入力面へ確定／focusしない。 */
-export function classifyInputSurfaceDocumentAction(input: { committing: boolean; composing: boolean; text: string }): LocalImeDocumentActionPreparation['status'] {
+export function classifyInputSurfaceDocumentAction(input: { committing: boolean; composing: boolean; text: string }): DocumentActionPreparation['status'] {
   if (input.committing) return 'busy-flushing'
   if (input.composing) return 'wait-for-composition'
   if (input.text) return 'recovery-required'
@@ -49,17 +49,17 @@ export function createInputSurfaceDocumentAction(surface: InputSurface, record: 
   const payloadBearing = () => surface.isCommitting() || surface.isComposing() || !!surface.text()
   const publish = () => emit(controller, {
     kind, reason, confirmDiscard,
-    pendingSaveContinuation: getPendingLocalImeDocumentActionReason(participant) === 'save-document',
+    pendingSaveContinuation: getPendingDocumentActionReason(participant) === 'save-document',
   })
-  const prepare = (nextReason?: string): LocalImeDocumentActionPreparation => {
+  const prepare = (nextReason?: string): DocumentActionPreparation => {
     const status = classifyInputSurfaceDocumentAction({ committing: surface.isCommitting(), composing: surface.isComposing(), text: surface.text() })
-    if (status === 'wait-for-composition') { kind = 'awaiting-composition'; reason = getPendingLocalImeDocumentActionReason(participant) ?? nextReason ?? null }
+    if (status === 'wait-for-composition') { kind = 'awaiting-composition'; reason = getPendingDocumentActionReason(participant) ?? nextReason ?? null }
     if (status === 'recovery-required') { kind = 'retained'; reason = nextReason ?? null }
     if (status !== 'ready') record('document-action-blocked', { reason: nextReason, status })
     publish()
     return { status }
   }
-  const participant: LocalImeDocumentActionParticipant & { readonly id: 'input-surface' } = {
+  const participant: DocumentActionParticipant & { readonly id: 'input-surface' } = {
     id: 'input-surface', prepareForDocumentAction: prepare, hasPayloadBearingState: payloadBearing,
     onContinuationRegistered: publish,
   }
@@ -82,15 +82,15 @@ export function createInputSurfaceDocumentAction(surface: InputSurface, record: 
       if (destroyed) return
       if (surface.text()) {
         kind = 'retained'; confirmDiscard = false
-        cancelPendingLocalImeDocumentAction(participant)
+        cancelPendingDocumentAction(participant)
         publish()
         return
       }
       kind = null; reason = null; confirmDiscard = false
       publish()
-      const pendingReason = getPendingLocalImeDocumentActionReason(participant)
+      const pendingReason = getPendingDocumentActionReason(participant)
       if (pendingReason !== null) {
-        const continued = continuePendingLocalImeDocumentAction(participant, pendingReason)
+        const continued = continuePendingDocumentAction(participant, pendingReason)
         record('document-action-continuation', { reason: pendingReason, continued })
       }
     },
@@ -121,7 +121,7 @@ export function createInputSurfaceDocumentAction(surface: InputSurface, record: 
       if (destroyed) return
       destroyed = true
       if (payloadBearing()) record('document-action-destroy-with-payload', { composing: surface.isComposing(), retained: !!surface.text() })
-      cancelPendingLocalImeDocumentAction(participant)
+      cancelPendingDocumentAction(participant)
       unregisterInputSurfaceDocumentActionParticipant(participant)
       if (current === controller) { current = null; currentSnapshot = emptyNotice; for (const listener of listeners) listener() }
     },
@@ -138,10 +138,10 @@ export async function copyInputSurfaceRetainedText(writeText: (text: string) => 
 export function requestInputSurfaceRetainedDiscard(): boolean { return current?.requestDiscard() ?? false }
 export function cancelInputSurfaceRetainedDiscard(): void { current?.cancelDiscard() }
 export function confirmInputSurfaceRetainedDiscard(): boolean { return current?.confirmDiscard() ?? false }
-/** dirty-dialogの破棄だけで使用。Local Windowの既存discard方針には触れない。 */
+/** dirty-dialogの破棄だけで使用。 */
 export function isInputSurfacePayloadBearing(): boolean { return current?.hasPayloadBearingState() ?? false }
 export function isInputSurfaceComposing(): boolean { return current?.isComposing() ?? false }
-/** 既存Local Window経路を変えず、PIS payloadがある場合だけ共通barrierへ合流する。 */
+/** PIS payloadがある場合だけ共通barrierへ合流する。 */
 export function allowInputSurfaceDocumentMutation(reason: string): boolean {
-  return !isInputSurfacePayloadBearing() || requestLocalImeDocumentAction(reason).status === 'ready'
+  return !isInputSurfacePayloadBearing() || requestDocumentAction(reason).status === 'ready'
 }

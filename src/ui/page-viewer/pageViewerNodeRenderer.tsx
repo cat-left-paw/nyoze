@@ -21,7 +21,7 @@
 
 import type { Fragment, Mark, Node as PMNode } from '@tiptap/pm/model'
 import type { CSSProperties, ReactNode } from 'react'
-import { collectAutoTcyRanges } from '../../editor-core/features/autoTcy'
+import { collectAutoTcyRanges } from '../../editor-core/io/autoTcy'
 import {
   formatDirectiveToken,
   isBuiltinStyleId,
@@ -342,7 +342,7 @@ function renderHeading(node: PMNode, key: string, contentOptions?: PageViewerCon
 function renderParagraph(node: PMNode, key: string, contentOptions?: PageViewerContentRenderOptions): ReactNode {
   if (node.content.size === 0) {
     return (
-      <p key={key} className="page-viewer-window__paragraph">
+      <p key={key} className="page-viewer-window__paragraph page-viewer-window__paragraph--empty">
         <br />
       </p>
     )

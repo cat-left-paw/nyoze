@@ -992,6 +992,13 @@
   overflow: hidden;
 }
 
+/* JS が animation class を付ける前に、各要素へその相の時間を書き込む。 */
+@property --pv-page-turn-duration {
+  syntax: "<time>";
+  inherits: false;
+  initial-value: 0s;
+}
+
 /* PV-COL-14: ユーザー操作で global page index が変わったときだけ、現在ページ
    表示層 (page-stage) を短く animate する。flow の transform / column
    metrics は対象外。header / outline / scrubber は page-stage の外なので
@@ -1455,6 +1462,22 @@
   margin-block-end: 0;
 }
 
+/* RELEASE-FIX2: 後ろに空行（空の段落）があるリスト・引用は、余白を重ねない（エディタの既定の改行モードと同じ 1 行分）。
+   viewer は、互換の改行モードの文書でも空行を見せるので、文書の改行モードでなく、空行があるかで決める。引用の中には
+   空の段落が無い。文書の直下は block の包みごとに、装飾の中は並びのまま見る。 */
+.page-viewer-window__block:has(+ .page-viewer-window__block > .page-viewer-window__paragraph--empty)
+  > :is(.page-viewer-window__list, .page-viewer-window__blockquote),
+:is(.page-viewer-window__list, .page-viewer-window__blockquote):has(+ .page-viewer-window__paragraph--empty) {
+  margin-block-end: 0;
+}
+
+/* 最後の項目の余白が、リストの外へ出ないようにする。 */
+.page-viewer-window__block:has(+ .page-viewer-window__block > .page-viewer-window__paragraph--empty)
+  > .page-viewer-window__list .page-viewer-window__list-item:last-child,
+.page-viewer-window__list:has(+ .page-viewer-window__paragraph--empty) .page-viewer-window__list-item:last-child {
+  margin-block-end: 0;
+}
+
 .page-viewer-window__code-block {
   margin: 0;
   margin-block-end: 1.2em;
@@ -1561,7 +1584,7 @@
 }
 
 .page-viewer-window__directive[data-nyoze-kind="indent"] {
-  --nyoze-directive-indent-step: 1.4em;
+  --nyoze-directive-indent-step: 1em;
   padding-inline-start: calc(
     var(--nyoze-directive-indent-step) * var(--nyoze-directive-indent-level, 1)
   );

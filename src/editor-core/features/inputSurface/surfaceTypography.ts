@@ -1,6 +1,6 @@
 import type { EditOwner } from './editOwner'
 import type { PreeditHighlight } from './preeditHighlight'
-import { LOCAL_IME_LOCAL_WINDOW_TYPOGRAPHY_PROPERTIES } from '../localImeLocalWindowTypographyParity'
+import { EDITOR_TYPOGRAPHY_PROPERTIES } from '../editorTypographyContract'
 import { classifySurfaceMarks, domSurfaceMarks, sameSurfaceMarks, surfaceMarkStyle } from './surfaceMarks'
 import { isOpaqueColor, isTransparentColor, resolveOpaqueBackdrop } from './surfaceBackdrop'
 import { RETAINED_TEXT_COLOR_VARIABLE, resolveRetainedTextColorForSurface } from './retainedDisplay'
@@ -58,7 +58,7 @@ export function createSurfaceTypography(options: {
     markBackground = rawPaint?.startsWith('var(')
       ? win.getComputedStyle(block ?? host).getPropertyValue(rawPaint.slice(4, -1)).trim() : rawPaint
     if (!markBackground || isTransparentColor(markBackground)) markBackground = undefined
-    const properties = [...LOCAL_IME_LOCAL_WINDOW_TYPOGRAPHY_PROPERTIES, 'color', 'text-decoration-line', 'text-underline-position']
+    const properties = [...EDITOR_TYPOGRAPHY_PROPERTIES, 'color', 'text-decoration-line', 'text-underline-position']
     const values = properties.map(property => [property, style.getPropertyValue(property)] as const)
     for (const [property, value] of values) element.style.setProperty(property, value)
     for (const property of ['background-color', 'border', 'border-radius', 'padding'] as const) {

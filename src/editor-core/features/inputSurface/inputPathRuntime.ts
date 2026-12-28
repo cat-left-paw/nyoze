@@ -74,15 +74,6 @@ export function readInputStrategyCapability(): InputStrategyCapabilityView {
   return capability
 }
 
-/**
- * Local Windowのruntime（controller・AUTOARM・recovery port・barrierの参加者）を作ってよい起動か。
- * 作者Pilotと、開発用の指定で製品の入口をLocal Windowへ戻した起動だけ。製品の入口がPISのときは作らない。
- */
-export function shouldAttachLocalWindowRuntime(): boolean {
-  const current = readInputStrategyCapability()
-  return current.authorPilot || current.productStrategy === 'local-window'
-}
-
 /** 現在の入力の方式。開発用の強制ONは常にPIS。製品の入口がPISでなければ常に従来の入力。 */
 export function getInputPath(): InputPath {
   const current = readInputStrategyCapability()

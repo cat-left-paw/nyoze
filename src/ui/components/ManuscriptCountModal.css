@@ -1,0 +1,104 @@
+.manuscript-count-dialog {
+  position: relative;
+  box-sizing: border-box;
+  width: min(360px, calc(100vw - 48px));
+  min-width: 0;
+}
+
+.manuscript-count-heading {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-block-end: 12px;
+}
+
+.manuscript-count-heading > .prompt-title {
+  margin: 0;
+}
+
+.manuscript-count-section {
+  display: grid;
+  gap: 2px;
+}
+
+.manuscript-count-section h3,
+.manuscript-count-section p {
+  margin: 0;
+}
+
+.manuscript-count-section h3 {
+  margin-block-end: 2px;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-font-scale));
+  font-weight: normal;
+}
+
+.manuscript-count-section p {
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.55;
+}
+
+.manuscript-count-section .manuscript-count-value {
+  color: var(--text-primary);
+  font-size: calc(13px * var(--ui-font-scale));
+  font-weight: 600;
+  line-height: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.manuscript-count-book {
+  margin-block-start: 12px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--border-light);
+}
+
+.manuscript-count-dialog > .prompt-buttons {
+  margin-block-start: 14px;
+}
+
+/* ⓘ と吹き出し（PDF のプレビューの窓と同じ値。部品は export-preview の InfoTip）。 */
+.manuscript-count-dialog .export-preview-info {
+  display: inline-flex;
+  align-items: center;
+}
+
+.manuscript-count-dialog .export-preview-info__button {
+  width: 20px;
+  height: 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.manuscript-count-dialog .export-preview-info__button[aria-expanded='true'] {
+  color: var(--text-heading);
+  background-color: var(--bg-button);
+}
+
+.manuscript-count-dialog .export-preview-info__popover {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background-color: var(--bg-dialog);
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.6;
+  font-weight: normal;
+}

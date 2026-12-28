@@ -8,7 +8,7 @@ import {
   NYOZE_PAGE_BREAK_NODE_NAME,
   type DirectiveAttrs,
 } from '../io/customBlockDirective'
-import { normalizeTopLevelPageBreaks } from '../io/pageBreakRenderModel'
+import { applyPageStartRules, normalizeTopLevelPageBreaks } from '../io/pageBreakRenderModel'
 import {
   resolveExternalExportOptions,
   type ExternalExportOptions,
@@ -694,33 +694,6 @@ function serializeBlock(ctx: ExportContext, node: PMNode, level: number = 0): st
   }
 }
 
-/** heading の `level` 属性を表示可能な範囲 (h1〜h6) へ丸める。 */
-function clampHeadingLevel(level: number): number {
-  return Math.min(Math.max(level, 1), 6)
-}
-
-/**
- * `pageBreakBeforeHeading` が有効なとき、top-level heading の直前に自動で
- * 改ページ注記を挿入するべきか判定する。
- * - `pageBreak` が false なら (`:::page-break` 自体を出力しない設定) 挿入しない。
- * - `headingLevel` が `pageBreakBeforeHeadingMaxLevel` を超える見出しには挿入
- *   しない（既定 `6` は h1〜h6 すべて対象で現行互換）。
- * - 文書先頭の見出し (normalize 後の最初の block) には挿入しない。
- *
- * 明示 `:::page-break` との重複回避は、呼び出し側 (`serializeTopLevelDoc`) が
- * `normalizeTopLevelPageBreaks()` の `breakBefore` が既に true の block では
- * この関数を呼ばないことで保証する（同じ block に二重で改ページを足さない）。
- */
-function shouldInsertAutoPageBreakBeforeHeading(
-  ctx: ExportContext,
-  hasPrecedingBlock: boolean,
-  headingLevel: number,
-): boolean {
-  if (!ctx.options.pageBreakBeforeHeading || !ctx.options.pageBreak) return false
-  if (headingLevel > ctx.options.pageBreakBeforeHeadingMaxLevel) return false
-  return hasPrecedingBlock
-}
-
 /**
  * Book 全体の作品情報（`includeBookInfo: true`）を、本文冒頭に一度だけ出す
  * 通常テキストの prelude として組み立てる。青空文庫風では見出し注記
@@ -847,7 +820,9 @@ function serializeTopLevelDoc(
   // 抑止する。
   let suppressNextBreakBefore = false
 
-  normalized.forEach((block, index) => {
+  // HEADING-BREAK1: ページの始まりの直後の空の段落を除き、「見出しの前で改ページ」を決める（全部の出力で同じ関数）。
+  // 本文の前の作品の情報・章の情報は、ページの始まりの状態を変えない（R7）ので渡さない。
+  applyPageStartRules(normalized, ctx.options).forEach((block) => {
     if (block.kind === 'blankPage') {
       lines.push(
         serializeWithIndentTransition(ctx, 0, () => serializeAozoraBlankPageAnnotation(block.count)),
@@ -856,15 +831,7 @@ function serializeTopLevelDoc(
       suppressNextBreakBefore = true
       return
     }
-    const { node, breakBefore } = block
-    const autoHeadingBreak =
-      !breakBefore &&
-      node.type.name === 'heading' &&
-      shouldInsertAutoPageBreakBeforeHeading(
-        ctx,
-        index > 0,
-        clampHeadingLevel((node.attrs.level as number) ?? 1),
-      )
+    const { node, breakBefore, autoHeadingBreak } = block
     const effectiveBreakBefore = (breakBefore || autoHeadingBreak) && !suppressNextBreakBefore
     suppressNextBreakBefore = false
     let pendingBreak = effectiveBreakBefore && ctx.options.pageBreak

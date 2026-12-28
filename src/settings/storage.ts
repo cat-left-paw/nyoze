@@ -1,5 +1,5 @@
 import type { LineBreakPolicy } from '../editor-core/types'
-import { resolveAutoTcyDigitRange } from '../editor-core/features/autoTcy'
+import { resolveAutoTcyDigitRange } from '../editor-core/io/autoTcy'
 import { normalizeHeadingFontScale } from './headingFontScale'
 import { migrateExperimentalLocalImeSettingForWrite } from './localImeExperimentalPreviewSettings'
 import {
@@ -13,6 +13,7 @@ import {
   DEFAULT_APP_TITLE_PRESET,
   DEFAULT_APP_TITLE_VISIBLE,
   DEFAULT_DISPLAY_SETTINGS,
+  DEFAULT_RECOVERY_SNAPSHOTS_ENABLED,
   DEFAULT_HEADING_DIVIDER_LEVELS,
   DEFAULT_DOC_COLOR_SETTINGS,
   DEFAULT_DOC_FONT_PRESET,
@@ -78,6 +79,7 @@ import type {
   WritingMode,
 } from './types'
 import { normalizeAppTitleCustomValue } from './appTitleCustom'
+import { normalizeDocumentAutoSave, type DocumentAutoSaveMode } from './documentAutoSave'
 import { normalizeDisableRendererAccessibilityOnWindows } from './rendererAccessibilitySettings'
 import {
   isCuratedDocThemePresetId,
@@ -983,7 +985,7 @@ const bridge = () => (window as any).nyozeBridge?.settings as {
 
 let settingsJsonCache: SettingsJson | null = null
 
-type LoadSettingsJsonResult = {
+export type LoadSettingsJsonResult = {
   settings: SettingsJson
   ok: boolean
 }
@@ -1001,7 +1003,11 @@ type LoadSettingsJsonResult = {
 // earlier write.
 let settingsJsonLoadInFlight: Promise<LoadSettingsJsonResult> | null = null
 
-async function loadSettingsJsonWithStatus(): Promise<LoadSettingsJsonResult> {
+/**
+ * 設定を読み、読めたか（`ok`）も返す。PUBLICATION-EXPORT-PV-2b-2 で export した（自分のプリセットは、読めなかったときに
+ * 空の一覧から書いて、既にある一覧を消さないため）。動きは変えていない。
+ */
+export async function loadSettingsJsonWithStatus(): Promise<LoadSettingsJsonResult> {
   if (settingsJsonCache) {
     return { settings: settingsJsonCache, ok: true }
   }
@@ -1115,6 +1121,25 @@ export async function patchSettingsJson(patch: Partial<SettingsJson>): Promise<v
 }
 
 let settingsJsonWriteQueue: Promise<void> = Promise.resolve()
+
+export async function loadRecoverySnapshotsEnabled(): Promise<boolean> {
+  const { recoverySnapshotsEnabled } = await loadSettingsJson()
+  return typeof recoverySnapshotsEnabled === 'boolean' ? recoverySnapshotsEnabled : DEFAULT_RECOVERY_SNAPSHOTS_ENABLED
+}
+
+export function saveRecoverySnapshotsEnabled(enabled: boolean): Promise<void> {
+  return patchSettingsJson({ recoverySnapshotsEnabled: enabled })
+}
+
+/** DOCUMENT-AUTOSAVE1: 一覧にない値・欠損は `'off'`。 */
+export async function loadDocumentAutoSave(): Promise<DocumentAutoSaveMode> {
+  const { documentAutoSave } = await loadSettingsJson()
+  return normalizeDocumentAutoSave(documentAutoSave)
+}
+
+export function saveDocumentAutoSave(mode: DocumentAutoSaveMode): Promise<void> {
+  return patchSettingsJson({ documentAutoSave: normalizeDocumentAutoSave(mode) })
+}
 
 export function __resetSettingsJsonStateForTests(): void {
   settingsJsonCache = null

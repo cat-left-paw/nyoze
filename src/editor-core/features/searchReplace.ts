@@ -66,12 +66,14 @@ export function findMatches(
       const idx = searchText.indexOf(normalizedQuery, searchFrom)
       if (idx < 0) break
 
-      // Map blockText index to document position
+      // Map blockText index to document position.
+      // 終わりは「最後の字の直後」（その字と同じ部品の中）。次の字の位置を使うと、ルビ・縦中横が
+      // 隣り合うとき、終わりが次の部品の中へ入る。
       const docFrom = mapBlockIndexToDocPos(segments, idx)
-      const docTo = mapBlockIndexToDocPos(segments, idx + queryLen)
+      const docLast = mapBlockIndexToDocPos(segments, idx + queryLen - 1)
 
-      if (docFrom >= 0 && docTo >= 0) {
-        matches.push({ from: docFrom, to: docTo })
+      if (docFrom >= 0 && docLast >= 0) {
+        matches.push({ from: docFrom, to: docLast + 1 })
       }
 
       searchFrom = idx + 1
@@ -205,8 +207,59 @@ function applyPlainReplacement(
 }
 
 // ---------------------------------------------------------------------------
+// Replacement planning（ルビ・縦中横をこわさない置換の範囲）
+// ---------------------------------------------------------------------------
+
+/** 位置が、中身を持つ inline の部品（ルビ・縦中横）の中なら、その部品の外側の範囲。 */
+function resolveInlineContainer(doc: PMNode, pos: number): { from: number; to: number } | null {
+  const $pos = doc.resolve(pos)
+  if (!$pos.parent.isInline) return null
+  return { from: $pos.before(), to: $pos.after() }
+}
+
+function containsNonText(fragment: Fragment): boolean {
+  for (let i = 0; i < fragment.childCount; i++) if (!fragment.child(i).isText) return true
+  return false
+}
+
+/**
+ * 一致を置き換える範囲を決める。置き換えると部品がこわれるときは null（置き換えない）。
+ * - 一致が 1 つの部品の中だけ: その部品の中で置き換える（読みは残る）。部品の字がすべて無くなるとき・部品の中に
+ *   入れられないもの（ルビなど）を入れるときは、一致が部品の全部のときだけ部品ごと置き換える。
+ * - 一致が部品の境をまたぐ: 触る部品をすべて全部覆うときだけ、まるごと置き換える。
+ */
+function planMatchReplacement(doc: PMNode, match: SearchMatch, content: Fragment | null, plainText: string): SearchMatch | null {
+  const start = resolveInlineContainer(doc, match.from)
+  const end = resolveInlineContainer(doc, match.to)
+  const coversStart = !start || match.from === start.from + 1
+  const coversEnd = !end || match.to === end.to - 1
+  if (start && end && start.from === end.from) {
+    const coversAll = coversStart && coversEnd
+    const fitsInside = content ? !containsNonText(content) : plainText.length > 0 || !coversAll
+    if (fitsInside) return match
+    return coversAll ? start : null
+  }
+  if (!coversStart || !coversEnd) return null
+  return { from: start ? start.from : match.from, to: end ? end.to : match.to }
+}
+
+// ---------------------------------------------------------------------------
 // Replace helpers (pure-ish: they create transactions)
 // ---------------------------------------------------------------------------
+
+export type SearchReplaceResult = {
+  /** 置き換えた件数。 */
+  replaced: number
+  /** ルビ・縦中横の一部だけに当たるため、置き換えなかった件数。 */
+  skipped: number
+}
+
+const SEARCH_REPLACE_RESULT_META = 'searchReplaceResult'
+
+/** `replaceMatchInDoc` / `replaceAllMatchesInDoc` が作った transaction の、置き換えた・置き換えなかった件数。 */
+export function readSearchReplaceResult(tr: Transaction): SearchReplaceResult {
+  return (tr.getMeta(SEARCH_REPLACE_RESULT_META) as SearchReplaceResult | undefined) ?? { replaced: 0, skipped: 0 }
+}
 
 /**
  * Replace the text at the given match range with `replacement`.
@@ -216,18 +269,24 @@ function applyPlainReplacement(
  * parsed Fragment で置換し、`**太字**` などを mark 表示で即時反映する。
  * codeBlock 内、または block / 複数 block / inline fragment として扱えない
  * 場合は従来通りプレーンテキスト挿入にフォールバックする。
+ *
+ * ルビ・縦中横の一部だけに当たる一致は置き換えない（文書を変えない transaction を返し、
+ * `readSearchReplaceResult` の `skipped` が 1 になる）。
  */
 export function replaceMatchInDoc(
   state: EditorState,
-  match: SearchMatch,
+  target: SearchMatch,
   replacement: string,
   lineBreakPolicy: LineBreakPolicy = 'obsidian-paragraph',
 ): Transaction {
   const tr = state.tr
-  const inCodeBlock = isPositionInCodeBlock(state.doc, match.from)
+  const inCodeBlock = isPositionInCodeBlock(state.doc, target.from)
   const fragment = inCodeBlock
     ? null
     : buildInlineFragmentReplacement(state, replacement, lineBreakPolicy)
+  const match = planMatchReplacement(state.doc, target, fragment, replacement)
+  if (!match) return tr.setMeta(SEARCH_REPLACE_RESULT_META, { replaced: 0, skipped: 1 } satisfies SearchReplaceResult)
+  const done: SearchReplaceResult = { replaced: 1, skipped: 0 }
 
   let cursorPos: number
   if (fragment) {
@@ -240,7 +299,7 @@ export function replaceMatchInDoc(
       applyPlainReplacement(fallback, state.schema, state.doc, match, replacement)
       const safe = Math.min(match.from + replacement.length, fallback.doc.content.size)
       fallback.setSelection(TextSelection.create(fallback.doc, safe))
-      return fallback
+      return fallback.setMeta(SEARCH_REPLACE_RESULT_META, done)
     }
   } else {
     applyPlainReplacement(tr, state.schema, state.doc, match, replacement)
@@ -249,7 +308,7 @@ export function replaceMatchInDoc(
 
   const safePos = Math.min(cursorPos, tr.doc.content.size)
   tr.setSelection(TextSelection.create(tr.doc, safePos))
-  return tr
+  return tr.setMeta(SEARCH_REPLACE_RESULT_META, done)
 }
 
 /**
@@ -267,18 +326,27 @@ export function replaceAllMatchesInDoc(
   lineBreakPolicy: LineBreakPolicy = 'obsidian-paragraph',
 ): Transaction {
   const tr = state.tr
+  const fragment = buildInlineFragmentReplacement(state, replacement, lineBreakPolicy)
   // Use only non-overlapping ranges (left-to-right), then replace from the end.
+  // ルビ・縦中横の一部だけに当たる一致は選ばない（次の重なる一致を妨げない）。
   const nonOverlapping: SearchMatch[] = []
+  const chosen: SearchMatch[] = []
+  const refused: SearchMatch[] = []
   const sortedAsc = [...matches].sort((a, b) => a.from - b.from || a.to - b.to)
   let lastTo = -1
   for (const match of sortedAsc) {
     if (match.to <= match.from) continue
     if (match.from < lastTo) continue
-    nonOverlapping.push(match)
+    const content = fragment && !isPositionInCodeBlock(state.doc, match.from) ? fragment : null
+    const range = planMatchReplacement(state.doc, match, content, replacement)
+    if (!range) {
+      refused.push(match)
+      continue
+    }
+    nonOverlapping.push(range)
+    chosen.push(match)
     lastTo = match.to
   }
-
-  const fragment = buildInlineFragmentReplacement(state, replacement, lineBreakPolicy)
 
   const sortedDesc = nonOverlapping.sort((a, b) => b.from - a.from)
   for (const match of sortedDesc) {
@@ -293,5 +361,23 @@ export function replaceAllMatchesInDoc(
     }
     applyPlainReplacement(tr, state.schema, state.doc, match, replacement)
   }
-  return tr
+  return tr.setMeta(SEARCH_REPLACE_RESULT_META, {
+    replaced: chosen.length,
+    skipped: countRefusedMatches(refused, chosen),
+  } satisfies SearchReplaceResult)
+}
+
+/** 置き換えなかった一致の数。置き換えた一致と重なるもの・互いに重なるものは、別に数えない。 */
+function countRefusedMatches(refused: readonly SearchMatch[], chosen: readonly SearchMatch[]): number {
+  let count = 0
+  let lastTo = -1
+  let next = 0
+  for (const match of refused) {
+    if (match.from < lastTo) continue
+    while (next < chosen.length && chosen[next].to <= match.from) next++
+    if (next < chosen.length && chosen[next].from < match.to) continue
+    count++
+    lastTo = match.to
+  }
+  return count
 }

@@ -91,7 +91,7 @@ function buildSourceModeExtensions(options: {
     EditorView.updateListener.of((update) => {
       if (!update.docChanged) return
       options.controller.notifyStateChange()
-      options.onChangeRef.current(update.state.doc.toString())
+      options.onChangeRef.current(options.controller.getValue() ?? update.state.doc.toString())
     }),
     EditorView.domEventHandlers({
       keydown: (event, view) => {

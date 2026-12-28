@@ -1,7 +1,7 @@
 import { useMemo, type RefObject } from "react";
 import type { IndentStepDirection } from "../../editor-core/io/customBlockDirective";
 import type { EditorCoreHandle } from "../../editor-core/types";
-import { runLocalImeHostCommand } from "../utils/localImeHostCommandPreflight";
+import { runHostCommand } from "../utils/hostCommandPreflight";
 
 /**
  * 独自ブロック装飾 (custom block directive) の toolbar 操作を editor core handle へ
@@ -34,27 +34,27 @@ export function useBlockDirectiveCommands(
     () => ({
       apply: (token: string) => {
         if (internalDocActive) return;
-        runLocalImeHostCommand("host-command-block-directive", () => {
+        runHostCommand("host-command-block-directive", () => {
           coreRef.current?.applyCustomBlockDirective(token);
         });
       },
       remove: () => {
         if (internalDocActive) return;
-        runLocalImeHostCommand("host-command-block-directive", () => {
+        runHostCommand("host-command-block-directive", () => {
           coreRef.current?.removeCustomBlockDirective();
         });
       },
       // BLOCK-INDENT-LEVELS1: 字下げを 1 段増やす / 減らす（apply / remove と同じ barrier を通す）。
       stepIndent: (direction: IndentStepDirection) => {
         if (internalDocActive) return;
-        const preparation = runLocalImeHostCommand("host-command-block-directive", () => {
+        const preparation = runHostCommand("host-command-block-directive", () => {
           coreRef.current?.stepCustomBlockIndent(direction);
         });
         if (preparation.status === "ready") syncCommandAvailability?.();
       },
       insertPageBreak: () => {
         if (internalDocActive) return;
-        runLocalImeHostCommand("host-command-block-directive", () => {
+        runHostCommand("host-command-block-directive", () => {
           coreRef.current?.insertPageBreak();
         });
       },
@@ -64,7 +64,7 @@ export function useBlockDirectiveCommands(
       },
       insertBlankPage: (count?: number) => {
         if (internalDocActive) return;
-        runLocalImeHostCommand("host-command-block-directive", () => {
+        runHostCommand("host-command-block-directive", () => {
           coreRef.current?.insertBlankPage(count);
         });
       },

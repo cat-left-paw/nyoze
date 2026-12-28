@@ -1,0 +1,8 @@
+/* PUBLICATION-EXPORT-S5a: 印刷のホストのページ。組んだページの箱を、ページの全面に並べる。 */
+html,
+body,
+#nyoze-print-viewport {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+}

@@ -326,4 +326,4 @@ author: 著者
 ## 関連ドキュメント
 
 - 操作説明: [MANUAL.md](../MANUAL.md)（文書メタデータ / Document Metadata、作品管理）
-- 改行ポリシー詳細: [line-break-policy-rules.md](../line-break-policy-rules.md)
+- 改行の扱い: [MANUAL.md](../MANUAL.md) の「Document Type と改行解釈」

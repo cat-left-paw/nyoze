@@ -11,7 +11,7 @@ import type {
   LogEntry,
   MarkdownDocumentOptions,
 } from "../../editor-core/types";
-import { resolveAutoTcyDigitRange } from "../../editor-core/features/autoTcy";
+import { resolveAutoTcyDigitRange } from "../../editor-core/io/autoTcy";
 import { setParagraphPlainFormalBehaviorRuntime } from "../../editor-core/features/paragraphPlainExperiments";
 import { allowInputSurfaceDocumentMutation } from "../../editor-core/features/inputSurface/documentAction";
 import type { FrontmatterFields } from "../../editor-core/io/frontmatter";
@@ -21,6 +21,7 @@ import {
   resolveFrontmatterWritingMode,
   resolveTypeDefaultWritingMode,
   resolveTypeDerivedLineBreakPolicy,
+  resolveEffectiveLineBreakPolicy,
 } from "../../editor-core/io/frontmatterDocumentSettings";
 import type { SavedFileStat } from "../utils/externalEditConflict";
 import type { InternalDocId } from "../internalDocs/internalDocIds";
@@ -36,7 +37,6 @@ import {
   DEFAULT_FRONTMATTER_SHOW_ROLE_LABELS,
   DEFAULT_FRONTMATTER_SHOW_TRANSLATORS,
   DEFAULT_FRONTMATTER_VISIBLE,
-  DEFAULT_EXPERIMENTAL_LOCAL_IME_ENABLED,
   DEFAULT_LINE_BREAK_POLICY,
   DEFAULT_MACOS_ARROW_SCROLL_CLAMP_ENABLED,
   DEFAULT_PSEUDO_CARET_BLINK_ENABLED,
@@ -95,7 +95,6 @@ import {
   normalizePseudoCaretThickness,
 } from "../../settings/pseudoCaretSettings";
 import { normalizeNoteAnchorNoticeConfirmed } from "../../settings/noteAnchorSettings";
-import { resolveExperimentalLocalImeEnabledSetting } from "../../settings/localImeExperimentalPreviewSettings";
 import { useExperimentalInputSurfacePreeditDisplaySetting } from "./useExperimentalInputSurfacePreeditDisplaySetting";
 import { normalizeUiLanguageMode } from "../../settings/uiLanguageMode";
 import { normalizeTheme } from "../../settings/themeUtils";
@@ -311,6 +310,11 @@ export type EditorTab = {
   internalDocId?: InternalDocId;
   /** Locale bundle for shortcut-reference tab only (which static MD is shown). */
   internalShortcutBundleKey?: "ja" | "en";
+  /**
+   * RECOVERY-RESTORE1: 元のファイルが見つからない控えを無題として開いた時の、元のパス。
+   * 「名前を付けて保存」の最初の候補（`defaultPath`）にだけ使う。保存先・許可・未保存の判定に使わない。
+   */
+  saveAsHint?: string;
 };
 
 export type ActiveTabPatch = Partial<
@@ -338,6 +342,7 @@ export type ActiveTabPatch = Partial<
     | "sourceModeTopOffset"
     | "internalDocId"
     | "internalShortcutBundleKey"
+    | "saveAsHint"
   >
 >;
 
@@ -373,17 +378,8 @@ function clampNumber(value: number, min: number, max: number): number {
 function resolveEffectiveLineBreakPolicyForTab(
   tab: Pick<EditorTab, "frontmatterFields" | "lineBreakPolicy">,
 ): LineBreakPolicy {
-  const fmPolicy = tab.frontmatterFields.nyozeLineBreakPolicy;
-  if (fmPolicy === "obsidian-paragraph" || fmPolicy === "commonmark-strict") {
-    return fmPolicy;
-  }
-  const typeDerivedPolicy = resolveTypeDerivedLineBreakPolicy(
-    resolveDocumentType(tab.frontmatterFields),
-  );
-  if (typeDerivedPolicy) {
-    return typeDerivedPolicy;
-  }
-  return tab.lineBreakPolicy;
+  // PUBLICATION-EXPORT-S1: 外部出力の章と同じ関数で決める。
+  return resolveEffectiveLineBreakPolicy(tab.frontmatterFields, tab.lineBreakPolicy);
 }
 
 function resolveLineBreakPolicyLockReasonForTab(
@@ -628,6 +624,7 @@ type UseAppUiStateOptions = {
 };
 
 export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDeferredCoreUiSnapshot }: UseAppUiStateOptions) {
+  const recoveryRef = useRef<import('./useRecoverySnapshots').RecoveryPlanner | null>(null);
   // Logs have no rendered consumer. Retain the diagnostic history without
   // scheduling an App render for every keydown / selectionUpdate.
   const logsRef = useRef<LogEntry[]>([]);
@@ -706,6 +703,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
       },
     ) => {
       if (open) {
+        recoveryRef.current?.openingSettings();
         setDisplaySettingsExpandSectionKey(options?.expandSection ?? null);
       } else {
         clearLineBreakPolicyNotice();
@@ -769,10 +767,14 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   const setActiveTabId = useCallback((id: string) => {
     activeTabIdRef.current = id;
     _setActiveTabId(id);
+    recoveryRef.current?.editorReady();
   }, []);
   const setFullPlainEditActive = useCallback((active: boolean) => {
     if (active) documentIdentity.openSource(activeTabIdRef.current);
-    else documentIdentity.closeSource();
+    else if (documentIdentity.readSource()) {
+      documentIdentity.closeSource();
+      recoveryRef.current?.sourceExited();
+    }
     _setFullPlainEditActive(active);
   }, [documentIdentity]);
   const lineBreakPolicyApplyInProgressRef = useRef(false);
@@ -918,9 +920,6 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   const [pseudoCaretBlinkEnabled, _setPseudoCaretBlinkEnabled] =
     useState<boolean>(() => DEFAULT_PSEUDO_CARET_BLINK_ENABLED);
 
-  /** PUBLIC-ENTRY1: strategy-neutral product opt-in. Load前も必ずOFF。 */
-  const [experimentalLocalImeEnabled, _setExperimentalLocalImeEnabled] =
-    useState<boolean>(() => DEFAULT_EXPERIMENTAL_LOCAL_IME_ENABLED);
   const preeditDisplaySetting = useExperimentalInputSurfacePreeditDisplaySetting(); // PIS-S10-PREEDIT-DISPLAY1
 
   // 付箋 (Task 3A-3): 初回説明の確認済みフラグ。設定 UI なし。
@@ -1189,16 +1188,6 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
           normalizePseudoCaretBlinkEnabled(settings.pseudoCaretBlinkEnabled),
         );
       }
-      const localImeSetting = resolveExperimentalLocalImeEnabledSetting({
-        currentPresent: Object.prototype.hasOwnProperty.call(
-          settings,
-          "experimentalLocalImeEnabled",
-        ),
-        currentValue: settings.experimentalLocalImeEnabled,
-        legacyParagraphOverlayValue:
-          settings.experimentalLocalImeParagraphOverlayEnabled,
-      });
-      _setExperimentalLocalImeEnabled(localImeSetting.enabled);
       if (settings.noteAnchorNoticeConfirmed !== undefined) {
         _setNoteAnchorNoticeConfirmed(
           normalizeNoteAnchorNoticeConfirmed(settings.noteAnchorNoticeConfirmed),
@@ -1622,11 +1611,9 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
     });
   }, [settingsSyncReady, pseudoCaretEnabled, pseudoCaretThickness, pseudoCaretBlinkEnabled]);
 
-  // RETIRE1: strategy-neutral opt-in persistence. storage strips the legacy key.
-  useEffect(() => {
-    if (!settingsSyncReady) return;
-    void patchSettingsJson({ experimentalLocalImeEnabled });
-  }, [settingsSyncReady, experimentalLocalImeEnabled]);
+  // LOCAL-WINDOW-RETIRE1: 旧設定`experimentalLocalImeEnabled`は、アプリが読まず・書かない（利用者のファイルの値は、
+  // `patchSettingsJson`のmergeで消えも変わりもしない）。旧`experimentalLocalImeParagraphOverlayEnabled`の移行は
+  // storageの書き込みの境界（`migrateExperimentalLocalImeSettingForWrite`）にそのまま残る。
 
   // 付箋 (Task 3A-3): 初回説明の確認済みフラグ persistence.
   useEffect(() => {
@@ -1664,11 +1651,6 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
     ) {
       coreRef.current?.setParagraphPlainMode(false);
       setParagraphPlainModeActive(false);
-      // LOCAL-WINDOW-PACKAGED-REARM-POLISH1: `--editor-writing-mode` を実際に書いた
-      // この同期点が writing-mode 切替の完了 authority である（React state の変化でも、
-      // viewport 復元用の rAF×2 でもない）。保持している bounded token が無ければ
-      // 何も起きないので、initial load / 起動直後の既定方向反映は Start 0 のまま。
-      coreRef.current?.completeLocalImeLocalWindowTransition("writing-mode");
     }
     prevEffectiveWritingModeRef.current = effectiveWritingMode;
   }, [effectiveWritingMode, coreRef]);
@@ -1913,6 +1895,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   const recalcDirtyFromCore = useCallback(() => {
     const currentMarkdown = coreRef.current?.peekMarkdown();
     if (currentMarkdown === undefined) return;
+    recoveryRef.current?.fullSync(currentMarkdown);
     setTabs((prev) => {
       const activeId = activeTabIdRef.current;
       const activeTab = prev.find((tab) => tab.id === activeId);
@@ -1948,6 +1931,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
           core.setLineBreakPolicy(nextEffective);
           core.applyLineBreakPolicyNow(nextEffective);
           const afterMarkdown = core.saveMarkdown();
+          recoveryRef.current?.fullSync(afterMarkdown);
           const changed = beforeMarkdown !== afterMarkdown;
           const dirtyAfter = dirtyBefore || changed;
           if (nextEffective === "commonmark-strict") {
@@ -2137,6 +2121,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
 
   const handleFullPlainEditChange = useCallback(
     (value: string) => {
+      recoveryRef.current?.draftChanged();
       if (fullPlainEditError) setFullPlainEditError("");
       setTabs((prev) => {
         const activeId = activeTabIdRef.current;
@@ -2447,17 +2432,6 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   const setPseudoCaretEnabled = useCallback((value: boolean) => {
     _setPseudoCaretEnabled(normalizePseudoCaretEnabled(value));
   }, []);
-
-  /**
-   * P3-EXP1: Experimental Preview の opt-in。**ON→OFF の barrier 調停は
-   * `useLocalImeExperimentalPreview` 側が行う**ので、ここは値の正規化と保存だけ。
-   */
-  const setExperimentalLocalImeEnabled = useCallback(
-    (value: boolean) => {
-      _setExperimentalLocalImeEnabled(value === true);
-    },
-    [],
-  );
 
   const setPseudoCaretThickness = useCallback((value: number) => {
     _setPseudoCaretThickness(normalizePseudoCaretThickness(value));
@@ -2937,7 +2911,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
     reorderTab,
     patchActiveTab,
     markDirtyFalse,
-    readTabs, readActiveTabId, documentIdentity,
+    readTabs, readActiveTabId, documentIdentity, recoveryRef,
     markDirtyFalseForTab,
     recalcDirtyFromCore,
     setSuppressNextDirty,
@@ -3031,8 +3005,6 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
     setPseudoCaretThickness,
     pseudoCaretBlinkEnabled,
     setPseudoCaretBlinkEnabled,
-    experimentalLocalImeEnabled,
-    setExperimentalLocalImeEnabled,
     ...preeditDisplaySetting,
     noteAnchorNoticeConfirmed,
     setNoteAnchorNoticeConfirmed,

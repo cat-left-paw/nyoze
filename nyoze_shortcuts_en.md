@@ -14,7 +14,7 @@ In this list, use `Cmd` on macOS and `Ctrl` on Windows / Linux.
 
 The behavior of `Enter` and `Shift + Enter` depends on the Document Type.
 
-> You can set the Document Type in the Document Settings panel on the right.  
+> You can set the Document Type in the Document Metadata panel on the right.  
 > You can also change it by editing the frontmatter directly in Source Mode.
 
 #### Article Mode
@@ -42,7 +42,7 @@ Novel Mode is designed for writing prose line by line, like a manuscript.
 
 Inside structured blocks such as lists or blockquotes, `Shift + Enter` may be handled as a hard break.
 
-If Japanese IME input rarely becomes stuck just after ruby text or explicit TCY, press `Escape` to discard the unconfirmed input and return to normal editing.
+With the previous input method, if Japanese IME input rarely becomes stuck just after ruby text or explicit TCY, press `Escape` to discard the unconfirmed input and return to normal editing.
 
 ### Formatting and Editing
 
@@ -54,7 +54,7 @@ If Japanese IME input rarely becomes stuck just after ruby text or explicit TCY,
 - `Cmd/Ctrl + Shift + C` — Clear formatting
 - `Cmd/Ctrl + Shift + M` — Apply Markdown in this paragraph (turns notation left as symbols, such as `**bold**`, ruby, or links, into the display you get after saving and reopening)
 - `Cmd/Ctrl + Z` — Undo
-- `Cmd/Ctrl + Shift + Z` — Redo
+- `Cmd/Ctrl + Shift + Z` — Redo (`Ctrl + Y` also works on Windows / Linux)
 
 ### Headings
 
@@ -113,7 +113,7 @@ These shortcuts do not run outside a list, during IME composition, or in Paragra
 - `PageUp` — Move one page back and keep the caret in the visible area
 - `PageDown` — Move one page forward and keep the caret in the visible area
 
-Modified shortcuts such as `Shift + Home` use the browser’s default behavior.  
+Hold `Shift` with these keys to select up to the destination (with the previous input method, modified shortcuts use the browser’s default behavior).  
 During IME composition, Nyoze leaves these keys to the default behavior.
 
 ### Search and Replace
@@ -128,6 +128,8 @@ Inside the search bar:
 - `Escape` — Close the search bar
 
 In the search and replace fields, pressing `Enter` to confirm IME text does not trigger search or replace.
+
+Replace is not available in Paragraph Plain / Source Mode.
 
 ---
 
@@ -164,7 +166,7 @@ Horizontal writing:
 - `Enter` — Standard textarea behavior
 - `Shift + Enter` — Standard textarea behavior
 - `Backspace` — Standard textarea behavior
-- Arrow keys — Standard textarea behavior
+- Arrow keys — Standard textarea behavior. At the beginning or end of the block, the same keys as in paragraph / heading blocks move to the adjacent block
 - `Cmd/Ctrl + Alt/Option + P` — Commit changes and leave Paragraph Plain mode
 - `Escape` — Commit changes and leave Paragraph Plain mode
 
@@ -174,8 +176,10 @@ Horizontal writing:
 
 In Source Mode, the entire document is edited as Markdown source.
 
-- `Cmd/Ctrl + F` — Search
-- `Cmd/Ctrl + H` — Search and replace
+- `Cmd/Ctrl + Enter` — Apply changes and return to normal editing
+- `Escape` — **Discard** changes and return to normal editing (no confirmation is shown)
+- `Cmd/Ctrl + F` — Open the search bar
+- `Cmd/Ctrl + H` — Open search and replace (Replace is not available in Source Mode; return to normal editing first)
 - `Cmd/Ctrl + Alt/Option + ,` — Toggle the left pane
 - `Cmd/Ctrl + Alt/Option + .` — Toggle the right pane
 
@@ -216,6 +220,24 @@ The mouse wheel and the trackpad also move pages over the reading surface (one p
 When the bottom page scrubber has focus, use the left and right arrow keys to move one page at a time, and `Home` / `End` to move to the first / last page. The up and down arrow keys are also available in vertical writing.
 
 Press `Escape` to close menus such as Settings, Theme, Page Transition, and Outline.
+
+---
+
+## Export Preview
+
+In the preview window for exporting to PDF, EPUB, or Web Book, use the following keys to move between pages.
+
+- `PageDown` / `Space` — Next page
+- `PageUp` / `Shift + Space` — Previous page
+- `Home` — First page
+- `End` — Last page
+- Horizontal writing: `ArrowLeft` moves to the previous page and `ArrowRight` moves to the next page
+- Vertical writing: `ArrowLeft` moves to the next page and `ArrowRight` moves to the previous page
+- When a PDF is shown with `Fit`: `ArrowUp` moves to the previous page and `ArrowDown` moves to the next page
+
+On the EPUB tab, these keys work in the page view. On the Web Book tab, use the Web Book keys below. When an input or selection field in the settings has focus, the keys work on that field.
+
+When the `PDF` / `EPUB` / `Web Book` tabs at the top have focus, use the left and right arrow keys to switch formats.
 
 ---
 

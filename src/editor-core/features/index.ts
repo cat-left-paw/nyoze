@@ -1,5 +1,4 @@
 export { clearStoredMarksAtBoundary } from './boundaryGuard'
-export { resolveAutoTcyDigitRange } from './autoTcy'
 export { createAutoTcyRuntimeController } from './autoTcyRuntimeController'
 export {
   resolveChecklistClickPos,
@@ -10,13 +9,13 @@ export { createEditorClickHandler } from './clickCommandHandler'
 export {
   captureHeadingFoldTarget,
   resolveHeadingFoldTarget,
-} from './localImeHeadingFoldTarget'
-export type { HeadingFoldTargetIdentity } from './localImeHeadingFoldTarget'
+} from './headingFoldTarget'
+export type { HeadingFoldTargetIdentity } from './headingFoldTarget'
 export {
-  LOCAL_IME_HEADING_FOLD_HANDOFF_REASON,
-  runLocalImeHeadingFoldHandoff,
-} from './localImeHeadingFoldHandoff'
-export type { LocalImeHeadingFoldHandoffResult } from './localImeHeadingFoldHandoff'
+  HEADING_FOLD_HANDOFF_REASON,
+  runHeadingFoldHandoff,
+} from './headingFoldHandoff'
+export type { HeadingFoldHandoffResult } from './headingFoldHandoff'
 export {
   classifyEditorWidgetClickIntent,
   commitEditorWidgetClickIntent,
@@ -117,6 +116,8 @@ export { handleNoteAnchorDeleteKey, wouldDeleteNoteAnchorWithKey } from './noteA
 export { registerNoteAnchorProtectionNoticeSink, notifyNoteAnchorProtection, registerNoteAnchorEditDetachListener, notifyNoteAnchorsDetachedByEdit } from './noteAnchorProtectionNotice'
 export type { NoteAnchorProtectionNoticeKind } from './noteAnchorProtectionNotice'
 export { registerInlineMarkInputRuleNoticeSink } from './inlineMarkInputRuleNotice'
+export { notifyEditorAction, registerEditorActionNoticeSink } from './editorActionNotice'
+export { registerHeadingUnfoldSink } from './headingFoldKeyGuard'
 export type { InlineMarkInputRuleNoticeReason } from './inlineMarkInputRules'
 export { createCompositionEventHandlers } from './compositionHandlers'
 export { bindEditorDomEvents } from './domEventBindings'
@@ -180,7 +181,6 @@ export {
   scrollEditorSurfaceToRatio,
 } from './viewportAnchor'
 export { createSearchController } from './searchController'
-export { createLocalImePseudoCaretSlotAttachCallbacks } from './localImePseudoCaretWiring'
 export { createBasicCommandsController } from './basicCommandsController'
 export {
   applyObsidianParagraphBlockquoteTransform,
@@ -198,17 +198,18 @@ export {
 } from './searchReplace'
 export type { SearchMatch } from './searchReplace'
 export { createVisualFocusCurrentLineController } from './visualFocusCurrentLine'
+export { createVisualFocusDisplay } from './visualFocusDisplay'
 export { createPseudoCaretController } from './pseudoCaretController'
 export type { PseudoCaretControllerHandle } from './pseudoCaretController'
-export { createLocalImeIntegration } from './localImeIntegration'
+export { createEditorInstrumentation } from './editorInstrumentation'
 export {
   allocateSearchCloseFocusRestoreCoreInstanceId,
   classifySearchCloseFocusOwner,
   emitSearchCloseFocusTraceForTest,
   nextSearchCloseFocusRestoreEpoch,
   resolveSearchCloseFocusRestore,
-} from './localImeSearchCloseFocusRestore'
-export type { SearchCloseFocusRestoreToken } from './localImeSearchCloseFocusRestore'
+} from './searchCloseFocusRestore'
+export type { SearchCloseFocusRestoreToken } from './searchCloseFocusRestore'
 export {
   isEditingFocusHandoffAllowed,
   isEditingFocusVacant,
@@ -216,55 +217,43 @@ export {
 } from './editingFocusOwnerRestore'
 export type {
   EditingFocusRestoreDecision,
-  EditingFocusRestoreLive,
   EditingFocusVacancyNode,
 } from './editingFocusOwnerRestore'
-export { isProseMirrorHistoryTransaction } from './localImeHistoryTransaction'
-export { createLocalImeHostTransactionNotifier } from './localImeHostTransactionNotice'
-export { createLocalImeHostInputDomWiring } from './localImeHostInputDomWiring'
+export { createHostTransactionNotifier } from './hostTransactionNotifier'
 export { scheduleMacosArrowScrollClampForView } from './macosArrowScrollClampForView'
-export { createBareArrowNavigationDisplayHandoff } from './bareArrowNavigationDisplayHandoff'
-export { notifyLocalImeHomeEndNavigationHandoff } from './localImeHomeEndNavigationHandoff'
-export { notifyLocalImePageUpDownNavigationHandoff } from './localImePageUpDownNavigationHandoff'
-export { createLocalImeNavigationHandoffCallbacks } from './localImeNavigationHandoffWiring'
-export {
-  prepareLocalImePageUpDownHandoff,
-  runLocalImePageUpDownCommand,
-} from './localImePageUpDownCommandAdapter'
 export {
   classifyEditorMarkShortcut,
-  editorMarkShortcutToLocalImeOperation,
-  localImeOperationToEditorMarkShortcut,
+  editorMarkShortcutToCommandOperation,
+  commandOperationToEditorMarkShortcut,
 } from './editorMarkShortcutClassification'
 export {
   classifyEditorBlockStructureShortcut,
-  editorBlockStructureShortcutToLocalImeOperation,
-  localImeOperationToEditorBlockStructureShortcut,
-  isLocalImeBlockStructureOperation,
+  editorBlockStructureShortcutToCommandOperation,
+  commandOperationToEditorBlockStructureShortcut,
+  isBlockStructureCommandOperation,
 } from './editorBlockStructureShortcutClassification'
 export { applyClearFormatMarksAndTcy } from './clearFormatCommand'
 export { runEditorMarkToggleCommand } from './editorMarkToggleCommand'
 export type {
   EditorBlockStructureShortcutName,
-  LocalImeBlockStructureOperation,
+  BlockStructureCommandOperation,
 } from './editorBlockStructureShortcutClassification'
 export {
-  isLocalImeEditMenuOperation,
+  isEditMenuOperation,
   shouldFallBackToNormalEditingForEditMenuCommand,
-} from './localImeEditMenuCommandState'
+} from './editMenuCommandState'
 export type {
-  LocalImeEditMenuBlockedReason,
-  LocalImeEditMenuCommandResult,
-  LocalImeEditMenuOperation,
-} from './localImeEditMenuCommandState'
-export { notifyLocalImePointerSelectionHandoff } from './localImePointerSelectionHandoff'
+  EditMenuBlockedReason,
+  EditMenuCommandResult,
+  EditMenuOperation,
+} from './editMenuCommandState'
 export type { EditorMarkShortcutName } from './editorMarkShortcutClassification'
 export { createInputSurfaceIntegration, isInputSurfaceCapable, isInputSurfacePathActive } from './inputSurface/inputSurfaceIntegration'
 // EDITOR-PARAGRAPH-REPARSE1: 段落を離れたとき・コマンドで、その段落の記法を読み直す（読み直してよい場面の port と、明示のコマンド）。
 export { createParagraphReparsePort, runParagraphReparseCommand, canReparseParagraphAtSelection } from './paragraphReparse/reparseCommand'
 export { getInputSurfaceNoticeSnapshot } from './inputSurface/documentAction'
 export { connectLazyInputSurface } from './inputSurface/inputPathController'
-export { selectSinglePseudoCaretExternalGeometrySource } from './localImePseudoCaretGeometrySource'
+export { selectSinglePseudoCaretExternalGeometrySource } from './pseudoCaretExternalSource'
 export { createInputSurfaceDisplayCallbacks } from './inputSurface/pseudoCaretWiring'
 export { getInputSurfaceFocusPort } from './inputSurface/focusOwner'
 export { registerInputRestrictionNoticeSink } from './inputSurface/inputRestrictionNotice'

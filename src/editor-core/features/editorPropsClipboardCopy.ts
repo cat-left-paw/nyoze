@@ -3,6 +3,7 @@ import { serializeClipboardSliceToPlainText } from '../io/clipboardSlicePlainTex
 import { stripNoteAnchorsFromSlice } from './clipboardNoteAnchorStrip'
 import { markNyozeClipboardDom } from './clipboardInternalMark'
 import { canRestoreSliceFromHtml } from './clipboardNodeCodec'
+import { preparePasteSelection } from './inlineContainerEdge'
 import { selectionTouchesNoteAnchor } from './noteAnchorProtection'
 import { notifyNoteAnchorProtection } from './noteAnchorProtectionNotice'
 
@@ -65,7 +66,18 @@ export function handleEditorClipboardCopyOrCut(view: EditorView, event: Event): 
   return true
 }
 
+/**
+ * RELEASE-FIX1-C C6: 貼り付けの前に、選択の端をルビ・縦中横の端の内側から外側へ直す。貼り付けそのものは処理しない。
+ * ProseMirror（`runCustomHandler`）と新しい入力方式（`hostOwner.ts` の `handleClipboardPaste`）は、どちらも貼り付ける
+ * 内容を読む前に、この handler を最初に呼ぶ。
+ */
+function prepareEditorPasteSelection(view: EditorView): boolean {
+  preparePasteSelection(view)
+  return false
+}
+
 export const editorClipboardCopyCutDOMHandlers = {
   copy: handleEditorClipboardCopyOrCut,
   cut: handleEditorClipboardCopyOrCut,
+  paste: prepareEditorPasteSelection,
 } as const

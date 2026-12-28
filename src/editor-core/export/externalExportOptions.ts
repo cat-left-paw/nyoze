@@ -17,7 +17,7 @@ import {
   DEFAULT_AUTO_TCY_NUMBERS_ONLY,
   resolveAutoTcyDigitRange,
   resolveAutoTcyNumbersOnly,
-} from '../features/autoTcy'
+} from '../io/autoTcy'
 
 export type ExternalExportOptions = {
   /** 自動 TCY を LeME / でんでん向けの `^...^` として出力するか。既定は反映しない。 */

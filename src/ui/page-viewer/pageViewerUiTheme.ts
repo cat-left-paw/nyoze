@@ -68,10 +68,6 @@ export const PAGE_VIEWER_UI_THEME_CSS_VAR_MAP: Record<keyof PageViewerUiThemeSna
   separator: '--border-divider',
 }
 
-const PAGE_VIEWER_UI_THEME_FIELDS = Object.keys(
-  PAGE_VIEWER_UI_THEME_CSS_VAR_MAP,
-) as (keyof PageViewerUiThemeSnapshot)[]
-
 /**
  * main window の `getComputedStyle(document.documentElement)` から、この
  * window が必要とする token 値だけを読み取る。DOM に直接触れず、
@@ -84,9 +80,20 @@ const PAGE_VIEWER_UI_THEME_FIELDS = Object.keys(
 export function capturePageViewerUiThemeSnapshot(
   readCssVar: (cssVarName: string) => string,
 ): PageViewerUiThemeSnapshot {
-  const snapshot = {} as PageViewerUiThemeSnapshot
-  for (const field of PAGE_VIEWER_UI_THEME_FIELDS) {
-    snapshot[field] = readCssVar(PAGE_VIEWER_UI_THEME_CSS_VAR_MAP[field]).trim()
+  return captureUiThemeTokens(PAGE_VIEWER_UI_THEME_CSS_VAR_MAP, readCssVar)
+}
+
+/**
+ * PUBLICATION-EXPORT-PV-1c: 対応表（field → CSS custom property の名前）の値を読む共通の部品。ページビューアと PDF の
+ * プレビュー（`exportPreviewUiTheme.ts`）が、対応表だけを変えて使う（読み方を第二に書かない）。
+ */
+export function captureUiThemeTokens<K extends string>(
+  map: Readonly<Record<K, string>>,
+  readCssVar: (cssVarName: string) => string,
+): Record<K, string> {
+  const snapshot = {} as Record<K, string>
+  for (const field of Object.keys(map) as K[]) {
+    snapshot[field] = readCssVar(map[field]).trim()
   }
   return snapshot
 }
@@ -129,9 +136,21 @@ export function validatePageViewerUiThemeSnapshot(
   value: unknown,
 ): PageViewerUiThemeSnapshot | undefined | null {
   if (value === undefined) return undefined
+  return validateUiThemeTokens(PAGE_VIEWER_UI_THEME_CSS_VAR_MAP, value)
+}
+
+/**
+ * PUBLICATION-EXPORT-PV-1c: 対応表の field の値を、ページビューアと同じ許可リストで検査する共通の部品。どれかの field が
+ * 無い・不正なら全体を `null`。対応表に無い key の扱い（拒否するか）は呼び出し側が決める（ページビューアは読まないだけ、
+ * PDF のプレビューは開く要求の検査で拒否する）。
+ */
+export function validateUiThemeTokens<K extends string>(
+  map: Readonly<Record<K, string>>,
+  value: unknown,
+): Record<K, string> | null {
   if (!isPlainObject(value)) return null
-  const result = {} as PageViewerUiThemeSnapshot
-  for (const field of PAGE_VIEWER_UI_THEME_FIELDS) {
+  const result = {} as Record<K, string>
+  for (const field of Object.keys(map) as K[]) {
     const validated = validateUiThemeToken(value[field])
     if (validated === null) return null
     result[field] = validated

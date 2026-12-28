@@ -81,8 +81,17 @@ import {
 import { DEFAULT_WEB_BOOK_OUTPUT_PROFILE, materializeWebBookTemplate } from "../src/editor-core/export/webBookAssetPlan";
 import type { WebBookAssetFailure } from "../src/editor-core/export/webBookAssetPlan";
 import { packageAssetUrlByRefId, webBookPackageWriteErrorMessage, writeWebBookPackage } from "./webBookPackageWrite";
+import { parseBookEpubExportOptions, type BookEpubExportOptions } from "./epubExportOptions";
+import { parseBookPdfExportOptions, type BookPdfExportOptions } from "./pdfExportOptions";
+import type { BookExportChapterInput } from "../src/editor-core/export/bookExportAssembly";
+import type { PublicationEpubCoverFailureReason, PublicationEpubWarning } from "./publicationEpubBuild";
+import type { EpubInvalidCharacterReport } from "./publicationExportOperation";
 
-export type BookExportFormat = "leme" | "denden" | "aozora" | "webBook";
+/**
+ * `'epub'`（PUBLICATION-EXPORT-S4b）は `publicationExportOperation.ts` の `runBookEpubExportOperation`、`'pdf'`（S5b）は
+ * `publicationPdfExportOperation.ts` の `runBookPdfExportOperation` が書き出す。
+ */
+export type BookExportFormat = "leme" | "denden" | "aozora" | "webBook" | "epub" | "pdf";
 
 export type BookExportSelector = BookExportBookSelector;
 
@@ -113,6 +122,10 @@ export type BookExportRequest = {
     autoTcySnapshot?: WebBookAutoTcySnapshot;
     /** WB-IMG-3A: UX-only soft capacity ack for this attempt. Never bypasses hard limits. */
     capacityWarningsAcknowledged?: boolean;
+    /** `format: 'epub'` のときだけ（必須）。設定と、書字方向・表紙の token。 */
+    epub?: BookEpubExportOptions;
+    /** `format: 'pdf'` のときだけ（必須。S5b）。設定と、書字方向・表示設定の写し。 */
+    pdf?: BookPdfExportOptions;
   };
 };
 
@@ -178,6 +191,8 @@ export type BookExportIpcResult =
       backupWarning?: string;
       conversionWarnings: BookExportConversionWarning[];
       chapterLoadWarnings: BookExportChapterLoadWarning[];
+      /** `format: 'epub'` のときだけ。 */
+      epubWarnings?: readonly PublicationEpubWarning[];
     }
   | { kind: "canceled" }
   | {
@@ -192,7 +207,12 @@ export type BookExportIpcResult =
   | BookExportHtmlTooLarge
   | BookExportNeedsCapacityConfirm
   | { kind: "validation-failed"; errorMessage: string }
-  | { kind: "not-in-project" };
+  | { kind: "not-in-project" }
+  // `format: 'epub'` だけの失敗（PUBLICATION-EXPORT-S4b）。
+  | { kind: "cover-invalid"; reason: PublicationEpubCoverFailureReason }
+  | { kind: "cover-unavailable" }
+  | { kind: "self-check-failed"; invalidCharacters: readonly EpubInvalidCharacterReport[] }
+  | { kind: "internal-error" };
 
 export type BookExportOperationDeps = {
   createBackupBeforeOverwrite: (filePath: string) => Promise<void>;
@@ -230,6 +250,8 @@ const FORMAT_FALLBACK_BASENAME: Record<BookExportFormat, string> = {
   denden: "nyoze-book-export-denden.md",
   aozora: "nyoze-book-export-aozora.txt",
   webBook: "nyoze-book-export-web-book.html",
+  epub: "nyoze-book-export.epub",
+  pdf: "nyoze-book-export.pdf",
 };
 
 const FORMAT_SUFFIX: Record<BookExportFormat, string> = {
@@ -237,6 +259,8 @@ const FORMAT_SUFFIX: Record<BookExportFormat, string> = {
   denden: "-denden.md",
   leme: "-leme.md",
   webBook: "-web-book.html",
+  epub: ".epub",
+  pdf: ".pdf",
 };
 
 /**
@@ -289,7 +313,7 @@ function parseBookExportSelector(raw: unknown): BookExportSelector | null {
 }
 
 function parseBookExportFormat(raw: unknown): BookExportFormat | null {
-  if (raw === "leme" || raw === "denden" || raw === "aozora" || raw === "webBook") return raw;
+  if (raw === "leme" || raw === "denden" || raw === "aozora" || raw === "webBook" || raw === "epub" || raw === "pdf") return raw;
   return null;
 }
 
@@ -410,6 +434,31 @@ function parseWebBookAutoTcySnapshot(raw: unknown): WebBookAutoTcySnapshot | nul
   }
 }
 
+/** Book の Web Book の 3 つの写し（表示設定の色・見出しの組・縦中横）。 */
+export type BookWebBookSnapshots = {
+  authorPaletteSnapshot: WebBookPaletteSnapshot;
+  typographySnapshot: WebBookTypographySnapshot;
+  autoTcySnapshot: WebBookAutoTcySnapshot;
+};
+
+/**
+ * Book の Web Book の 3 つの写しを検査する（`parseBookExportIpcPayload` の Web Book の検査そのもの。1 つでも違えば `null`）。
+ * PUBLICATION-EXPORT-PV-4a2: プレビューの Book を開く要求の Web Book の値も、この関数で検査する（第二の検査を書かない）。
+ */
+export function parseBookWebBookSnapshots(raw: {
+  authorPaletteSnapshot?: unknown;
+  typographySnapshot?: unknown;
+  autoTcySnapshot?: unknown;
+}): BookWebBookSnapshots | null {
+  const authorPaletteSnapshot = parseWebBookPaletteSnapshot(raw.authorPaletteSnapshot);
+  if (!authorPaletteSnapshot) return null;
+  const typographySnapshot = parseWebBookTypographySnapshot(raw.typographySnapshot);
+  if (!typographySnapshot) return null;
+  const autoTcySnapshot = parseWebBookAutoTcySnapshot(raw.autoTcySnapshot);
+  if (!autoTcySnapshot) return null;
+  return { authorPaletteSnapshot, typographySnapshot, autoTcySnapshot };
+}
+
 /**
  * LeME / でんでん / 青空文庫風の Book 全体 export 専用 option。on/off の boolean
  * だけを受け取り、`bookInfo` / `chapterInfos` 本体は受け取らない
@@ -451,12 +500,30 @@ function parseBookExportConversionOptions(
     options.capacityWarningsAcknowledged = true;
   }
   if (format === "webBook") {
-    const paletteSnapshot = parseWebBookPaletteSnapshot(raw.authorPaletteSnapshot);
-    if (!paletteSnapshot) return undefined;
-    options.authorPaletteSnapshot = paletteSnapshot;
-    const typographySnapshot = parseWebBookTypographySnapshot(raw.typographySnapshot);
-    if (!typographySnapshot) return undefined;
-    options.typographySnapshot = typographySnapshot;
+    const snapshots = parseBookWebBookSnapshots(raw);
+    if (!snapshots) return undefined;
+    options.authorPaletteSnapshot = snapshots.authorPaletteSnapshot;
+    options.typographySnapshot = snapshots.typographySnapshot;
+    options.autoTcySnapshot = snapshots.autoTcySnapshot;
+  }
+  if (format === "epub") {
+    // EPUB: 設定（`epub`）・自動の縦中横の写し・アプリの既定の改行の方式は必須。知らない key・型の違う値は
+    // 拒否する（黙って落とさない。方式の送り忘れを `obsidian-paragraph` で埋めない。D16）。
+    if (!lineBreakPolicy) return undefined;
+    const epub = parseBookEpubExportOptions(raw.epub);
+    if (!epub) return undefined;
+    options.epub = epub;
+    const autoTcySnapshot = parseWebBookAutoTcySnapshot(raw.autoTcySnapshot);
+    if (!autoTcySnapshot) return undefined;
+    options.autoTcySnapshot = autoTcySnapshot;
+  }
+  if (format === "pdf") {
+    // PDF（S5b）: EPUB と同じく、設定（`pdf`）・自動の縦中横の写し・アプリの既定の改行の方式は必須。知らない key・
+    // 型の違う値は拒否する（`parseBookPdfExportOptions`。黙って落とさない）。
+    if (!lineBreakPolicy) return undefined;
+    const pdf = parseBookPdfExportOptions(raw.pdf);
+    if (!pdf) return undefined;
+    options.pdf = pdf;
     const autoTcySnapshot = parseWebBookAutoTcySnapshot(raw.autoTcySnapshot);
     if (!autoTcySnapshot) return undefined;
     options.autoTcySnapshot = autoTcySnapshot;
@@ -479,6 +546,8 @@ export function parseBookExportIpcPayload(raw: unknown): ParsedBookExportIpcPayl
   ) {
     return null;
   }
+  if (format === "epub" && (!options?.epub || !options.autoTcySnapshot || !options.lineBreakPolicy)) return null;
+  if (format === "pdf" && (!options?.pdf || !options.autoTcySnapshot || !options.lineBreakPolicy)) return null;
   return {
     filePath,
     request: { selector, format, options },
@@ -494,6 +563,24 @@ function saveDialogOptionsForFormat(
       defaultPath,
       filters: [
         { name: "Text", extensions: ["txt"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    };
+  }
+  if (format === "pdf") {
+    return {
+      defaultPath,
+      filters: [
+        { name: "PDF", extensions: ["pdf"] },
+        { name: "All Files", extensions: ["*"] },
+      ],
+    };
+  }
+  if (format === "epub") {
+    return {
+      defaultPath,
+      filters: [
+        { name: "EPUB", extensions: ["epub"] },
         { name: "All Files", extensions: ["*"] },
       ],
     };
@@ -532,6 +619,131 @@ export function mapBookSummaryToHtmlDocumentInfo(book: BookExportBookSummary): H
     title: book.name,
     author: book.authors.length > 0 ? book.authors.join("、") : undefined,
     translator: undefined,
+  };
+}
+
+/**
+ * Book の章の画像の解決の文脈（WB-IMG-1）。各章のファイルのフォルダを基準に、project root を範囲にする。
+ * renderer からは何も受け取らず、読み込み済みの章の一覧から main が決める。画像の origin の `chapterId` は、
+ * 章の 0 始まりの番号の文字列。Web Book と EPUB（`publicationExportOperation.ts`）が同じ関数を使う。
+ */
+export function createBookChapterAssetOriginResolver(
+  projectRoot: string,
+  chapters: readonly Pick<BookExportChapterInput, "path" | "title">[],
+): ResolveWebBookAssetOriginContext {
+  const diskResolver = createRegistryDiskResolver(projectRoot);
+  const chapterBaseDirs = new Map<string, string | null>();
+  return (origin) => {
+    if (origin.kind !== "book-chapter") return null;
+    const idx = Number(origin.chapterId);
+    if (!Number.isInteger(idx) || idx < 0 || idx >= chapters.length) return null;
+    let baseDir = chapterBaseDirs.get(origin.chapterId);
+    if (baseDir === undefined) {
+      try {
+        const absolutePath = diskResolver.resolveAbsolutePath(chapters[idx].path);
+        baseDir = fs.realpathSync(path.dirname(absolutePath));
+      } catch {
+        baseDir = null;
+      }
+      chapterBaseDirs.set(origin.chapterId, baseDir);
+    }
+    if (baseDir === null) return null;
+    return {
+      baseDir,
+      allowedRoot: projectRoot,
+      originLabel: chapters[idx].title || `第${idx + 1}章`,
+    };
+  };
+}
+
+/** PV-4a2: `prepareBookWebBookFromChapters` の結果（読み込みの失敗は呼び出し側が先に扱う）。 */
+export type BookWebBookPrepareResult = Exclude<BookExportPrepareResult, { kind: "loader-failed" }>;
+
+/**
+ * 読み込み済みの章から Book の Web Book を作る（loader の後の conversion から容量の確認まで。Save dialog / write は行わない）。
+ *
+ * PUBLICATION-EXPORT-PV-4a2: 書き出し（`prepareBookExportContent` の webBook の枝）と、プレビューの窓の Book の Web Book のタブ
+ * （`exportPreviewWebBook.ts`）が、この 1 つの関数を使う（同じ順序・同じ値）。`chapters` は既定の読み込みと同じ本文だけの形
+ * （frontmatter を除いた形。`keepFrontmatter` で読んだ章は `toBookExportBodyChapters` で直してから渡す）。
+ */
+export function prepareBookWebBookFromChapters(
+  projectRoot: string,
+  book: BookExportBookSummary,
+  chapters: readonly BookExportChapterInput[],
+  chapterLoadWarnings: BookExportChapterLoadWarning[],
+  request: Pick<BookExportRequest, "options">,
+): BookWebBookPrepareResult {
+  const schema = getBookExportSchema();
+  const webBookOptions: WebBookExportOptions = {
+    ...request.options?.webBook,
+    title: book.name,
+  };
+  const converted = exportBookExportChaptersToWebBook(chapters, schema, {
+    ...request.options,
+    webBook: webBookOptions,
+    bookInfo: mapBookSummaryToHtmlDocumentInfo(book),
+  });
+  if (converted.kind !== "ok") {
+    return {
+      kind: "conversion-failed",
+      reason: "missing-chapters",
+      plan: converted.plan,
+      chapterLoadWarnings,
+    };
+  }
+
+  // WB-IMG-1: each chapter's own real file parent is the asset resolution
+  // base dir; the Project root (already resolved by the caller) is the
+  // containment boundary. renderer never supplies these — main derives
+  // them from the already-loaded, read-only chapter list.
+  let registry: ResolvedWebBookAssetRegistry = { assetByRefId: new Map(), assets: [] };
+  let largeImageWarnings: readonly WebBookResolvedLargeImageWarning[] = [];
+  if (converted.result.assetRequests.length > 0) {
+    const resolveOrigin = createBookChapterAssetOriginResolver(projectRoot, chapters);
+
+    const resolved = resolveWebBookAssets(converted.result.assetRequests, resolveOrigin);
+    if (!resolved.ok) {
+      return {
+        kind: "asset-error",
+        failures: resolved.failures,
+        chapterLoadWarnings,
+      };
+    }
+    registry = resolved.registry;
+    largeImageWarnings = resolved.largeImageWarnings;
+  }
+
+  const outputProfile = request.options?.webBook?.outputProfile ?? DEFAULT_WEB_BOOK_OUTPUT_PROFILE;
+  const html = materializeWebBookTemplate(
+    converted.result.template,
+    outputProfile === "package" ? packageAssetUrlByRefId(registry) : materializeWebBookDataUrls(registry),
+  );
+  const htmlByteLength = Buffer.byteLength(html, "utf8");
+  if (isSingleHtmlHardCapExceeded(outputProfile, htmlByteLength)) {
+    return { kind: "html-too-large", chapterLoadWarnings };
+  }
+
+  const capacity = evaluateWebBookCapacity({
+    profile: outputProfile,
+    htmlByteLength,
+    registry,
+    largeImages: largeImageWarnings,
+  });
+  if (capacity.needsSoftConfirm && request.options?.capacityWarningsAcknowledged !== true) {
+    return {
+      kind: "needs-capacity-confirm",
+      capacity,
+      chapterLoadWarnings,
+    };
+  }
+
+  return {
+    kind: "ok",
+    book,
+    text: html,
+    conversionWarnings: converted.result.warnings,
+    chapterLoadWarnings,
+    assetRegistry: registry,
   };
 }
 
@@ -615,101 +827,14 @@ export async function prepareBookExportContent(
         chapterLoadWarnings: loaded.warnings,
       };
     }
-    case "webBook": {
-      const webBookOptions: WebBookExportOptions = {
-        ...request.options?.webBook,
-        title: loaded.book.name,
-      };
-      const converted = exportBookExportChaptersToWebBook(chapters, schema, {
-        ...request.options,
-        webBook: webBookOptions,
-        bookInfo: mapBookSummaryToHtmlDocumentInfo(loaded.book),
-      });
-      if (converted.kind !== "ok") {
-        return {
-          kind: "conversion-failed",
-          reason: "missing-chapters",
-          plan: converted.plan,
-          chapterLoadWarnings: loaded.warnings,
-        };
-      }
-
-      // WB-IMG-1: each chapter's own real file parent is the asset resolution
-      // base dir; the Project root (already resolved by the caller) is the
-      // containment boundary. renderer never supplies these — main derives
-      // them from the already-loaded, read-only chapter list.
-      let registry: ResolvedWebBookAssetRegistry = { assetByRefId: new Map(), assets: [] };
-      let largeImageWarnings: readonly WebBookResolvedLargeImageWarning[] = [];
-      if (converted.result.assetRequests.length > 0) {
-        const diskResolver = createRegistryDiskResolver(projectRoot);
-        const chapterBaseDirs = new Map<string, string | null>();
-        const resolveOrigin: ResolveWebBookAssetOriginContext = (origin) => {
-          if (origin.kind !== "book-chapter") return null;
-          const idx = Number(origin.chapterId);
-          if (!Number.isInteger(idx) || idx < 0 || idx >= chapters.length) return null;
-          let baseDir = chapterBaseDirs.get(origin.chapterId);
-          if (baseDir === undefined) {
-            try {
-              const absolutePath = diskResolver.resolveAbsolutePath(chapters[idx].path);
-              baseDir = fs.realpathSync(path.dirname(absolutePath));
-            } catch {
-              baseDir = null;
-            }
-            chapterBaseDirs.set(origin.chapterId, baseDir);
-          }
-          if (baseDir === null) return null;
-          return {
-            baseDir,
-            allowedRoot: projectRoot,
-            originLabel: chapters[idx].title || `第${idx + 1}章`,
-          };
-        };
-
-        const resolved = resolveWebBookAssets(converted.result.assetRequests, resolveOrigin);
-        if (!resolved.ok) {
-          return {
-            kind: "asset-error",
-            failures: resolved.failures,
-            chapterLoadWarnings: loaded.warnings,
-          };
-        }
-        registry = resolved.registry;
-        largeImageWarnings = resolved.largeImageWarnings;
-      }
-
-      const outputProfile = request.options?.webBook?.outputProfile ?? DEFAULT_WEB_BOOK_OUTPUT_PROFILE;
-      const html = materializeWebBookTemplate(
-        converted.result.template,
-        outputProfile === "package" ? packageAssetUrlByRefId(registry) : materializeWebBookDataUrls(registry),
-      );
-      const htmlByteLength = Buffer.byteLength(html, "utf8");
-      if (isSingleHtmlHardCapExceeded(outputProfile, htmlByteLength)) {
-        return { kind: "html-too-large", chapterLoadWarnings: loaded.warnings };
-      }
-
-      const capacity = evaluateWebBookCapacity({
-        profile: outputProfile,
-        htmlByteLength,
-        registry,
-        largeImages: largeImageWarnings,
-      });
-      if (capacity.needsSoftConfirm && request.options?.capacityWarningsAcknowledged !== true) {
-        return {
-          kind: "needs-capacity-confirm",
-          capacity,
-          chapterLoadWarnings: loaded.warnings,
-        };
-      }
-
-      return {
-        kind: "ok",
-        book: loaded.book,
-        text: html,
-        conversionWarnings: converted.result.warnings,
-        chapterLoadWarnings: loaded.warnings,
-        assetRegistry: registry,
-      };
-    }
+    case "webBook":
+      return prepareBookWebBookFromChapters(projectRoot, loaded.book, chapters, loaded.warnings, request);
+    case "epub":
+      // EPUB は文字列ではなく bytes を書くので、この経路を通らない（`runBookEpubExportOperation`）。
+      throw new Error("prepareBookExportContent: EPUB is exported by publicationExportOperation");
+    case "pdf":
+      // PDF も bytes を書くので、この経路を通らない（`runBookPdfExportOperation`）。
+      throw new Error("prepareBookExportContent: PDF is exported by publicationPdfExportOperation");
   }
 }
 
@@ -731,6 +856,10 @@ export async function writeBookExportContent(
     case "webBook":
       await writeHtmlExportFile(filePath, text);
       return;
+    case "epub":
+      throw new Error("writeBookExportContent: EPUB is exported by publicationExportOperation");
+    case "pdf":
+      throw new Error("writeBookExportContent: PDF is exported by publicationPdfExportOperation");
   }
 }
 
@@ -741,6 +870,10 @@ export async function runBookExportOperation(
   rawFilePath: unknown,
   request: BookExportRequest,
 ): Promise<BookExportIpcResult> {
+  if (request.format === "epub" || request.format === "pdf") {
+    // `dialog:exportBook` の handler が `runBookEpubExportOperation`・`runBookPdfExportOperation` へ分ける。ここへは来ない。
+    return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
+  }
   const realPath = resolveBoundedDocumentPath(boundary, rawFilePath);
   if (!realPath) {
     return { kind: "validation-failed", errorMessage: "書き出し元のファイルパスが不正です。" };

@@ -37,7 +37,6 @@ import {
 } from "../hooks/useFileExplorer";
 import type { FileExplorerRole } from "../../project/fileExplorerRoles";
 import type { DocumentContextInfo } from "../../project/documentContextRole";
-import type { LocalImeLocalEditingPresentationSource } from "../../editor-core/features/localImeLocalEditingPresentationStatus";
 import {
   MATERIALS_DISPLAY_ROLES,
   type ProjectAssetRole,
@@ -46,8 +45,9 @@ import { ProjectRoleIcon } from "./projectRoleIcons";
 import { PaneTablerIcon } from "./PaneTablerIcon";
 import { consumePendingDeleteTarget } from "./fileExplorerPendingDelete";
 import { FileExplorerProjectListSection } from "./FileExplorerProjectListSection";
-import { LocalImeLocalEditingStatusIcon } from "./LocalImeLocalEditingStatusIcon";
 import type { ProjectListUiState } from "../hooks/useProjectList";
+import type { SelectionCharacterCountStore } from "../hooks/selectionCharacterCountStore";
+import { FileExplorerDocInfoCount } from "./FileExplorerDocInfoCount";
 
 /** 「資料として登録」role 選択の i18n ラベルキー（Project タブと同じ表記）。 */
 const REGISTER_ROLE_LABEL_KEY: Record<ProjectAssetRole, UiTextKey> = {
@@ -236,11 +236,8 @@ type FileExplorerPaneProps = {
     translatorText: string;
     writingModeLabel: string;
   };
-  /**
-   * LOCAL-WINDOW-PRODUCT-LABEL-STATUS1: App が既に確定した製品表示状態。
-   * FileExplorerPane は preview hook を再起動せず、この slice だけを読む。
-   */
-  localImeStatusPresentation: LocalImeLocalEditingPresentationSource;
+  /** EDITOR-SELECTION-CHARCOUNT1: 選択範囲の文字数の store。null なら出さない（購読しない）。 */
+  selectionCharacterCountStore?: SelectionCharacterCountStore | null;
   canPaste: boolean;
   openTabFilePaths: string[];
   activeTabFilePath: string | null;
@@ -326,7 +323,7 @@ export function FileExplorerPane({
   clipboardSourcePath,
   operationError,
   activeDocumentInfo,
-  localImeStatusPresentation,
+  selectionCharacterCountStore = null,
   canPaste,
   openTabFilePaths,
   activeTabFilePath,
@@ -935,12 +932,11 @@ export function FileExplorerPane({
             <FileExplorerDocInfoCharacterIcon
               label={t("explorer.docInfo.characters")}
             />
-            <span className="file-explorer-doc-info-summary-count">
-              {activeDocumentInfo.characterCount.toLocaleString(numberLocale)}
-            </span>
-            <LocalImeLocalEditingStatusIcon
-              uiLanguageMode={uiLanguageMode}
-              presentationSource={localImeStatusPresentation}
+            <FileExplorerDocInfoCount
+              totalText={activeDocumentInfo.characterCount.toLocaleString(numberLocale)}
+              numberLocale={numberLocale}
+              t={t}
+              store={selectionCharacterCountStore}
             />
           </div>
           <IconChevronDown

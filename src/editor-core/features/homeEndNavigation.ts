@@ -219,8 +219,6 @@ export interface HandleHomeEndOptions {
   pushLog: LogPush
   /** test / typed handoff用。production既定は常に `view.dispatch()`。 */
   dispatchTransaction?: (transaction: Transaction) => void
-  /** Local Windowはpost-proof/session confirm後の最終同期点までDOM affinityを遅延する。 */
-  deferDomAffinity?: boolean
   /** PIS: reuse this state machine without reading or writing DOM Selection. */
   focusless?: {
     extend: boolean
@@ -275,7 +273,7 @@ export function runHomeEndNavigationCommand(
     logDetail: string,
     endAffinity: HomeEndNavigationDomAffinity = null,
   ): HomeEndNavigationCommandResult => {
-    // Host/Local Window preserve an existing non-TextSelection on a positional no-op.
+    // Host preserves an existing non-TextSelection on a positional no-op.
     const candidateSelection = options.focusless
       ? options.focusless.selectionForTarget?.(targetPos) ?? TextSelection.create(expectedDoc, options.focusless.extend ? selection.anchor : targetPos, targetPos)
       : targetPos !== cursorPos ? TextSelection.create(expectedDoc, targetPos) : selection
@@ -286,7 +284,7 @@ export function runHomeEndNavigationCommand(
     lastStep = { direction, blockStart: block!.start, phase }
     event.preventDefault()
     options.pushLog('homeEnd', logDetail)
-    if (!options.deferDomAffinity && !options.focusless) applyHomeEndNavigationDomAffinity(view, endAffinity)
+    if (!options.focusless) applyHomeEndNavigationDomAffinity(view, endAffinity)
     return {
       handled: true,
       expectedDoc,

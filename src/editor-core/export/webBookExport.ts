@@ -4,6 +4,7 @@ import {
   buildHtmlSemanticMainContent,
   escapeHtmlAttribute,
   escapeHtmlText,
+  hasExplicitVerticalTitlePage,
   resolveWritingMode,
   type HtmlExportOptions,
   type HtmlExportWarning,
@@ -354,7 +355,8 @@ export function exportWebBookFromDoc(
   })
 
   const readerCss = [
-    buildWebBookReaderCss(),
+    // WEBBOOK-TCY1: 明示の縦書きの簡易表紙の中の自動の縦中横（PDF・EPUB と同じ判定）。
+    buildWebBookReaderCss({ verticalTitlePage: hasExplicitVerticalTitlePage(options) }),
     authorPaletteSnapshot ? buildWebBookAuthorPaletteCss(authorPaletteSnapshot) : '',
   ].filter(Boolean).join('\n\n')
   const readerScript = buildWebBookReaderScript()

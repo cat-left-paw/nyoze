@@ -323,7 +323,7 @@ function clearSlideLayerTransitionState(layer: HTMLElement): void {
  * `stage` / `mask` / `overlay` すべてから全 transition class と direction
  * attribute を取り除く。CSS custom property (`--pv-page-turn-duration`) は
  * 意図的にクリアしない — 次の restart が毎回上書きするため、消しても実害は
- * 無いが消す意味も無い (値を持たない状態と同じ既定値 fallback へ倒れるだけ)。
+ * 無いが、class が無い間は時間が使われない。property は非継承。
  *
  * `restartPageTurnTransitionAnimation()` / `beginPageTurnFadeOutPhase()` の
  * `cancel()` / `beginPageTurnFadeInPhase()` の内部 (再起動・中断・fade-in

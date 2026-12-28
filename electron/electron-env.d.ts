@@ -145,6 +145,9 @@ interface Window {
         options?: {
           expectedStat?: { mtimeMs: number; size: number } | null
           allowConflictOverwrite?: boolean
+          /** DOCUMENT-AUTOSAVE1: 自動保存だけが渡す（手動の保存は省略 = 毎回バックアップ）。 */
+          backup?: 'always' | 'spaced'
+          automatic?: boolean
         },
       ) => Promise<{
         saved: boolean
@@ -187,97 +190,26 @@ interface Window {
           | 'canceled'
         errorMessage?: string
       }>
-      exportAozoraText: (text: string, suggestedPath?: string) => Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>
-      exportLeMEMarkdown: (text: string, suggestedPath?: string) => Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>
-      exportDendenMarkdown: (text: string, suggestedPath?: string) => Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-        errorMessage?: string
-      }>
-      exportWebBook: (
-        template: readonly import('../src/editor-core/export/webBookAssetPlan').HtmlTemplatePart[],
-        assetRequests: readonly import('../src/editor-core/export/webBookAssetPlan').WebBookAssetRequest[],
-        documentPath: string | undefined,
-        authorPaletteSnapshot: { pageColor: string; textColor: string; headingColor: string },
-        typographySnapshot: {
-          headingFont: 'same-as-body' | 'mincho' | 'gothic'
-          headingAlignHorizontal: 'start' | 'center' | 'end'
-          headingAlignVertical: 'start' | 'center' | 'end'
-          headingMarginAfter: number
-          headingFontScale: number
-          headingDividerLevels: {
-            h1: boolean
-            h2: boolean
-            h3: boolean
-            h4: boolean
-            h5: boolean
-            h6: boolean
-          }
-        },
-        autoTcySnapshot: {
-          enabled: boolean
-          numbersOnly: boolean
-          minDigits: number
-          maxDigits: number
-        },
-        suggestedPath?: string,
-        outputProfile?: 'singleHtml' | 'package',
-        capacityWarningsAcknowledged?: boolean,
-      ) => Promise<{
-        saved: boolean
-        filePath?: string
-        backupWarning?: string
-        errorKind?:
-          | 'validation'
-          | 'parent-missing'
-          | 'permission'
-          | 'disk-full'
-          | 'write-failed'
-          | 'canceled'
-          | 'source-document-unavailable'
-          | 'asset-error'
-          | 'html-too-large'
-          | 'needs-capacity-confirm'
-        errorMessage?: string
-        assetFailures?: import('../src/editor-core/export/webBookAssetPlan').WebBookAssetFailure[]
-        capacity?: import('./webBookCapacity').WebBookCapacityReport
-      }>
+      exportAozoraText: (
+        payload: import('./singleDocumentTextExportPayload').SingleDocumentTextExportPayload<
+          import('../src/editor-core/export/singleDocumentTextExport').SingleDocumentAozoraOptions
+        >,
+      ) => Promise<import('./singleDocumentTextExportPayload').SingleDocumentTextExportResult>
+      exportLeMEMarkdown: (
+        payload: import('./singleDocumentTextExportPayload').SingleDocumentTextExportPayload<
+          import('../src/editor-core/export/singleDocumentTextExport').SingleDocumentMarkdownTextOptions
+        >,
+      ) => Promise<import('./singleDocumentTextExportPayload').SingleDocumentTextExportResult>
+      exportDendenMarkdown: (
+        payload: import('./singleDocumentTextExportPayload').SingleDocumentTextExportPayload<
+          import('../src/editor-core/export/singleDocumentTextExport').SingleDocumentMarkdownTextOptions
+        >,
+      ) => Promise<import('./singleDocumentTextExportPayload').SingleDocumentTextExportResult>
       exportBook: (request: {
         filePath: string
         selector: { bookId: string } | { bookName: string }
-        format: 'leme' | 'denden' | 'aozora' | 'webBook'
+        /** PUBLICATION-EXPORT-PV-4c: 編集の窓からの Book の書き出しは、テキストの 3 形式だけ（Web Book・EPUB・PDF はプレビューの窓）。 */
+        format: 'leme' | 'denden' | 'aozora'
         options?: {
           boundary?: {
             insertPageBreakBetweenChapters?: boolean
@@ -299,45 +231,34 @@ interface Window {
           includeBookInfo?: boolean
           includeChapterInfo?: boolean
           showRoleLabels?: boolean
-          webBook?: {
-            includeDocumentInfo?: boolean
-            includeTableOfContents?: boolean
-            tableOfContentsMaxLevel?: number
-            showRoleLabels?: boolean
-            includeChapterInfo?: boolean
-            breakAfterDocumentInfo?: boolean
-            documentInfoTitlePage?: boolean
-            documentInfoTitlePageWritingMode?: 'inherit' | 'vertical-rl' | 'horizontal-tb'
-            documentInfoTitlePageLayout?: 'normal' | 'center'
-            writingMode?: 'vertical-rl' | 'horizontal-tb'
-            outputProfile?: 'singleHtml' | 'package'
-          }
-          authorPaletteSnapshot?: { pageColor: string; textColor: string; headingColor: string }
-          typographySnapshot?: {
-            headingFont: 'same-as-body' | 'mincho' | 'gothic'
-            headingAlignHorizontal: 'start' | 'center' | 'end'
-            headingAlignVertical: 'start' | 'center' | 'end'
-            headingMarginAfter: number
-            headingFontScale: number
-            headingDividerLevels: {
-              h1: boolean
-              h2: boolean
-              h3: boolean
-              h4: boolean
-              h5: boolean
-              h6: boolean
-            }
-          }
-          autoTcySnapshot?: {
-            enabled: boolean
-            numbersOnly: boolean
-            minDigits: number
-            maxDigits: number
-          }
-          /** WB-IMG-3A: UX-only soft capacity ack for this attempt. */
-          capacityWarningsAcknowledged?: boolean
         }
       }) => Promise<import('./bookExportOperation').BookExportIpcResult>
+    }
+    manuscriptCount: {
+      countDocument: (
+        request: import('../src/editor-core/export/singleDocumentExportRequest').SingleDocumentExportRequest,
+      ) => Promise<import('./manuscriptCountOperation').DocumentManuscriptCountResult>
+      countBook: (
+        filePath: string,
+        request: import('./manuscriptCountOperation').BookManuscriptCountRequest,
+      ) => Promise<import('./manuscriptCountOperation').BookManuscriptCountResult>
+    }
+    /**
+     * PUBLICATION-EXPORT-PV-1a・PV-1b: PDF のプレビューの窓を開く（編集の窓からだけ）。PV-1b で、main からの頼み（読み直しの
+     * 写し・既定として保存）を受けて答える口と、開いたときのタブが閉じられた知らせを足した。
+     */
+    exportPreview?: {
+      openDocument: (
+        payload: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewDocumentOpenPayload,
+      ) => Promise<import('./exportPreviewMain').ExportPreviewOpenResult>
+      openBook: (
+        payload: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewBookOpenPayload,
+      ) => Promise<import('./exportPreviewMain').ExportPreviewOpenResult>
+      onRequest: (
+        callback: (request: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewEditorRequest) => void,
+      ) => () => void
+      respond: (response: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewEditorResponse) => void
+      notifySourceClosed: (tab: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewSourceTab) => void
     }
     editorSession: {
       restore: () => Promise<
@@ -350,6 +271,21 @@ interface Window {
     settings: {
       read: () => Promise<Record<string, unknown> | null>
       write: (data: Record<string, unknown>) => Promise<boolean>
+    }
+    /** DIAG-LOG1: 診断ログ（main が許可の一覧で確かめる。編集の窓からだけ受ける）。 */
+    recovery: {
+      write(request: import('../src/ui/recovery/recoverySnapshot').RecoveryWrite): Promise<import('../src/ui/recovery/recoverySnapshot').RecoveryResult>
+      clear(request: import('../src/ui/recovery/recoverySnapshot').RecoveryClear): Promise<import('../src/ui/recovery/recoverySnapshot').RecoveryResult>
+      /** RECOVERY-RESTORE1: 控えから戻す（`src/ui/recovery/recoveryRestore.ts`）。 */
+      list(): Promise<import('../src/ui/recovery/recoveryRestore').RecoveryListResult>
+      open(request: import('../src/ui/recovery/recoveryRestore').RecoveryOpenRequest): Promise<import('../src/ui/recovery/recoveryRestore').RecoveryOpenResult>
+      adopt(request: import('../src/ui/recovery/recoveryRestore').RecoveryAdoptRequest): Promise<import('../src/ui/recovery/recoveryRestore').RecoveryAdoptResult>
+      trash(request: import('../src/ui/recovery/recoveryRestore').RecoveryTrashRequest): Promise<import('../src/ui/recovery/recoveryRestore').RecoveryTrashResult>
+      openFolder(): Promise<import('../src/ui/recovery/recoveryRestore').RecoveryOpenFolderResult>
+    }
+    diagnostics?: {
+      record: (event: string, fields?: Record<string, unknown>) => void
+      clear: () => Promise<boolean>
     }
     appInfo: {
       windowsStore: boolean
@@ -544,6 +480,8 @@ interface Window {
        * provisional 付箋 cleanup 要求。結果は reportSaveBeforeClose で返す。
        */
       onRequestDiscardBeforeClose: (callback: (requestId: number) => void) => () => void
+      /** DOCUMENT-AUTOSAVE1: 閉じる流れが始まった（true）・窓を閉じずに終わった（false）。一方向の知らせ。 */
+      onCloseFlow?: (callback: (open: boolean) => void) => () => void
     }
     e2e?: {
       /**
@@ -581,27 +519,15 @@ interface Window {
       } | null
     }
     /**
-     * P3-A1a: 作者限定 internal pilot（局所 IME slot safety shell）の
-     * read-only capability。main の `LOCAL_IME_PILOT_AVAILABLE`
-     * （`NYOZE_LOCAL_IME_PILOT === '1'` かつ**非 packaged**）が true のときだけ
-     * preload が expose する。boolean 1 個だけで、任意設定・本文・path は載せない。
-     * `available` は HUD と手動 arm 導線を出してよいという意味で、
-     * session を開始した状態（`enabled`）ではない。
-     */
-    localImePilot?: {
-      available: true
-    }
-    /**
      * PIS-S10-ENTRY1a: 入力の方式のread-onlyな固定値。mainが正本（`electron/inputStrategyGate.ts`）。
      *
-     * `productStrategy`は製品の入口（「長文編集モード（実験的）」の設定）が選ぶ方式で、
+     * `productStrategy`は製品の入口（表示設定の「入力」）を出すかどうかで、
      * **有効化ではない**。製品の実効の方式はsettings.jsonの`classicInputEnabled`（trueだけ従来方式）と
      * rendererのpureな決定関数が決める。`forced`は非packagedの開発用の強制ON（設定へ保存しない）。
      * 起動時の互換設定だけを載せ、session操作・診断は載せない。
      */
     inputStrategy?: {
-      readonly productStrategy: 'input-surface' | 'local-window' | 'none'
-      readonly authorPilot: boolean
+      readonly productStrategy: 'input-surface' | 'none'
       readonly forced: boolean
       /** mainの同期読み取りによる、起動時だけの互換設定。 */
       readonly startupClassicInputEnabled?: boolean
@@ -637,97 +563,32 @@ interface Window {
      */
     peekMarkdown?: () => string | null;
     /**
-     * P2-G1a: `EditorCoreHandle.routeLocalImeEditMenuCommand()` の実経路入口。
+     * P2-G1a: `EditorCoreHandle.routeEditMenuCommand()` の実経路入口。
      * 製品の Edit menu はまだ native role なので、integration port →
      * controller port → 既存 P2-D1 adapter を実 instance で通す唯一の検証手段。
      */
-    routeLocalImeEditMenuCommand?: (
-      operation: import('../src/editor-core/features/localImeEditMenuCommandState').LocalImeEditMenuOperation,
+    routeEditMenuCommand?: (
+      operation: import('../src/editor-core/features/editMenuCommandState').EditMenuOperation,
     ) =>
-      | import('../src/editor-core/features/localImeEditMenuCommandState').LocalImeEditMenuCommandResult
+      | import('../src/editor-core/features/editMenuCommandState').EditMenuCommandResult
       | null;
     runEditorUndoRedo?: (operation: 'undo' | 'redo') => boolean;
     /** PIS-S10-ENTRY1a: 入力の方式の読み取り（試験専用）。 */
     inputPath?: {
-      capability: () => { productStrategy: 'input-surface' | 'local-window' | 'none'; authorPilot: boolean; forced: boolean };
+      capability: () => { productStrategy: 'input-surface' | 'none'; forced: boolean };
       current: () => 'input-surface' | 'host';
       documentActionParticipants: () => string[];
       diagnostics: () => import('../src/editor-core/features/inputSurface/inputPathRuntime').InputPathDiagnostics;
       hostPendingInput: () => boolean;
     };
-    localImeLocalWindow?: {
-      snapshot: () =>
-        | import('../src/editor-core/features/localImeLocalWindowController').LocalImeLocalWindowSnapshot
-        | null
-      setFailure: (
-        failure: import('../src/editor-core/features/localImeLocalWindowController').LocalImeLocalWindowFailureForTest,
-      ) => void
-      dispatchHostContentChange: (
-        kind: import('../src/editor-core/features/localImeLocalWindowController').LocalImeLocalWindowHostContentChangeForTest,
-      ) => boolean
-      setLocalSelection: (anchor: number, head?: number) => boolean
-      dispatchLocalGrowth: (additionalBlocks: number, text?: string) => boolean
-      /** LOCAL-WINDOW-RECOVERY-RESTART1 typed portの診断入口（E2E gate内だけ）。 */
-      recovery?: {
-        epoch: () => number | null
-        diagnostics: () =>
-          | import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRecoveryDiagnostics
-          | null
-        requestEnabled: (
-          enabled: boolean,
-          epoch?: number,
-        ) =>
-          | import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowEnableOutcome
-          | null
-        retry: () =>
-          import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRecoveryRetryOutcome
-        retryAtEpoch: (
-          epoch: number,
-        ) =>
-          | import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRecoveryRetryOutcome
-          | null
-        exportMarkdown: () =>
-          import('../src/editor-core/features/localImeLocalWindowRecoveryExport').LocalImeLocalWindowRecoveryExportResult
-        copyMarkdown: (
-          mode?: 'capture' | 'fail',
-        ) => Promise<
-          import('../src/editor-core/features/localImeLocalWindowRecoveryExport').LocalImeLocalWindowRecoveryCopyResult
-        >
-        readCapturedClipboard: () => { markdown: string | null; writeCount: number }
-        discard: (
-          confirmed: boolean,
-        ) =>
-          import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRecoveryDiscardOutcome
-        restart: () =>
-          import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRestartOutcome
-        restartAtEpoch: (
-          epoch: number,
-        ) =>
-          import('../src/editor-core/features/localImeLocalWindowRecoveryRuntime').LocalImeLocalWindowRestartOutcome
-        /** test only: restartのStart経路へone-shot failureを仕込む。 */
-        injectRestartStartFailure: (
-          kind: 'start-wiring' | 'start-wiring-and-settlement',
-        ) => void
-      }
-    }
     longDocNavigationPerformance?: {
       snapshot: () => ReturnType<
-        import('../src/editor-core/features/localImeIntegration').LocalImeIntegrationHandle['getNavigationPerformanceSnapshotForE2e']
+        import('../src/editor-core/features/editorInstrumentation').EditorInstrumentationHandle['getNavigationPerformanceSnapshotForE2e']
       >
     }
     /** EDITOR-INTERACTION-PERF1: non-packaged E2E-only host composition read-back. */
     hostImeComposition?: {
       active: () => boolean
-    }
-    /**
-     * runtime の strategy-neutral coarse status 診断。
-     * 本文・selection・geometry・path は載せない。
-     */
-    localImeLocalEditingStatus?: {
-      snapshot: () => {
-        localEditingStatus: import('../src/editor-core/features/localImeLocalEditingStatusState').LocalImeLocalEditingStatus
-        localEditingStatusPublishCount: number
-      }
     }
     loadFileIntoActiveTab: (
       filePath: string,
@@ -755,7 +616,6 @@ interface Window {
       switchTo: (tabId: string) => Promise<'switched' | 'cancelled'>
       add: () => Promise<'added' | 'tab-limit' | 'cancelled'>
       close: (tabId: string) => Promise<void>
-      injectDocumentIdentity: (documentIdentity: string | null) => void
     }
     editorSession?: {
       snapshot: () => import('../src/ui/hooks/useEditorSession').EditorSessionHydrationStatus
@@ -770,6 +630,8 @@ interface Window {
     sourcePreservation?: {
       snapshot: () => import('../src/editor-core/features/sourcePreservationController').SourcePreservationDiagnostics | null
     }
+    /** PUBLICATION-EXPORT-S1: 今の文書の読み方（実効の改行の方式・Markdown options・ルビ）の読み取り（試験専用）。 */
+    exportReadSettings?: () => import('../src/ui/hooks/useE2eBridge').E2eExportReadSettings | null
     macosArrowScrollClampE2eEvaluate?: (payload: {
       gate: import('../src/editor-core/features/macosArrowScrollClamp').MacosArrowScrollClampGateInput
       beforeTop: number
@@ -813,6 +675,16 @@ interface Window {
      */
     saveCompletionHold?: { arm: () => boolean; release: () => boolean; snapshot: () => { armed: boolean; waiting: boolean };
       measureNextMarkdown: () => void; markdownMeasurement: () => { milliseconds: number; characters: number } | null };
+    /** NYOZE_E2E / DOCUMENT-AUTOSAVE1: 自動保存の時計を速める口、完了を止める口、読み取り。production は使わない。 */
+    documentAutoSave?: {
+      setClockScale: (scale: number) => number
+      snapshot: () => {
+        mode: string; started: number; results: Array<'ok' | 'conflict' | 'failed' | 'skipped'>
+        runs: Array<{ startMs: number; endMs: number; target: string; result: 'ok' | 'conflict' | 'failed' | 'skipped' }>
+        writing: boolean; closing: boolean; otherSaveInFlight: boolean; hold: { armed: boolean; waiting: boolean }
+      } | null
+      completionHold: { arm: () => boolean; release: () => boolean }
+    }
     savedStatPatchHold?: {
       arm: () => boolean
       release: () => boolean
@@ -888,4 +760,6 @@ interface Window {
       formalBehavior: 'fast' | 'comfortable'
     }
   }
+  /** PUBLICATION-EXPORT-PV-1a: PDF のプレビューの窓の UI だけにある口（専用の preload）。 */
+  nyozeExportPreview?: import('../src/ui/export-preview/exportPreviewProtocol').ExportPreviewBridge
 }

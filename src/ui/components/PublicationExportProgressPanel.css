@@ -1,0 +1,67 @@
+/*
+ * PUBLICATION-EXPORT-S5b: PDF の書き出しの進み具合と結果の小さな枠（右下）。
+ * modal にしない（overlay・focus trap なし）。編集の窓の入力・保存・タブの切り替えを妨げない。
+ * 本文の領域の中央にかぶらないよう、右下に寄せて幅を抑える。枠の外の pointer は奪わない。
+ */
+.publication-export-progress {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 32px));
+  padding: 8px 12px;
+  background: var(--bg-dialog);
+  border: 1px solid var(--border-main);
+  border-radius: 6px;
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.45;
+}
+
+.publication-export-progress-message {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
+}
+
+.publication-export-progress-title {
+  display: block;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-font-scale));
+}
+
+.publication-export-progress[data-tone="error"] .publication-export-progress-message,
+.publication-export-progress[data-tone="warning"] .publication-export-progress-message {
+  color: var(--text-primary);
+}
+
+.publication-export-progress-buttons {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.publication-export-progress-buttons button {
+  font-size: calc(12px * var(--ui-font-scale));
+  /* PUBLICATION-EXPORT-UI-CONTRAST1: 色はテーマの変数（背景を持たないと、プレビューの窓では文字だけが周りの色を受け継ぎ、
+     暗いテーマで明るい灰色の上に明るい文字が載る）。枠は 2px → 1px、padding は 1px ずつ足して、箱の大きさを変えない。 */
+  padding: 3px 11px;
+  border: 1px solid var(--border-main);
+  border-radius: 3px;
+  background-color: var(--bg-button);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.publication-export-progress-buttons button:hover:not(:disabled) {
+  background-color: var(--bg-button-hover);
+}
+
+.publication-export-progress-buttons button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

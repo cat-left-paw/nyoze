@@ -2,7 +2,7 @@ import { useEffect } from 'react'
 import { isInputSurfaceCapable } from '../../editor-core/features/inputSurface/inputSurfaceGate'
 import { isInputSurfaceComposing } from '../../editor-core/features/inputSurface/documentAction'
 import { classifyInputSurfaceDocumentShortcut } from '../../editor-core/features/inputSurface/documentShortcut'
-import { requestLocalImeDocumentAction } from '../../editor-core/features/localImeDocumentActionBarrier'
+import { requestDocumentAction } from '../../editor-core/features/documentActionBarrier'
 
 /** 変換中にmacOS menu acceleratorが抑止されるS6のOS観測だけを補う。 */
 export function useInputSurfaceDocumentShortcuts(save: (saveAs: boolean) => void): void {
@@ -16,7 +16,7 @@ export function useInputSurfaceDocumentShortcuts(save: (saveAs: boolean) => void
       event.preventDefault()
       event.stopImmediatePropagation()
       if (shortcut === 'save' || shortcut === 'save-as') save(shortcut === 'save-as')
-      else requestLocalImeDocumentAction('app-quit')
+      else requestDocumentAction('app-quit')
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)

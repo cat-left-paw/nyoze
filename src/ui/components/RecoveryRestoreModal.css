@@ -1,0 +1,127 @@
+/* RECOVERY-RESTORE1: 前に残った控えの一覧。見た目は編集の窓の対話（.prompt-*）とプレビューの窓にそろえる。 */
+.recovery-restore-dialog {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 48px));
+  max-height: calc(100vh - 48px);
+  min-width: 0;
+}
+
+.recovery-restore-intro {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.55;
+}
+
+.recovery-restore-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  border-block: 1px solid var(--border-light);
+}
+
+.recovery-restore-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+}
+
+.recovery-restore-row + .recovery-restore-row {
+  border-block-start: 1px solid var(--border-light);
+}
+
+.recovery-restore-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.recovery-restore-row__title {
+  color: var(--text-primary);
+  font-size: calc(13px * var(--ui-font-scale));
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.recovery-restore-row__meta {
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--ui-font-scale));
+  font-variant-numeric: tabular-nums;
+}
+
+.recovery-restore-row__state,
+.recovery-restore-row__omitted-label,
+.recovery-restore-row__notice {
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.55;
+}
+
+.recovery-restore-row__state,
+.recovery-restore-row__omitted-label {
+  color: var(--text-secondary);
+}
+
+.recovery-restore-row__omitted {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 4px;
+}
+
+.recovery-restore-row__omitted-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: calc(52px * var(--ui-font-scale));
+  padding: 4px 6px;
+  border: 1px solid var(--border-input);
+  border-radius: 3px;
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
+}
+
+.recovery-restore-row__notice {
+  margin-block-start: 2px;
+  color: #9e2b2b;
+}
+
+.recovery-restore-row__buttons {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+}
+
+.recovery-restore-row__buttons button {
+  border: 1px solid var(--border-main);
+  background: var(--bg-button);
+  color: var(--text-primary);
+  padding: 4px 12px;
+  cursor: pointer;
+  font-size: calc(12px * var(--ui-font-scale));
+  border-radius: 3px;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+
+.recovery-restore-row__buttons button:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+}
+
+.recovery-restore-dialog button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.recovery-restore-buttons .recovery-restore-buttons__folder {
+  margin-inline-end: auto;
+}

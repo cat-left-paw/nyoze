@@ -33,7 +33,6 @@ import { resolveVisibleOutlineItems } from "../utils/outlineVisibility";
 import { useEditorSurfaceHeightSync } from "../hooks/useEditorSurfaceHeightSync";
 import { OutlineModeToggle, type OutlineMode } from "./OutlineModeToggle";
 import { FileExplorerPane } from "./FileExplorerPane";
-import type { LocalImeLocalEditingPresentationSource } from "../../editor-core/features/localImeLocalEditingPresentationStatus";
 import {
   isEditorSurfaceWhitespaceClick,
   isEditorSurfaceWhitespaceTarget,
@@ -46,6 +45,7 @@ import { RightPaneTabBar } from "./RightPaneTabBar";
 import type { FileExplorerRole } from "../../project/fileExplorerRoles";
 import { EditorTabStrip, type EditorTabStripProps } from "./EditorTabStrip";
 import { useCollapsedPaneExclusion } from "../hooks/useCollapsedPaneExclusion";
+import { shouldShowSelectionCharacterCount, type SelectionCharacterCountStore } from "./fileExplorerDocInfoCountText";
 
 type RightPaneTab = "outline" | "document" | "notes" | "project" | "theme";
 type ActiveDocumentInfo = {
@@ -98,7 +98,6 @@ type WorkspaceProps = {
   fileExplorerClipboardSourcePath: string | null;
   fileExplorerOperationError: string | null;
   activeDocumentInfo: ActiveDocumentInfo;
-  localImeStatusPresentation: LocalImeLocalEditingPresentationSource;
   canFileExplorerPaste: boolean;
   tabs: EditorTab[]; paragraphPlainDraftDirtyTabId?: string | null;
   /**
@@ -133,6 +132,7 @@ type WorkspaceProps = {
   rightPaneTab: RightPaneTab;
   headings: OutlineHeadingRow[];
   activeHeadingStore: ActiveHeadingStore;
+  selectionCharacterCountStore?: SelectionCharacterCountStore; // EDITOR-SELECTION-CHARCOUNT1: 出さない場面では FileExplorerPane へ null を渡す
   foldedHeadingPositions: Set<number>;
   onDividerMouseDown: (side: "left" | "right", e: ReactMouseEvent) => void;
   /**
@@ -176,7 +176,7 @@ type WorkspaceProps = {
   /**
    * EDITOR-SURFACE-DOCUMENT-END-CARET1: 本文末尾以降の編集面余白を bare primary
    * click したときだけ呼ぶ。分類は `isEditorSurfaceWhitespaceClick()` が正本で、
-   * 実段落 / metadata / Local Window overlay / secondary / modifier は除外済み。
+   * 実段落 / metadata / secondary / modifier は除外済み。
    */
   onEditorSurfaceWhitespaceClick?: () => void;
   /** BETA-DISP1: resolved caret color string for --editor-caret-color */
@@ -226,7 +226,6 @@ export function Workspace({
   fileExplorerClipboardSourcePath,
   fileExplorerOperationError,
   activeDocumentInfo,
-  localImeStatusPresentation,
   canFileExplorerPaste,
   tabs, paragraphPlainDraftDirtyTabId,
   tabRoles,
@@ -254,6 +253,7 @@ export function Workspace({
   rightPaneTab,
   headings,
   activeHeadingStore,
+  selectionCharacterCountStore,
   foldedHeadingPositions,
   onDividerMouseDown,
   onPaneGeometryCommitted,
@@ -566,7 +566,7 @@ export function Workspace({
           clipboardSourcePath={fileExplorerClipboardSourcePath}
           operationError={fileExplorerOperationError}
           activeDocumentInfo={activeDocumentInfo}
-          localImeStatusPresentation={localImeStatusPresentation}
+          selectionCharacterCountStore={shouldShowSelectionCharacterCount({ leftPaneOpen, sourceModeActive: fullPlainEditActive, paragraphPlainActive: paragraphPlainModeActive }) ? selectionCharacterCountStore : null}
           canPaste={canFileExplorerPaste}
           openTabFilePaths={openTabFilePaths}
           activeTabFilePath={activeTabFilePath}
@@ -661,7 +661,7 @@ export function Workspace({
                 e.button === 0 && isEditorSurfaceWhitespaceTarget(e.target as Element);
             }}
             onClick={(e) => {
-              // 分類は pure helper が正本（本文 / metadata / Local Window overlay /
+              // 分類は pure helper が正本（本文 / metadata /
               // secondary / modifier / drag 起点を除外）。ここでは座標を読まない。
               const startedOnWhitespace = surfacePointerDownOnWhitespaceRef.current;
               surfacePointerDownOnWhitespaceRef.current = false;

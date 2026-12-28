@@ -223,8 +223,8 @@ export function useEditorSession(options: UseEditorSessionOptions) {
           runtime.ensureSafeLineBreakPolicyBeforeDocumentLoad({
             targetTabSnapshot: activeTab,
           });
-          // Startup hydration is intentionally not a document-switch transition.
-          // This keeps saved Local Window ON in enabled-waiting with no auto Start.
+          // Startup hydration is a plain load (LOCAL-WINDOW-RETIRE1 removed the
+          // Local Window document-switch transition tokens).
           const previousEditorDocument = runtime.documentIdentity.beginLoad();
           const loaded = loadRestoredMarkdownWithDirtySuppression({
             load: () => core.loadMarkdown(activeTab.markdownSnapshot),

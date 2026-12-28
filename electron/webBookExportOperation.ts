@@ -1,14 +1,11 @@
 /**
- * WB-IMG-1: main side operation for the active-document Web Book export
- * (`dialog:exportWebBook`).
+ * WB-IMG-1: main side operation for the active-document Web Book export.
+ * PUBLICATION-EXPORT-PV-4c: called only from the export preview window's
+ * "出力" (`exportPreviewMain.ts`); the editor window's IPC
+ * (`dialog:exportWebBook`) was removed.
  *
- * Unlike Book export (`bookExportOperation.ts`, which reads chapters
- * read-only from disk and runs entirely in main), the active document's PM
- * doc only exists in the renderer. The renderer therefore sends a template
- * artifact (`HtmlTemplatePart[]`) + `WebBookAssetRequest[]` instead of a
- * plain HTML string — main never trusts renderer-reported project root,
- * absolute paths, MIME, or image bytes
- * (`docs/web-book-assets-design-2026-07.md`).
+ * S7a: main builds the template and image requests from the validated Markdown
+ * snapshot, then uses the same asset boundary, capacity check and writer.
  *
  * Invariants:
  * - Zero asset requests: an unsaved (no `documentPath`) active document can
@@ -26,17 +23,12 @@
  *   is true (UX-only; never bypasses validation).
  */
 
-import path from "node:path";
 import type { SaveErrorKind } from "./atomicSave";
-import { validatePathArg, MAX_CONTENT_LENGTH } from "./ipcSecurity";
-import { resolveProjectRootWithFs } from "./projectStore";
-import { resolveBoundedDocumentPath } from "./bookExportOperation";
 import type { ProjectIpcBoundary } from "./projectIpc";
 import {
   materializeWebBookDataUrls,
   resolveWebBookAssets,
   type ResolvedWebBookAssetRegistry,
-  type ResolveWebBookAssetOriginContext,
   type WebBookResolvedLargeImageWarning,
 } from "./webBookAssetResolution";
 import {
@@ -48,165 +40,15 @@ import {
   materializeWebBookTemplate,
   type HtmlTemplatePart,
   type WebBookAssetFailure,
-  type WebBookAssetOrigin,
   type WebBookAssetRequest,
 } from "../src/editor-core/export/webBookAssetPlan";
 import { DEFAULT_WEB_BOOK_OUTPUT_PROFILE, type WebBookOutputProfile } from "../src/editor-core/export/webBookAssetPlan";
 import { packageAssetUrlByRefId, webBookPackageWriteErrorMessage, writeWebBookPackage } from "./webBookPackageWrite";
 
-const MAX_TEMPLATE_PARTS = 200_000;
-const MAX_ASSET_REQUESTS = 20_000;
-const MAX_ASSET_REF_ID_LENGTH = 128;
-const MAX_ASSET_RAW_SRC_LENGTH = 4096;
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function parseHtmlTemplatePart(raw: unknown): HtmlTemplatePart | null {
-  if (!isPlainObject(raw)) return null;
-  if (raw.kind === "html") {
-    if (typeof raw.value !== "string") return null;
-    return { kind: "html", value: raw.value };
-  }
-  if (raw.kind === "asset") {
-    if (
-      typeof raw.refId !== "string" ||
-      raw.refId.length === 0 ||
-      raw.refId.length > MAX_ASSET_REF_ID_LENGTH
-    ) {
-      return null;
-    }
-    return { kind: "asset", refId: raw.refId };
-  }
-  return null;
-}
-
-/** Bounds total array length and cumulative literal text length before touching the filesystem. */
-function parseWebBookTemplate(raw: unknown): HtmlTemplatePart[] | null {
-  if (!Array.isArray(raw) || raw.length > MAX_TEMPLATE_PARTS) return null;
-  const parts: HtmlTemplatePart[] = [];
-  let totalTextLength = 0;
-  for (const item of raw) {
-    const part = parseHtmlTemplatePart(item);
-    if (!part) return null;
-    if (part.kind === "html") {
-      totalTextLength += part.value.length;
-      if (totalTextLength > MAX_CONTENT_LENGTH) return null;
-    }
-    parts.push(part);
-  }
-  return parts;
-}
-
-/** The active-document export channel only ever carries `active-document` origins. */
-function parseActiveDocumentAssetOrigin(raw: unknown): WebBookAssetOrigin | null {
-  if (!isPlainObject(raw)) return null;
-  if (raw.kind === "active-document") return { kind: "active-document" };
-  return null;
-}
-
-function parseWebBookAssetRequest(raw: unknown): WebBookAssetRequest | null {
-  if (!isPlainObject(raw)) return null;
-  if (
-    typeof raw.refId !== "string" ||
-    raw.refId.length === 0 ||
-    raw.refId.length > MAX_ASSET_REF_ID_LENGTH
-  ) {
-    return null;
-  }
-  if (raw.kind !== "image") return null;
-  if (
-    typeof raw.rawSrc !== "string" ||
-    raw.rawSrc.length === 0 ||
-    raw.rawSrc.length > MAX_ASSET_RAW_SRC_LENGTH
-  ) {
-    return null;
-  }
-  const origin = parseActiveDocumentAssetOrigin(raw.origin);
-  if (!origin) return null;
-  return { refId: raw.refId, kind: "image", rawSrc: raw.rawSrc, origin };
-}
-
-function parseWebBookAssetRequests(raw: unknown): WebBookAssetRequest[] | null {
-  if (!Array.isArray(raw) || raw.length > MAX_ASSET_REQUESTS) return null;
-  const requests: WebBookAssetRequest[] = [];
-  for (const item of raw) {
-    const request = parseWebBookAssetRequest(item);
-    if (!request) return null;
-    requests.push(request);
-  }
-  return requests;
-}
-
-export type ParsedWebBookDocumentExportPayload = {
-  documentPath: string | undefined;
-  template: HtmlTemplatePart[];
-  assetRequests: WebBookAssetRequest[];
-  suggestedPath: string | undefined;
-  outputProfile: WebBookOutputProfile;
-  /** UX-only: skip soft capacity confirm UI on this attempt. Never bypasses hard limits. */
-  capacityWarningsAcknowledged: boolean;
-};
-
-/**
- * Validate the raw IPC payload shape for `template` / `assetRequests` /
- * `documentPath` / `suggestedPath`. Palette / typography snapshot validation
- * stays in `main.ts` (unchanged from before WB-IMG-1). Returns `null` on any
- * structural violation.
- */
-export function parseWebBookDocumentExportPayload(
-  raw: Record<string, unknown>,
-): ParsedWebBookDocumentExportPayload | null {
-  const template = parseWebBookTemplate(raw.template);
-  if (!template) return null;
-  const assetRequests = parseWebBookAssetRequests(raw.assetRequests);
-  if (!assetRequests) return null;
-
-  // Defensive integrity check: every asset hole in the template must be
-  // backed by a request (the reverse isn't required — a request whose hole
-  // was trimmed away, e.g. trailing empty paragraph cleanup, is fine).
-  const refIds = new Set(assetRequests.map((request) => request.refId));
-  for (const part of template) {
-    if (part.kind === "asset" && !refIds.has(part.refId)) return null;
-  }
-
-  const rawDocumentPath = raw.documentPath;
-  let documentPath: string | undefined;
-  if (rawDocumentPath !== undefined && rawDocumentPath !== null) {
-    const validated = validatePathArg(rawDocumentPath);
-    if (!validated) return null;
-    documentPath = validated;
-  }
-
-  const rawSuggested = raw.suggestedPath;
-  let suggestedPath: string | undefined;
-  if (rawSuggested !== undefined && rawSuggested !== null) {
-    const validated = validatePathArg(rawSuggested);
-    if (!validated) return null;
-    suggestedPath = validated;
-  }
-
-  let outputProfile: WebBookOutputProfile;
-  if (raw.outputProfile === undefined) {
-    outputProfile = DEFAULT_WEB_BOOK_OUTPUT_PROFILE;
-  } else if (raw.outputProfile === "singleHtml" || raw.outputProfile === "package") {
-    outputProfile = raw.outputProfile;
-  } else {
-    return null;
-  }
-
-  const capacityWarningsAcknowledged = raw.capacityWarningsAcknowledged === true;
-
-  return {
-    documentPath,
-    template,
-    assetRequests,
-    suggestedPath,
-    outputProfile,
-    capacityWarningsAcknowledged,
-  };
-}
+import { getPublicationEpubSchema } from "./publicationEpubBuild";
+import { resolveDocumentAssetContext } from "./publicationExportShared";
+import type { WebBookDocumentExportPayload } from "./singleDocumentWebBookExportPayload";
+import { buildSingleDocumentWebBook } from "../src/editor-core/export/singleDocumentWebBook";
 
 export type WebBookDocumentContentResolutionResult =
   | {
@@ -237,21 +79,9 @@ export function resolveWebBookDocumentExportContent(
   let largeImageWarnings: readonly WebBookResolvedLargeImageWarning[] = [];
 
   if (assetRequests.length > 0) {
-    if (!documentPath) return { kind: "source-document-unavailable" };
-    const realPath = resolveBoundedDocumentPath(boundary, documentPath);
-    if (!realPath) return { kind: "source-document-unavailable" };
-
-    const baseDir = path.dirname(realPath);
-    const projectResolution = resolveProjectRootWithFs(realPath, boundary.getWorkspaceRoot());
-    const allowedRoot = projectResolution ? projectResolution.projectRoot : baseDir;
-    const originLabel = path.basename(realPath);
-
-    const resolveOrigin: ResolveWebBookAssetOriginContext = (origin) => {
-      if (origin.kind !== "active-document") return null;
-      return { baseDir, allowedRoot, originLabel };
-    };
-
-    const resolved = resolveWebBookAssets(assetRequests, resolveOrigin);
+    const context = resolveDocumentAssetContext(boundary, documentPath ?? null);
+    if (!context.realPath) return { kind: "source-document-unavailable" };
+    const resolved = resolveWebBookAssets(assetRequests, context.resolveAssetOrigin);
     if (!resolved.ok) return { kind: "asset-error", failures: resolved.failures };
     registry = resolved.registry;
     largeImageWarnings = resolved.largeImageWarnings;
@@ -296,10 +126,11 @@ export type WebBookDocumentExportErrorKind =
   | "needs-capacity-confirm";
 
 export type WebBookDocumentExportIpcResult =
-  | { saved: true; filePath: string; backupWarning?: string }
+  | { saved: true; filePath: string; warningCount: number; backupWarning?: string }
   | {
       saved: false;
       errorKind: WebBookDocumentExportErrorKind;
+      filePath?: string;
       errorMessage?: string;
       assetFailures?: readonly WebBookAssetFailure[];
       capacity?: WebBookCapacityReport;
@@ -324,13 +155,19 @@ export type WebBookDocumentExportOperationDeps = {
 export async function runWebBookDocumentExportOperation(
   deps: WebBookDocumentExportOperationDeps,
   boundary: ProjectIpcBoundary,
-  payload: ParsedWebBookDocumentExportPayload,
+  payload: WebBookDocumentExportPayload,
 ): Promise<WebBookDocumentExportIpcResult> {
+  const { template, assetRequests, warnings } = buildSingleDocumentWebBook(
+    getPublicationEpubSchema(),
+    payload.request,
+    payload.options,
+  );
+  const warningCount = warnings.length;
   const contentResult = resolveWebBookDocumentExportContent(
     boundary,
-    payload.documentPath,
-    payload.template,
-    payload.assetRequests,
+    payload.documentPath ?? undefined,
+    template,
+    assetRequests,
     payload.outputProfile,
     payload.capacityWarningsAcknowledged,
   );
@@ -378,20 +215,16 @@ export async function runWebBookDocumentExportOperation(
     if (directoryResult.canceled || directoryResult.filePaths.length !== 1) {
       return { saved: false, errorKind: "canceled" };
     }
-    const html = materializeWebBookTemplate(
-      payload.template,
-      payloadProfileValues(contentResult.registry, "package"),
-    );
     try {
-      await writeWebBookPackage(directoryResult.filePaths[0], html, contentResult.registry);
-      return { saved: true, filePath: directoryResult.filePaths[0] };
+      await writeWebBookPackage(directoryResult.filePaths[0], contentResult.html, contentResult.registry);
+      return { saved: true, filePath: directoryResult.filePaths[0], warningCount };
     } catch (error) {
       return { saved: false, errorKind: "write-failed", errorMessage: webBookPackageWriteErrorMessage(error) };
     }
   }
 
   const opts: Electron.SaveDialogOptions = {
-    defaultPath: payload.suggestedPath,
+    defaultPath: payload.suggestedPath ?? undefined,
     filters: [{ name: "HTML", extensions: ["html"] }, { name: "All Files", extensions: ["*"] }],
   };
   const dialogResult = await deps.showSaveDialog(opts);
@@ -409,7 +242,7 @@ export async function runWebBookDocumentExportOperation(
 
   try {
     await deps.writeHtmlExportFile(dialogResult.filePath, contentResult.html);
-    return { saved: true, filePath: dialogResult.filePath, backupWarning };
+    return { saved: true, filePath: dialogResult.filePath, warningCount, backupWarning };
   } catch (error) {
     const { errorKind, errorMessage } = deps.classifySaveError(error);
     return { saved: false, errorKind, errorMessage, backupWarning };

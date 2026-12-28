@@ -22,6 +22,7 @@ import {
 } from '../../project/projectPanelContext'
 import type { ProjectPanelWriteAnchor } from '../../project/projectIpcTypes'
 import { ProjectPane } from './ProjectPane'
+import { useRightPaneDraft } from '../hooks/useRightPaneLeaveGuard'
 import type { ProjectV3Editing, ProjectV3ManifestInit } from './BookManifestV3Controls'
 import type { BookManifestV3MaterialRole } from '../../project/bookManifestV3'
 
@@ -208,6 +209,12 @@ export function ProjectPaneContainer({
   const requestPanelLeave = useCallback((): boolean => {
     return requestAssetLeave() || requestTitleLeave() || requestV3Leave()
   }, [requestAssetLeave, requestTitleLeave, requestV3Leave])
+  // 右ペインのタブを替える・閉じる・窓を閉じる前にも、同じ確認を通す（欄が外れると下書きが消えるため）。
+  useRightPaneDraft(
+    editor.isDirty ? 'projectPanel.closeBlocked.asset'
+      : titleEditor.isDirty || v3Editor.isDirty ? 'projectPanel.closeBlocked.metadata' : null,
+    requestPanelLeave,
+  )
 
   // Slice B5: project 未所属時の「作品として設定」導線。read-only な useProjectPanel に
   // 作成状態を混ぜないよう、独立した hook で管理する。成功時は Project タブを再読み込みする。

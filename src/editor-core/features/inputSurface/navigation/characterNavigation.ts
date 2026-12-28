@@ -1,7 +1,7 @@
 import { NodeSelection, TextSelection, type EditorState, type Selection } from '@tiptap/pm/state'
 import { resolveRubyBoundaryArrowAnchor, resolveRubyBoundaryArrowSelection } from '../../rubyBoundaryArrowNavigation'
 import { selectionTouchesSpecialInlineNode } from '../../specialInlineBoundaryDiagnostics'
-import { isLocalImeLocalWindowSelectionInsideSpecialInline } from '../../localImeLocalWindowCaretCapability'
+import { isSelectionInsideSpecialInline } from '../../specialInlineSelection'
 import type { SupportedEditorWritingMode } from '../../writingModeNavigationMapping'
 import { keepSelectionOutsideInlineAtom, verticalTcyCharacterTarget } from './inlineAtomNavigation'
 import type { Textblock } from './lineGeometry'
@@ -18,7 +18,7 @@ export function characterSelection(state: EditorState, block: Textblock, adjacen
   const ruby = !op.extend ? resolveRubyBoundaryArrowSelection(state, op.direction) : null
   if (ruby) return keepSelectionOutsideInlineAtom(ruby, forward)
   const touching = selectionTouchesSpecialInlineNode(state)
-  const inside = isLocalImeLocalWindowSelectionInsideSpecialInline(selection)
+  const inside = isSelectionInsideSpecialInline(selection)
   const node = forward ? $pos.nodeAfter : $pos.nodeBefore
   const boundaryAnchor = resolveRubyBoundaryArrowAnchor(state, op.direction)
   const anchor = op.extend ? boundaryAnchor : pos

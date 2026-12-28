@@ -55,7 +55,6 @@ export function createInputSurfaceIntegration(options: {
   editor: Editor
   getSourceMode(): boolean
   getParagraphPlain(): boolean
-  getLocalWindowActive(): boolean
   onParagraphPlainModeChange(listener: () => void): () => void
   onNavigationIntent?(event: KeyboardEvent, op: NavigationOp): void
   deferNavigationReveal?(createReveal: () => () => void): boolean
@@ -95,8 +94,8 @@ export function createInputSurfaceIntegration(options: {
   }) ?? false)
   editor.registerPlugin(hostOwner.deletionGuard.plugin)
   const owner = createOwnerResolver(hostOwner)
-  const eligible = () => !destroyed && isInputSurfacePathActive() && editor.isEditable && !options.getSourceMode() && !options.getParagraphPlain() && !options.getLocalWindowActive()
-  const hostEligible = () => !destroyed && !isInputSurfacePathActive() && editor.isEditable && !options.getSourceMode() && !options.getParagraphPlain() && !options.getLocalWindowActive()
+  const eligible = () => !destroyed && isInputSurfacePathActive() && editor.isEditable && !options.getSourceMode() && !options.getParagraphPlain()
+  const hostEligible = () => !destroyed && !isInputSurfacePathActive() && editor.isEditable && !options.getSourceMode() && !options.getParagraphPlain()
   // PIS-RANGE-RETAIN-DISPLAY1: 「入力面にfocusがあった状態から、別のUIへfocusが移った」印。状態機械（transitionSurface）の外に1つだけ持ち、
   // 範囲の表示を出すかの判定にだけ使う（key router・選択の写し・reveal・pointerの貸し出しは、これまでどおりstateを見る）。
   let rangeOtherUi = false
@@ -326,6 +325,7 @@ export function createInputSurfaceIntegration(options: {
     /** EDITOR-TAB-HISTORY1: preeditの表示（widget decoration）が残っているか。capsuleを作らない条件。 */
     isCompositionPresented: () => presentation.snapshot() !== null,
     isSurfaceComposing: () => surface.isComposing(),
+    readRetainedText: () => !surface.isComposing() && surface.contentState().kind !== 'mirror' ? surface.text() || null : null,
     surfaceCompositionState: () => surface.compositionState(),
     isSurfaceFocused: () => doc.activeElement === surface.element,
     /** E4: 利用者の確認の後だけ。変換中の文字を捨てる（Hostへ確定しない）。 */

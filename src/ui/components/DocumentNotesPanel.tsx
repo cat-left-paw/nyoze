@@ -7,6 +7,7 @@ import type { DocumentNoteView, DocumentNotesViewState } from '../hooks/useDocum
 import type { NoteEditDraft, NoteEditResult } from '../hooks/noteEditController'
 import type { NoteStatusActionResult } from '../hooks/useNoteStatusAction'
 import { useNoteCardHighlight } from '../hooks/useNoteCardHighlight'
+import { useRightPaneDraft } from '../hooks/useRightPaneLeaveGuard'
 import { useNoteCardCollapse } from '../hooks/useNoteCardCollapse'
 import { useNotePreviewCollapse } from '../hooks/useNotePreviewCollapse'
 import { shouldOfferPreviewCollapse } from '../utils/notePreviewCollapse'
@@ -94,6 +95,13 @@ function NoteEditForm({
   const [text, setText] = useState(initialText)
   const [color, setColor] = useState<NoteColorId>(initialColor)
   const [tagIds, setTagIds] = useState<string[]>(initialTagIds)
+  const [leaveBlocked, setLeaveBlocked] = useState(false)
+  const dirty = title !== initialTitle || text !== initialText || color !== initialColor || tagIds.join('\n') !== initialTagIds.join('\n')
+  // 右ペインのタブを替える・閉じる・窓を閉じると、この欄が外れて下書きが消える。
+  useRightPaneDraft(dirty ? 'documentNotes.closeBlocked' : null, () => {
+    if (dirty) setLeaveBlocked(true)
+    return dirty
+  })
 
   // 空タイトル + 空本文は保存させない (作成 UI と同じ整合)。
   const canSave = title.trim().length > 0 || text.trim().length > 0
@@ -181,9 +189,9 @@ function NoteEditForm({
           onChange={setTagIds}
         />
       </div>
-      {error ? (
+      {error || (leaveBlocked && dirty) ? (
         <p className="document-notes-error" role="status">
-          {error}
+          {error ?? t('projectPanel.editLeaveBlocked')}
         </p>
       ) : null}
       <div className="document-notes-edit-actions">

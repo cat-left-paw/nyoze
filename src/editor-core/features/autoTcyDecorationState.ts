@@ -1,7 +1,7 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import type { Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { collectAutoTcyRanges, type AutoTcyDigitRange } from './autoTcy'
+import { collectAutoTcyRanges, type AutoTcyDigitRange } from '../io/autoTcy'
 
 export type AutoTcyDecorationConfig = Readonly<AutoTcyDigitRange & {
   enabled: boolean

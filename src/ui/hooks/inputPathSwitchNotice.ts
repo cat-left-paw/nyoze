@@ -8,8 +8,8 @@
  * 入力面に確定できなかった文字の通知（`InputSurfaceDocumentActionNotice`）が出ている場面では、
  * 同じ内容の文を重ねて出さない（`null`）。
  */
-import type { LocalImeDocumentActionParticipant } from '../../editor-core/features/localImeDocumentActionBarrier'
-import type { LocalImeDocumentActionPreparation } from '../../editor-core/features/localImeInputSessionState'
+import type { DocumentActionParticipant } from '../../editor-core/features/documentActionBarrier'
+import type { DocumentActionPreparation } from '../../editor-core/features/documentActionPreparation'
 import type { InputPathChangeReason, InputSurfaceCompositionState } from '../../editor-core/features/inputSurface/inputPathRuntime'
 import type { InputSurfaceNoticeSnapshot } from '../../editor-core/features/inputSurface/documentAction'
 
@@ -40,8 +40,8 @@ type Common = {
 export type InputPathSwitchBlockedInput =
   | (Common & {
     source: 'barrier'
-    ownerId: LocalImeDocumentActionParticipant['id'] | null
-    status: Exclude<LocalImeDocumentActionPreparation['status'], 'ready'>
+    ownerId: DocumentActionParticipant['id'] | null
+    status: Exclude<DocumentActionPreparation['status'], 'ready'>
   })
   | (Common & { source: 'switch'; reason: InputPathChangeReason })
 

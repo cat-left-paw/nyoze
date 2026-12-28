@@ -25,6 +25,7 @@ import type { PlainModeKind } from '../utils/plainModeCommandGate'
  *   メモが存在しない」最悪の不整合 (spike リスク 3) を避けられる。
  * - write 成功後の挿入失敗では notes.json 側に orphan entry が残るが、
  *   本文は無傷でありメモも失われない。orphan 整理は Task 3A-5 で扱う。
+ * - RELEASE-FIX1-C C8: 入れられない位置（ルビの途中・縦中横の中・コードブロックなど）では、write の前に断る。
  */
 
 export const NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE =
@@ -67,6 +68,8 @@ export type NoteAnchorInsertDeps = {
   getBridge: () => NoteAnchorProjectBridge | null
   /** EditorCore.insertNoteAnchor 相当 */
   insertAnchor: (id: string, range?: SelectionRange) => boolean
+  /** EditorCore.canInsertNoteAnchor 相当。その位置へ入れられるかを、notes.json へ書く前に確かめる。 */
+  canInsertAnchor: (range?: SelectionRange) => boolean
 }
 
 export type NoteAnchorPrepareResult =
@@ -99,6 +102,7 @@ export type NoteAnchorCommitResult =
  */
 export async function prepareNoteAnchorInsert(
   deps: NoteAnchorInsertDeps,
+  range?: SelectionRange,
 ): Promise<NoteAnchorPrepareResult> {
   if (deps.isInternalDoc()) {
     return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
@@ -125,6 +129,9 @@ export async function prepareNoteAnchorInsert(
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
     return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+  }
+  if (!deps.canInsertAnchor(range)) {
+    return { kind: 'blocked', message: NOTE_ANCHOR_INSERT_ERROR_MESSAGE }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -187,6 +194,10 @@ export async function commitNoteAnchorInsert(
     notes: { ...notes.store.notes, [id]: entry },
   }
 
+  // 書く直前に確かめる（入力欄を開いている間に本文が変わっていることがある）。
+  if (!deps.canInsertAnchor(options.range)) {
+    return { kind: 'failed', message: NOTE_ANCHOR_INSERT_ERROR_MESSAGE }
+  }
   const written = await bridge.writeNotes(options.activeFilePath, store)
   if (!written.ok) {
     return { kind: 'failed', message: NOTE_ANCHOR_WRITE_ERROR_MESSAGE }

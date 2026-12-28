@@ -11,13 +11,14 @@ import {
   NYOZE_PAGE_BREAK_NODE_NAME,
   type DirectiveAttrs,
 } from '../io/customBlockDirective'
-import { normalizeTopLevelPageBreaks } from '../io/pageBreakRenderModel'
+import { applyPageStartRules, isEmptyTopLevelParagraphNode, normalizeTopLevelPageBreaks } from '../io/pageBreakRenderModel'
 import {
   resolveExternalExportOptions,
   type ExternalExportOptions,
   type ResolvedExternalExportOptions,
 } from './externalExportOptions'
 import {
+  appendTemplateParts,
   assetHolePart,
   concatTemplateParts,
   createWebBookAssetRefIdGenerator,
@@ -27,6 +28,12 @@ import {
   type WebBookAssetRequest,
 } from './webBookAssetPlan'
 import { buildExportAutoTcySegments } from './exportAutoTcy'
+import {
+  headingTcySegments,
+  stringAutoTcySegments,
+  trimTcySegments,
+  type PublicationTcySegment,
+} from './publicationTcyText'
 import type { WebBookAutoTcySnapshot } from './webBookAutoTcySnapshot'
 import { SOURCE_SPELLING_MARK_NAME } from '../io/sourceSpelling'
 
@@ -38,7 +45,7 @@ import { SOURCE_SPELLING_MARK_NAME } from '../io/sourceSpelling'
  *
  * See `docs/html-export-design-2026-07.md` and `docs/web-book-design-2026-07.md`.
  *
- * WB-IMG-1 (`docs/web-book-assets-design-2026-07.md`): for `variant: 'web-book'`,
+ * WB-IMG-1 (`docs/web-book-assets-design-2026-07.md`): for the Web Book and publication variants,
  * every `nyoze_image` occurrence becomes a `WebBookAssetRequest` + an `asset`
  * hole in the returned `HtmlTemplatePart[]`, instead of an inline `src`. This
  * pure layer never reads image bytes, never classifies a `rawSrc` as safe or
@@ -102,6 +109,29 @@ export function resolveDocumentInfoTitlePageLayout(
 }
 
 /**
+ * LAYOUT1・WEBBOOK-TCY1: 簡易表紙を明示の縦書きで組むか（文書情報・簡易表紙を出し、簡易表紙の書字方向が `'vertical-rl'`）。
+ * 簡易表紙の中の自動の縦中横を効かせる規則を足すかを、PDF・EPUB・Web Book の CSS が同じ判定で決める（第二の判定を書かない。
+ * PDF・EPUB は `publicationHasVerticalTitlePage` から呼ぶ）。
+ */
+export function hasExplicitVerticalTitlePage(
+  options: Pick<HtmlExportOptions, 'includeDocumentInfo' | 'documentInfoTitlePage' | 'documentInfoTitlePageWritingMode'> | undefined,
+): boolean {
+  return options?.includeDocumentInfo === true && options.documentInfoTitlePage === true &&
+    resolveDocumentInfoTitlePageWritingMode(options.documentInfoTitlePageWritingMode) === 'vertical-rl'
+}
+
+/**
+ * PUBLICATION-EXPORT-PV-4b2 追記 2: 簡易表紙を「中央」に置くか（文書情報・簡易表紙を出し、配置が `'center'`）。EPUB が、扉の
+ * XHTML の `<html>` に中央の扉の印を付けるかを決める（`publicationHasCenterTitlePage` から呼ぶ。第二の判定を書かない）。
+ */
+export function hasCenterTitlePage(
+  options: Pick<HtmlExportOptions, 'includeDocumentInfo' | 'documentInfoTitlePage' | 'documentInfoTitlePageLayout'> | undefined,
+): boolean {
+  return options?.includeDocumentInfo === true && options.documentInfoTitlePage === true &&
+    resolveDocumentInfoTitlePageLayout(options.documentInfoTitlePageLayout) === 'center'
+}
+
+/**
  * 外部 export 共通の pure options model (`externalExportOptions.ts`) に、
  * HTML export 固有のオプション（`title` / `writingMode` / `includeCss`）を
  * 追加した公開オプション型。共有フィールドの既定値は現行の LeME / でんでん /
@@ -123,8 +153,8 @@ export type HtmlExportOptions = ExternalExportOptions & {
   includeTableOfContents?: boolean
   /**
    * `includeTableOfContents: true` のとき、目次に含める見出しの最大レベル
-   * (1〜6)。既定 `6`（h1〜h6 すべて）。`includeTableOfContents: false` のときは
-   * 無視される。TOC に含まれない heading には TOC 用 `id` 属性も付けない。
+   * (1〜6)。既定 `6`（h1〜h6 すべて）。publication の構造化目次にも適用する。
+   * standalone では TOC に含まれない heading に TOC 用 `id` 属性を付けない。
    */
   tableOfContentsMaxLevel?: number
   /**
@@ -274,16 +304,16 @@ type ExportContext = {
    * Web Book では常に非 null（非空 h1〜h6 すべて）。
    */
   headingIds: Map<PMNode, string> | null
-  /** Web Book では blank-page section に識別用 data attribute を付ける。 */
-  blankPageVariant: 'standalone' | 'web-book'
   variant: HtmlSemanticVariant
+  syntax: 'html' | 'xhtml'
+  voidElementEnd: '>' | ' />'
   /**
-   * WB-R12: Web Book のみ。enabled な open-time auto TCY snapshot。
+   * Web Book と publication が使う、enabled な auto TCY snapshot。
    * null のときは通常 text を分割しない（standalone / disabled / 未指定）。
    */
   autoTcy: WebBookAutoTcySnapshot | null
   /**
-   * WB-IMG-1: `variant === 'web-book'` のときだけ使う asset request の蓄積先。
+   * Web Book と publication の asset request の蓄積先。
    * `serializeImage` が push する。standalone では常に空のまま。
    */
   assetRequests: WebBookAssetRequest[]
@@ -296,6 +326,7 @@ type ExportContext = {
    * origin を参照する。
    */
   currentAssetOrigin: WebBookAssetOrigin
+  publicationLayout?: PublicationBodyLayout
 }
 
 function pushWarning(ctx: ExportContext, warning: HtmlExportWarning): void {
@@ -476,7 +507,7 @@ function serializeTcy(ctx: ExportContext, node: PMNode): Html {
 }
 
 /**
- * `nyoze_image` を asset hole 付き `<img>` へ変換する（`variant: 'web-book'`）。
+ * Web Book と publication では `nyoze_image` を asset hole 付き `<img>` へ変換する。
  *
  * WB-IMG-1: この pure layer は画像 bytes を読まず、`rawSrc` がリモート URL /
  * 危険 scheme / 境界外 / 不正形式であるかを一切判定しない（main が唯一の検証
@@ -500,7 +531,7 @@ function serializeImage(ctx: ExportContext, node: PMNode, extraClasses: readonly
     return EMPTY_HTML
   }
 
-  if (ctx.variant === 'web-book') {
+  if (ctx.variant !== 'standalone') {
     const refId = ctx.nextAssetRefId()
     ctx.assetRequests.push({
       refId,
@@ -513,7 +544,7 @@ function serializeImage(ctx: ExportContext, node: PMNode, extraClasses: readonly
     return concatTemplateParts(
       htmlPart(`<img${buildClassAttr(extraClasses)} src="`),
       assetHolePart(refId),
-      htmlPart(`"${altAttr}${titleAttr}>`),
+      htmlPart(`"${altAttr}${titleAttr}${ctx.voidElementEnd}`),
     )
   }
 
@@ -537,7 +568,7 @@ function serializeImage(ctx: ExportContext, node: PMNode, extraClasses: readonly
 
   const titleAttr = title ? ` title="${escapeHtmlAttribute(title)}"` : ''
   return htmlPart(
-    `<img${buildClassAttr(extraClasses)} src="${escapeHtmlAttribute(src)}" alt="${escapeHtmlAttribute(alt)}"${titleAttr}>`,
+    `<img${buildClassAttr(extraClasses)} src="${escapeHtmlAttribute(src)}" alt="${escapeHtmlAttribute(alt)}"${titleAttr}${ctx.voidElementEnd}`,
   )
 }
 
@@ -563,6 +594,16 @@ function serializeRawHtmlBlock(ctx: ExportContext, node: PMNode, extraClasses: r
     nodeType: 'html_block_atom',
   })
   return htmlPart(`<pre${buildClassAttr(['nyoze-raw-html', ...extraClasses])}>${escapeHtmlText(raw)}</pre>`)
+}
+
+/**
+ * 自動の縦中横の要素の属性（本文・目次・扉・章の情報で同じ）。Web Book は読み手の CSS が書字方向で効かせ分ける印
+ * （`data-wb-auto-tcy`）を持ち、publication は紙面・EPUB の CSS の class。
+ */
+function autoTcySpanAttributes(variant: HtmlSemanticVariant): string {
+  return variant === 'web-book'
+    ? 'class="nyoze-web-book-auto-tcy" data-wb-auto-tcy="1"'
+    : 'class="nyoze-auto-tcy"'
 }
 
 /**
@@ -596,16 +637,10 @@ function serializeTextWithOptionalAutoTcy(
   )
 
   const parts: HtmlTemplatePart[] = []
+  const autoTcyAttrs = autoTcySpanAttributes(ctx.variant)
   for (const segment of segments) {
-    if (segment.kind === 'text') {
-      parts.push(...htmlPart(escapeHtmlText(segment.text)))
-      continue
-    }
-    parts.push(
-      ...htmlPart(
-        `<span class="nyoze-web-book-auto-tcy" data-wb-auto-tcy="1">${escapeHtmlText(segment.text)}</span>`,
-      ),
-    )
+    const text = escapeHtmlText(segment.text)
+    parts.push(...htmlPart(segment.kind === 'text' ? text : `<span ${autoTcyAttrs}>${text}</span>`))
   }
   return wrapWithMarks(ctx, parts, [...marks])
 }
@@ -625,7 +660,7 @@ function serializeInlineNode(ctx: ExportContext, node: PMNode): Html {
     case 'noteAnchor':
       return EMPTY_HTML
     case 'hardBreak':
-      return htmlPart('<br>')
+      return htmlPart(`<br${ctx.voidElementEnd}`)
     case 'html_inline_atom':
       return htmlPart(serializeRawHtmlInline(ctx, node))
     default: {
@@ -654,18 +689,18 @@ function serializeInlineNode(ctx: ExportContext, node: PMNode): Html {
 function serializeInlineFragment(ctx: ExportContext, fragment: Fragment): Html {
   const parts: HtmlTemplatePart[] = []
   fragment.forEach((child) => {
-    parts.push(...serializeInlineNode(ctx, child))
+    appendTemplateParts(parts, serializeInlineNode(ctx, child))
   })
   return parts
 }
 
-const EMPTY_PARAGRAPH_HTML = '<p><br></p>'
+function serializeEmptyParagraph(ctx: ExportContext, extraClasses: readonly string[] = []): string {
+  return `<p${buildClassAttr(extraClasses)}><br${ctx.voidElementEnd}</p>`
+}
 
 function serializeParagraphNode(ctx: ExportContext, node: PMNode, extraClasses: readonly string[] = []): Html {
   if (node.content.size === 0) {
-    return extraClasses.length > 0
-      ? htmlPart(`<p${buildClassAttr(extraClasses)}><br></p>`)
-      : htmlPart(EMPTY_PARAGRAPH_HTML)
+    return htmlPart(serializeEmptyParagraph(ctx, extraClasses))
   }
   const inline = serializeInlineFragment(ctx, node.content)
   return concatTemplateParts(htmlPart(`<p${buildClassAttr(extraClasses)}>`), inline, htmlPart('</p>'))
@@ -700,7 +735,7 @@ function serializeCodeBlock(node: PMNode, extraClasses: readonly string[] = []):
 function serializeChildBlocks(ctx: ExportContext, node: PMNode): Html {
   const parts: HtmlTemplatePart[] = []
   node.forEach((child) => {
-    parts.push(...serializeBlock(ctx, child))
+    appendTemplateParts(parts, serializeBlock(ctx, child))
   })
   return parts
 }
@@ -708,9 +743,12 @@ function serializeChildBlocks(ctx: ExportContext, node: PMNode): Html {
 function serializeListItem(ctx: ExportContext, listItem: PMNode): Html {
   const checked = listItem.attrs.checked as boolean | null | undefined
   const isTaskItem = checked === true || checked === false
-  const checkbox = isTaskItem
-    ? `<input type="checkbox" disabled${checked ? ' checked' : ''}> `
-    : ''
+  let checkbox = ''
+  if (isTaskItem) {
+    const disabledAttr = ctx.syntax === 'xhtml' ? 'disabled="disabled"' : 'disabled'
+    const checkedAttr = ctx.syntax === 'xhtml' ? 'checked="checked"' : 'checked'
+    checkbox = `<input type="checkbox" ${disabledAttr}${checked ? ` ${checkedAttr}` : ''}${ctx.voidElementEnd} `
+  }
   // WB-R10: task item だけ additive に識別 class を付ける。通常 list item は不変。
   const classAttr = isTaskItem ? buildClassAttr(['nyoze-task-item']) : ''
   return concatTemplateParts(
@@ -723,7 +761,7 @@ function serializeListItem(ctx: ExportContext, listItem: PMNode): Html {
 function serializeBulletList(ctx: ExportContext, node: PMNode, extraClasses: readonly string[] = []): Html {
   const items: HtmlTemplatePart[] = []
   node.forEach((listItem) => {
-    items.push(...serializeListItem(ctx, listItem))
+    appendTemplateParts(items, serializeListItem(ctx, listItem))
   })
   return concatTemplateParts(htmlPart(`<ul${buildClassAttr(extraClasses)}>`), items, htmlPart('</ul>'))
 }
@@ -733,7 +771,7 @@ function serializeOrderedList(ctx: ExportContext, node: PMNode, extraClasses: re
   const startAttr = start !== 1 ? ` start="${escapeHtmlAttribute(String(start))}"` : ''
   const items: HtmlTemplatePart[] = []
   node.forEach((listItem) => {
-    items.push(...serializeListItem(ctx, listItem))
+    appendTemplateParts(items, serializeListItem(ctx, listItem))
   })
   return concatTemplateParts(
     htmlPart(`<ol${startAttr}${buildClassAttr(extraClasses)}>`),
@@ -805,7 +843,7 @@ function serializeBlankPageSections(
   const parts: string[] = []
   for (let i = 0; i < count; i++) {
     const dataAttrs =
-      ctx.blankPageVariant === 'web-book'
+      ctx.variant === 'web-book'
         ? ` data-nyoze-web-book-blank-page="" data-blank-page-slot="${i + 1}" data-blank-page-count="${count}"`
         : ''
     parts.push(
@@ -863,7 +901,7 @@ function serializeBlock(ctx: ExportContext, node: PMNode, extraClasses: readonly
     case 'heading':
       return serializeHeading(ctx, node, extraClasses)
     case 'horizontalRule':
-      return htmlPart(`<hr${buildClassAttr(extraClasses)}>`)
+      return htmlPart(`<hr${buildClassAttr(extraClasses)}${ctx.voidElementEnd}`)
     case 'blockquote':
       return concatTemplateParts(
         htmlPart(`<blockquote${buildClassAttr(extraClasses)}>`),
@@ -882,6 +920,7 @@ function serializeBlock(ctx: ExportContext, node: PMNode, extraClasses: readonly
       return ctx.options.pageBreak ? serializeNestedPageBreak(extraClasses) : EMPTY_HTML
     case NYOZE_BLANK_PAGE_NODE_NAME: {
       const count = (node.attrs.count as number) ?? 1
+      if (ctx.publicationLayout) ctx.publicationLayout.nestedBlankPageCount += count
       return serializeBlankPageSections(ctx, count, extraClasses)
     }
     case 'noteAnchor':
@@ -891,21 +930,6 @@ function serializeBlock(ctx: ExportContext, node: PMNode, extraClasses: readonly
     default:
       return serializeUnsupportedBlock(ctx, node, extraClasses)
   }
-}
-
-/**
- * `pageBreakBeforeHeading` が有効なとき、top-level heading の直前に自動で
- * 改ページ class を付けるべきか判定する。既存 LeME / でんでん export と同じ
- * semantics（`lemeMarkdownExport.ts` の同名関数を参照）。
- */
-function shouldInsertAutoPageBreakBeforeHeading(
-  ctx: ExportContext,
-  hasPrecedingBlock: boolean,
-  headingLevel: number,
-): boolean {
-  if (!ctx.options.pageBreakBeforeHeading || !ctx.options.pageBreak) return false
-  if (headingLevel > ctx.options.pageBreakBeforeHeadingMaxLevel) return false
-  return hasPrecedingBlock
 }
 
 /**
@@ -938,8 +962,34 @@ function resolveChapterOrdinalForTopLevelIndex(
   return chapter
 }
 
-function isTrivialEmptyParagraphHtml(html: Html): boolean {
-  return html.length === 1 && html[0].kind === 'html' && html[0].value === EMPTY_PARAGRAPH_HTML
+function buildChapterRootHtml(chapterNumber: number, breakClasses: readonly string[]): string {
+  const classes = ['nyoze-chapter-root', ...breakClasses]
+  return `<div id="${formatWebBookChapterRootId(chapterNumber)}"${buildClassAttr(classes)} aria-hidden="true"></div>`
+}
+
+function isTrivialEmptyParagraphHtml(html: Html, emptyParagraph: string): boolean {
+  return html.length === 1 && html[0].kind === 'html' && html[0].value === emptyParagraph
+}
+
+/** 部品の境界。白紙の印は [offset, endOffset) にあり、置き換えるときに取り除ける。 */
+export type PublicationPageBoundary =
+  | { kind: 'page-break'; offset: number }
+  | { kind: 'blank-pages'; offset: number; endOffset: number; count: number }
+
+type PublicationBodyLayout = {
+  chapterPartOffsets: number[]
+  chapterContentPartOffsets: number[]
+  chapterHasInfo: boolean[]
+  pageBoundaries: PublicationPageBoundary[]
+  emptyParagraphPartOffsets: number[]
+  nestedBlankPageCount: number
+  /**
+   * PUBLICATION-EXPORT-PV-2b-5: 改ページで始まる文書の直下の見出し（PDF の柱の「章の始まりのページ」のため）。改ページの
+   * class を付ける所と同じ判断から作る（DOM・組版から決めない）: (a) 章の始まりの印をこの見出しで出した（文書の最初の
+   * block。章の情報を出した章は除く）、(b) 直前が文書の直下の白紙のページ、(c) この見出しの要素に `nyoze-break-before-page`。
+   * 迷う場合（装飾の中、2 段組の改段、章の情報の後など）は入れない。
+   */
+  pageStartHeadings: Set<PMNode>
 }
 
 function serializeTopLevelDoc(
@@ -947,9 +997,16 @@ function serializeTopLevelDoc(
   doc: PMNode,
   chapterInfos: readonly HtmlChapterInfo[] | undefined,
   showRoleLabels: boolean,
-  chapterStartIndices: readonly number[] | undefined,
+  policy: HtmlSemanticPolicy,
 ): Html {
+  const { chapterStartIndices } = policy
+  const publication = ctx.publicationLayout
   const rendered: Html[] = []
+  let renderedPartCount = 0
+  const append = (html: Html) => {
+    rendered.push(html)
+    renderedPartCount += html.length
+  }
   const topLevelBlocks: PMNode[] = []
   doc.forEach((child) => topLevelBlocks.push(child))
   const normalized = normalizeTopLevelPageBreaks(topLevelBlocks)
@@ -969,44 +1026,82 @@ function serializeTopLevelDoc(
     ctx.currentAssetOrigin = { kind: 'active-document' }
   }
   let chapterInfoPtr = 0
+  // LAYOUT1・WEBBOOK-TCY1: 章の情報の文字列（publication と Web Book は自動の縦中横。単体の HTML は escape だけ）。
+  const frontTextHtml = resolveFrontTextHtml(ctx)
   // WB-R15: 章先頭ナビ root。`includeChapterInfo` とは独立に、各章開始位置で 1 回だけ挿む。
   let chapterRootPtr = 0
   const chapterStarts = hasChapterBoundary && chapterStartIndices ? [...chapterStartIndices] : []
+
+  const takeChapterInfosThrough = (index: number, breakClasses: readonly string[]) => {
+    let html = ''
+    while (sortedChapterInfos && chapterInfoPtr < sortedChapterInfos.length) {
+      const info = sortedChapterInfos[chapterInfoPtr]
+      if (!(info.index <= index)) break
+      chapterInfoPtr++
+      html += buildChapterInfoHtml(info, showRoleLabels, html ? [] : breakClasses, frontTextHtml)
+    }
+    return html
+  }
+
+  // A chapter can start with a blank page, or have all its blocks removed by
+  // normalization. Emit its root at the boundary so its TOC target belongs to
+  // its own section. A pending break belongs to the chapter of the actual block.
+  const appendPublicationChapterStarts = (throughIndex: number, breakClasses: readonly string[]) => {
+    if (!publication || !(chapterStarts[chapterRootPtr] <= throughIndex)) return
+    const currentChapter = resolveChapterOrdinalForTopLevelIndex(chapterStarts, throughIndex)
+    while (chapterRootPtr < chapterStarts.length && chapterStarts[chapterRootPtr] <= throughIndex) {
+      publication.chapterPartOffsets.push(renderedPartCount)
+      const start = chapterStarts[chapterRootPtr]
+      const root = buildChapterRootHtml(chapterRootPtr + 1, chapterRootPtr === currentChapter ? breakClasses : [])
+      const info = takeChapterInfosThrough(start, [])
+      append(htmlPart(root + info))
+      publication.chapterHasInfo.push(info.length > 0)
+      publication.chapterContentPartOffsets.push(renderedPartCount)
+      chapterRootPtr++
+    }
+  }
 
   // blank-page 自身がすでに独立した固定ページのため、直後の content block の
   // 明示 page-break 由来 breakBefore はここで 1 回だけ抑止する
   // (lemeMarkdownExport.ts / dendenMarkdownExport.ts と同じ方針)。
   let suppressNextBreakBefore = false
 
-  normalized.forEach((block, index) => {
+  // HEADING-BREAK1: ページの始まりの直後の空の段落を除き、「見出しの前で改ページ」を決める（全部の出力で同じ関数）。
+  // publication だけ、章の始まりもページの始まり（PDF は章ごとの節が新しいページから、EPUB は章ごとのファイル）。
+  // 文書の情報・章の情報は、ページの始まりの状態を変えない（R7）ので渡さない。
+  const renderBlocks = applyPageStartRules(normalized, ctx.options, publication && topLevelNodeIndex
+    ? { indexOf: (node: PMNode) => topLevelNodeIndex.get(node), chapterPageStarts: chapterStarts }
+    : {})
+
+  const emptyParagraph = serializeEmptyParagraph(ctx)
+  renderBlocks.forEach((block) => {
+    const originalIndex = topLevelNodeIndex?.get(block.node)
     if (block.kind === 'blankPage') {
-      rendered.push(serializeBlankPageSections(ctx, block.count))
+      if (originalIndex !== undefined) appendPublicationChapterStarts(originalIndex, [])
+      const offset = renderedPartCount
+      append(serializeBlankPageSections(ctx, block.count))
+      if (publication && renderedPartCount > offset) {
+        publication.pageBoundaries.push({
+          kind: 'blank-pages', offset, endOffset: renderedPartCount, count: block.count,
+        })
+      }
       suppressNextBreakBefore = true
       return
     }
 
-    const { node, breakBefore } = block
+    const { node, breakBefore, autoHeadingBreak } = block
 
-    if (topLevelNodeIndex && chapterStartIndices) {
-      const originIndex = topLevelNodeIndex.get(node)
-      if (originIndex !== undefined) {
-        ctx.currentAssetOrigin = {
-          kind: 'book-chapter',
-          chapterId: String(resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, originIndex)),
-        }
+    if (chapterStartIndices && originalIndex !== undefined && !policy.documentAssetOrigin) {
+      ctx.currentAssetOrigin = {
+        kind: 'book-chapter',
+        chapterId: String(resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, originalIndex)),
       }
     }
 
-    const autoHeadingBreak =
-      !breakBefore &&
-      node.type.name === 'heading' &&
-      shouldInsertAutoPageBreakBeforeHeading(
-        ctx,
-        index > 0,
-        clampHeadingLevel((node.attrs.level as number) ?? 1),
-      )
     const shouldBreak =
       (breakBefore || autoHeadingBreak) && !suppressNextBreakBefore && ctx.options.pageBreak
+    // PV-2b-5: 直前が文書の直下の白紙のページ（白紙は `break-after: page` なので、次の block はページの始まり）。
+    const afterBlankPage = suppressNextBreakBefore
     suppressNextBreakBefore = false
 
     // 章ファイル情報: この block が、まだ挿入していない章の開始位置（またはそれ以降）に
@@ -1019,44 +1114,59 @@ function serializeTopLevelDoc(
     // root を break 付き要素の前に置くと pageIndex が前章末を指すため、break は root 自身が持つ。
     let chapterRootHtml = ''
     let chapterInfoHtml = ''
-    let pendingBreakClasses = shouldBreak ? ['nyoze-break-before-page'] : []
-    const originalIndex = topLevelNodeIndex?.get(node)
-    if (chapterStarts.length > 0 && originalIndex !== undefined) {
-      while (chapterRootPtr < chapterStarts.length && chapterStarts[chapterRootPtr] <= originalIndex) {
-        const chapterOrdinal = chapterRootPtr + 1
-        chapterRootPtr++
-        const rootClasses = ['nyoze-chapter-root', ...pendingBreakClasses]
-        chapterRootHtml += `<div id="${formatWebBookChapterRootId(chapterOrdinal)}"${buildClassAttr(rootClasses)} aria-hidden="true"></div>`
-        pendingBreakClasses = []
-      }
-    }
-    if (sortedChapterInfos && topLevelNodeIndex && originalIndex !== undefined) {
-      while (
-        chapterInfoPtr < sortedChapterInfos.length &&
-        sortedChapterInfos[chapterInfoPtr].index <= originalIndex
-      ) {
-        const info = sortedChapterInfos[chapterInfoPtr]
-        chapterInfoPtr++
-        const infoHtml = buildChapterInfoHtml(info, showRoleLabels, pendingBreakClasses)
-        if (infoHtml.length > 0) {
-          chapterInfoHtml += infoHtml
+    // LAYOUT1: 2 段組の PDF の改段。見出しの設定だけで区切る所で、章の始まり（root を吸収する所）でないときだけ。
+    const columnBreak = shouldBreak && autoHeadingBreak && policy.variant === 'publication' &&
+      policy.headingBreak === 'column' &&
+      !(originalIndex !== undefined && chapterStarts[chapterRootPtr] <= originalIndex)
+    let pendingBreakClasses = shouldBreak ? [columnBreak ? 'nyoze-break-before-column' : 'nyoze-break-before-page'] : []
+    /** PV-2b-5: この block で章の始まりの印を出し、章の情報を出さなかった（印の直後がこの block）。 */
+    let chapterStartsHere = false
+    if (originalIndex !== undefined) {
+      if (publication) {
+        const priorRootPtr = chapterRootPtr
+        appendPublicationChapterStarts(originalIndex, pendingBreakClasses)
+        if (chapterRootPtr !== priorRootPtr) {
+          pendingBreakClasses = []
+          chapterStartsHere = publication.chapterHasInfo[chapterRootPtr - 1] === false
+        }
+      } else {
+        while (chapterRootPtr < chapterStarts.length && chapterStarts[chapterRootPtr] <= originalIndex) {
+          chapterRootHtml += buildChapterRootHtml(chapterRootPtr + 1, pendingBreakClasses)
+          chapterRootPtr++
           pendingBreakClasses = []
         }
       }
+      chapterInfoHtml = takeChapterInfosThrough(originalIndex, pendingBreakClasses)
+      if (chapterInfoHtml) pendingBreakClasses = []
     }
 
+    if (publication && node.type.name === 'heading' &&
+        (chapterStartsHere || afterBlankPage || pendingBreakClasses.includes('nyoze-break-before-page'))) {
+      publication.pageStartHeadings.add(node)
+    }
     const html = serializeBlock(ctx, node, pendingBreakClasses)
     const prefixHtml = chapterRootHtml + chapterInfoHtml
     if (prefixHtml.length > 0 || html.length > 0) {
-      rendered.push(concatTemplateParts(htmlPart(prefixHtml), html))
+      if (publication && shouldBreak && !columnBreak &&
+          renderedPartCount !== publication.chapterContentPartOffsets[chapterRootPtr - 1]) {
+        publication.pageBoundaries.push({ kind: 'page-break', offset: renderedPartCount })
+      }
+      if (publication && prefixHtml.length === 0 && isTrivialEmptyParagraphHtml(html, emptyParagraph)) {
+        publication.emptyParagraphPartOffsets.push(renderedPartCount)
+      }
+      append(concatTemplateParts(htmlPart(prefixHtml), html))
     }
   })
 
-  while (rendered.length > 0 && isTrivialEmptyParagraphHtml(rendered[rendered.length - 1])) {
+  while (rendered.length > 0 && isTrivialEmptyParagraphHtml(rendered[rendered.length - 1], emptyParagraph)) {
     rendered.pop()
+    renderedPartCount--
+    const offsets = publication?.emptyParagraphPartOffsets
+    if (offsets && offsets[offsets.length - 1] === renderedPartCount) offsets.pop()
   }
+  appendPublicationChapterStarts(Infinity, [])
 
-  return concatTemplateParts(...rendered)
+  return rendered.flat()
 }
 
 /** 役割ラベル ON 時の著者行 prefix（全角スペース1。コロンは使わない）。 */
@@ -1073,11 +1183,36 @@ type DocumentInfoTitlePageConfig = {
   layout: DocumentInfoTitlePageLayout
 }
 
+/**
+ * LAYOUT1・WEBBOOK-TCY1: 縦中横の区間を HTML にする（publication と Web Book が使う）。要素は、その variant の本文の書き出しと
+ * 同じ（明示は `nyoze-tcy`、自動は `autoTcySpanAttributes`）。字は escape するだけなので、要素を外すと区間の字をつないだ
+ * 文字列を escape したものと同じになる。
+ */
+function renderTcySegments(segments: readonly PublicationTcySegment[], variant: HtmlSemanticVariant): string {
+  return segments.map((segment) => {
+    const text = escapeHtmlText(segment.text)
+    if (segment.kind === 'tcy') return `<span class="nyoze-tcy">${text}</span>`
+    if (segment.kind === 'auto-tcy') return `<span ${autoTcySpanAttributes(variant)}>${text}</span>`
+    return text
+  }).join('')
+}
+
+/**
+ * 扉・章の情報の文字列を HTML にする関数。publication（PDF・EPUB）と Web Book は、本文の字と同じ規則で自動の縦中横をかける
+ * （LAYOUT1・WEBBOOK-TCY1）。単体の HTML は escape だけ（出力を変えない）。
+ */
+function resolveFrontTextHtml(ctx: ExportContext): (text: string) => string {
+  if (ctx.variant === 'standalone') return escapeHtmlText
+  const { autoTcy, variant } = ctx
+  return (text) => renderTcySegments(stringAutoTcySegments(text, autoTcy), variant)
+}
+
 function buildDocumentInfoHtml(
   info: HtmlDocumentInfo | undefined,
   showRoleLabels: boolean,
   breakAfter = false,
   titlePage: DocumentInfoTitlePageConfig | null = null,
+  textHtml: (text: string) => string = escapeHtmlText,
 ): string {
   if (!info) return ''
   const title = (info.title ?? '').trim()
@@ -1092,16 +1227,16 @@ function buildDocumentInfoHtml(
     ? ` data-nyoze-title-page-writing-mode="${titlePage.writingMode}" data-nyoze-title-page-layout="${titlePage.layout}"`
     : ''
   const titleHtml = title
-    ? `<h1 class="nyoze-document-title">${escapeHtmlText(title)}</h1>`
+    ? `<h1 class="nyoze-document-title">${textHtml(title)}</h1>`
     : ''
   const creditParts: string[] = []
   if (author) {
     const label = showRoleLabels ? DOCUMENT_AUTHOR_ROLE_LABEL : ''
-    creditParts.push(`<p class="nyoze-document-credit">${label}${escapeHtmlText(author)}</p>`)
+    creditParts.push(`<p class="nyoze-document-credit">${label}${textHtml(author)}</p>`)
   }
   if (translator) {
     const label = showRoleLabels ? DOCUMENT_TRANSLATOR_ROLE_LABEL : ''
-    creditParts.push(`<p class="nyoze-document-credit">${label}${escapeHtmlText(translator)}</p>`)
+    creditParts.push(`<p class="nyoze-document-credit">${label}${textHtml(translator)}</p>`)
   }
 
   const parts: string[] = [`<section${buildClassAttr(classes)}${titlePageAttrs}>`]
@@ -1143,6 +1278,7 @@ function buildChapterInfoHtml(
   info: HtmlChapterInfo,
   showRoleLabels: boolean,
   extraClasses: readonly string[] = [],
+  textHtml: (text: string) => string = escapeHtmlText,
 ): string {
   const title = (info.title ?? '').trim()
   const authors = (info.authors ?? []).map((author) => author.trim()).filter((author) => author.length > 0)
@@ -1152,20 +1288,21 @@ function buildChapterInfoHtml(
   if (!title && authors.length === 0 && translators.length === 0) return ''
 
   const parts: string[] = [`<section${buildClassAttr(['nyoze-chapter-info', ...extraClasses])}>`]
-  if (title) parts.push(`<h1 class="nyoze-chapter-title">${escapeHtmlText(title)}</h1>`)
+  if (title) parts.push(`<h1 class="nyoze-chapter-title">${textHtml(title)}</h1>`)
   if (authors.length > 0) {
     const label = showRoleLabels ? DOCUMENT_AUTHOR_ROLE_LABEL : ''
-    parts.push(`<p class="nyoze-chapter-credit">${label}${escapeHtmlText(authors.join('、'))}</p>`)
+    parts.push(`<p class="nyoze-chapter-credit">${label}${textHtml(authors.join('、'))}</p>`)
   }
   if (translators.length > 0) {
     const label = showRoleLabels ? DOCUMENT_TRANSLATOR_ROLE_LABEL : ''
-    parts.push(`<p class="nyoze-chapter-credit">${label}${escapeHtmlText(translators.join('、'))}</p>`)
+    parts.push(`<p class="nyoze-chapter-credit">${label}${textHtml(translators.join('、'))}</p>`)
   }
   parts.push('</section>')
   return parts.join('')
 }
 
 type TocEntry = { level: number; id: string; text: string }
+type ChapterTocEntry = TocEntry & { chapterNumber: number }
 
 /**
  * heading テキストから HTML id を組み立てる。空白は `-` へ、id / href の
@@ -1183,11 +1320,20 @@ function slugifyHeadingText(text: string): string {
  * suffix を付けて id の重複を避ける。`usedCounts` は 1 回の走査内でだけ状態を持つ。
  * `prefix` があるとき（Web Book Book 全体）は `wb-c{n}-heading-...` 形式。
  */
-function generateHeadingId(text: string, usedCounts: Map<string, number>, prefix = ''): string {
+function generateHeadingId(
+  text: string, usedCounts: Map<string, number>, prefix = '', usedIds?: Set<string>,
+): string {
   const base = `${prefix}heading-${slugifyHeadingText(text)}`
-  const count = usedCounts.get(base) ?? 0
-  usedCounts.set(base, count + 1)
-  return count === 0 ? base : `${base}-${count + 1}`
+  let count = (usedCounts.get(base) ?? 0) + 1
+  let id = count === 1 ? base : `${base}-${count}`
+  // A literal heading ending in "-2" can collide with the suffix of a duplicate.
+  while (usedIds?.has(id)) {
+    count++
+    id = `${base}-${count}`
+  }
+  usedIds?.add(id)
+  usedCounts.set(base, count)
+  return id
 }
 
 /**
@@ -1226,8 +1372,10 @@ function assignWebBookHeadingIds(
   doc: PMNode,
   headingIds: Map<PMNode, string>,
   chapterStartIndices: readonly number[] | undefined,
+  ensureUnique: boolean,
 ): void {
   const usedCounts = new Map<string, number>()
+  const usedIds = ensureUnique ? new Set<string>() : undefined
   const starts = chapterStartIndices ? [...chapterStartIndices].sort((a, b) => a - b) : null
 
   const chapterPrefixForTopLevelIndex = (topLevelIndex: number): string => {
@@ -1246,7 +1394,7 @@ function assignWebBookHeadingIds(
     if (!text) return true
     const topLevelIndex = doc.resolve(pos).index(0)
     const idPrefix = chapterPrefixForTopLevelIndex(topLevelIndex)
-    const id = generateHeadingId(text, usedCounts, idPrefix)
+    const id = generateHeadingId(text, usedCounts, idPrefix, usedIds)
     headingIds.set(node, id)
     return true
   })
@@ -1259,35 +1407,9 @@ function collectTocEntriesFromAssignedIds(
   doc: PMNode,
   headingIds: Map<PMNode, string>,
   maxLevel: number,
-): TocEntry[] {
-  const entries: TocEntry[] = []
-  doc.descendants((node) => {
-    if (node.type.name !== 'heading') return true
-    const text = node.textContent.trim()
-    if (!text) return true
-    const level = clampHeadingLevel((node.attrs.level as number) ?? 1)
-    if (level > maxLevel) return true
-    const id = headingIds.get(node)
-    if (!id) return true
-    entries.push({ level, id, text })
-    return true
-  })
-  return entries
-}
-
-/**
- * WB-R15: Book 全体の静的 TOC。各章の chapter-root を必ず level 1 で出し、
- * 章内 Markdown 見出しは `maxLevel` でフィルタしたうえで表示 level を +1 する。
- * 章タイトルと本文先頭 H1 が同文でも両方出す。
- */
-function collectBookWebBookTocEntries(
-  doc: PMNode,
-  headingIds: Map<PMNode, string>,
-  maxLevel: number,
-  outlineChapters: readonly HtmlOutlineChapter[],
-  chapterStartIndices: readonly number[],
-): TocEntry[] {
-  const headingsByChapter = new Map<number, TocEntry[]>()
+  chapterStartIndices?: readonly number[],
+): ChapterTocEntry[] {
+  const entries: ChapterTocEntry[] = []
   doc.descendants((node, pos) => {
     if (node.type.name !== 'heading') return true
     const text = node.textContent.trim()
@@ -1296,10 +1418,120 @@ function collectBookWebBookTocEntries(
     if (level > maxLevel) return true
     const id = headingIds.get(node)
     if (!id) return true
-    const topLevelIndex = doc.resolve(pos).index(0)
-    const chapter = resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, topLevelIndex) + 1
+    const chapterNumber = chapterStartIndices
+      ? resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, doc.resolve(pos).index(0)) + 1
+      : 1
+    entries.push({ level, id, text, chapterNumber })
+    return true
+  })
+  return entries
+}
+
+/** 題名の無い章の目次の項目（Web Book の既定。`'publication'` だけ、呼び出し側が文言を渡せる）。 */
+function defaultUntitledChapterTitle(chapterNumber: number): string {
+  return `Chapter ${chapterNumber}`
+}
+
+/**
+ * LAYOUT1・WEBBOOK-TCY1: publication と Web Book の目次の項目の HTML（縦中横つき）。見出しの項目は、本文の見出しの縦中横と
+ * 同じ所だけを縦中横にする（`headingTcySegments`。見える字は `entry.text` と同じ）。見出しでない項目（Book の章の題・
+ * 「無題」の字）は、文字列に自動の縦中横をかける。要素はその variant の本文と同じ。項目の `text` は字のまま（nav・しおり・
+ * プレビューの左の欄の目次・柱・読み手の左の欄の目次が使う）。
+ */
+function createTocItemHtml(
+  headingIds: ReadonlyMap<PMNode, string> | null,
+  autoTcy: WebBookAutoTcySnapshot | null,
+  variant: HtmlSemanticVariant,
+): (entry: TocEntry) => string {
+  // Web Book の見出しの id は重なることがある（`assignWebBookHeadingIds` は publication だけ一意にする。たとえば「1」の
+  // 12 番目と「1 12」がどちらも `heading-1-12`）。同じ id の見出しは字が違うので、字が項目と同じ見出しを選ぶ（publication は
+  // id が一意なので、1 つの見出しを引く今までの動きと同じ）。
+  const headingsById = new Map<string, PMNode[]>()
+  for (const [node, id] of headingIds ?? []) {
+    const list = headingsById.get(id)
+    if (list) list.push(node)
+    else headingsById.set(id, [node])
+  }
+  return (entry) => {
+    const heading = headingsById.get(entry.id)?.find((node) => node.textContent.trim() === entry.text)
+    if (heading) {
+      return renderTcySegments(trimTcySegments(headingTcySegments(heading, autoTcy)), variant)
+    }
+    return renderTcySegments(stringAutoTcySegments(entry.text, autoTcy), variant)
+  }
+}
+
+/** 本文の中の目次の見出し（Web Book の既定。`'publication'` だけ、呼び出し側が文言を渡せる）。 */
+const DEFAULT_TABLE_OF_CONTENTS_TITLE = '目次'
+
+/** 章の目次の項目の下の見出し（`firstBlock`: 章の先頭の空の段落を飛ばした、章の最初の block そのもの）。 */
+type ChapterHeadingTocEntry = TocEntry & { firstBlock: boolean }
+
+/**
+ * PUBLICATION-EXPORT-S6a-2b（作者の判断、2026-11-20）: 章の題と同じ文字の、章の先頭の見出しを、目次で章の項目と
+ * 重ねない。次の 3 つをすべて満たす見出しの項目を外し、その下の項目（その見出しより深い段の、次の同じ段以上の見出し
+ * まで）を、順を保ったまま 1 段上げる。本文の見出しそのものは消さない（目次の項目だけ）。
+ * - 章の最初の block である（本文の前。章の先頭の文書の直下の空の段落は飛ばす。HEADING-BREAK1 の R8）。
+ * - 段が、その章の目次の項目の中でいちばん上（章の項目のすぐ下に来る段）。
+ * - 文字が章の題と同じ（前後の空白（半角・全角）を除いて比べる。中の空白はそのまま）。
+ * 純粋な関数。外さないときは、受け取った並びをそのまま返す。
+ */
+export function dedupeChapterTitleHeading<T extends { level: number; text: string; firstBlock: boolean }>(
+  chapterTitle: string,
+  headings: readonly T[],
+): readonly T[] {
+  const title = chapterTitle.trim()
+  const first = headings[0]
+  if (!title || !first || !first.firstBlock) return headings
+  if (first.text.trim() !== title) return headings
+  if (headings.some((heading) => heading.level < first.level)) return headings
+  const rest: T[] = []
+  let underFirst = true
+  for (const heading of headings.slice(1)) {
+    if (heading.level <= first.level) underFirst = false
+    rest.push(underFirst ? { ...heading, level: heading.level - 1 } : heading)
+  }
+  return rest
+}
+
+/**
+ * WB-R15: Book 全体の静的 TOC。各章の chapter-root を必ず level 1 で出し、
+ * 章内 Markdown 見出しは `maxLevel` でフィルタしたうえで表示 level を +1 する。
+ * 章の題と同じ文字の、章の先頭の見出しは重ねない（`dedupeChapterTitleHeading`。S6a-2b）。
+ */
+function collectBookWebBookTocEntries(
+  doc: PMNode,
+  headingIds: Map<PMNode, string>,
+  maxLevel: number,
+  outlineChapters: readonly HtmlOutlineChapter[],
+  chapterStartIndices: readonly number[],
+  untitledChapterTitle: (chapterNumber: number) => string = defaultUntitledChapterTitle,
+): ChapterTocEntry[] {
+  const headingsByChapter = new Map<number, ChapterHeadingTocEntry[]>()
+  // HEADING-BREAK1 の R8: 章の最初の block は、章の先頭の文書の直下の空の段落を飛ばして決める（R5' と同じ考え。空の段落の
+  // 判定は `isEmptyTopLevelParagraphNode` の 1 つ）。
+  const chapterFirstBlockIndices = chapterStartIndices.map((start, ordinal) => {
+    const end = chapterStartIndices[ordinal + 1] ?? doc.childCount
+    let index = start
+    while (index < end && index < doc.childCount && isEmptyTopLevelParagraphNode(doc.child(index))) index++
+    return index
+  })
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'heading') return true
+    const text = node.textContent.trim()
+    if (!text) return true
+    const level = clampHeadingLevel((node.attrs.level as number) ?? 1)
+    if (level > maxLevel) return true
+    const id = headingIds.get(node)
+    if (!id) return true
+    const resolved = doc.resolve(pos)
+    const topLevelIndex = resolved.index(0)
+    const chapterOrdinal = resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, topLevelIndex)
+    const chapter = chapterOrdinal + 1
     const list = headingsByChapter.get(chapter)
-    const entry = { level, id, text }
+    // 章の最初の block: 文書の直下の node で、その章の先頭の空の段落を飛ばした位置にある。
+    const firstBlock = resolved.depth === 0 && topLevelIndex === chapterFirstBlockIndices[chapterOrdinal]
+    const entry = { level, id, text, firstBlock }
     if (list) list.push(entry)
     else headingsByChapter.set(chapter, [entry])
     return true
@@ -1313,17 +1545,19 @@ function collectBookWebBookTocEntries(
     .filter((ch) => Number.isFinite(ch.chapter) && ch.chapter >= 1)
     .sort((a, b) => a.chapter - b.chapter)
 
-  const entries: TocEntry[] = []
+  const entries: ChapterTocEntry[] = []
   for (const ch of chapters) {
     entries.push({
       level: 1,
+      chapterNumber: ch.chapter,
       id: formatWebBookChapterRootId(ch.chapter),
-      text: ch.title.trim() || `Chapter ${ch.chapter}`,
+      text: ch.title.trim() || untitledChapterTitle(ch.chapter),
     })
-    const kids = headingsByChapter.get(ch.chapter) ?? []
+    const kids = dedupeChapterTitleHeading(ch.title, headingsByChapter.get(ch.chapter) ?? [])
     for (const heading of kids) {
       entries.push({
         level: Math.min(6, heading.level + 1),
+        chapterNumber: ch.chapter,
         id: heading.id,
         text: heading.text,
       })
@@ -1337,15 +1571,19 @@ function collectBookWebBookTocEntries(
  * 1 つ以上あるときだけ、呼び出し側で条件付き呼び出しする）。ネストした
  * `<ol>` は作らず、flat list + `nyoze-toc-level-N` class で階層を表す。
  */
-function buildTocHtml(entries: readonly TocEntry[]): string {
+function buildTocHtml(
+  entries: readonly TocEntry[],
+  title: string = DEFAULT_TABLE_OF_CONTENTS_TITLE,
+  itemHtml: (entry: TocEntry) => string = (entry) => escapeHtmlText(entry.text),
+): string {
   if (entries.length === 0) return ''
   const items = entries
     .map(
       (entry) =>
-        `<li class="nyoze-toc-level-${entry.level}"><a href="#${escapeHtmlAttribute(entry.id)}">${escapeHtmlText(entry.text)}</a></li>`,
+        `<li class="nyoze-toc-level-${entry.level}"><a href="#${escapeHtmlAttribute(entry.id)}">${itemHtml(entry)}</a></li>`,
     )
     .join('')
-  return `<nav class="nyoze-toc" aria-label="目次"><h2 class="nyoze-toc-title">目次</h2><ol>${items}</ol></nav>`
+  return `<nav class="nyoze-toc" aria-label="${escapeHtmlAttribute(title)}"><h2 class="nyoze-toc-title">${escapeHtmlText(title)}</h2><ol>${items}</ol></nav>`
 }
 
 export const DEFAULT_TABLE_OF_CONTENTS_MAX_LEVEL = 6
@@ -1373,11 +1611,14 @@ export function resolveWritingMode(value: HtmlExportWritingMode | undefined): Ht
  * Shared semantic main content for standalone HTML and Web Book shells.
  * Does not wrap `<!doctype>` / print toolbar / Web Book chrome.
  */
-export type HtmlSemanticVariant = 'standalone' | 'web-book'
+export type HtmlSemanticVariant = 'standalone' | 'web-book' | 'publication'
 
 export type HtmlSemanticPolicy = {
   variant: HtmlSemanticVariant
-  /** Book Web Book only: top-level child indices of each chapter's first node. */
+  syntax?: 'html' | 'xhtml'
+  /** A single document uses a chapter namespace but still resolves images from the active document. */
+  documentAssetOrigin?: boolean
+  /** Top-level child indices of each chapter's first node. */
   chapterStartIndices?: readonly number[]
   /**
    * WB-R15: Book 静的 TOC の章 root タイトル。`includeChapterInfo` とは独立。
@@ -1386,45 +1627,152 @@ export type HtmlSemanticPolicy = {
   outlineChapters?: readonly HtmlOutlineChapter[]
   /**
    * WB-R12: Web Book open-time auto TCY snapshot。
-   * `variant === 'web-book'` かつ `enabled === true` のときだけ text 分割に使う。
+   * Web Book と publication は `enabled === true` のときだけ text 分割に使う。
    * standalone / 未指定 / disabled では通常 text のまま。
    */
   autoTcy?: WebBookAutoTcySnapshot | null
+  /**
+   * PUBLICATION-EXPORT-S4b: 変換が自分で書く文言。`'publication'` だけが読む（本の言語で決める。EPUB の
+   * `epubLabels.ts`）。`'web-book'`・`'standalone'` は渡されても使わず、出力は変わらない。
+   */
+  labels?: HtmlSemanticLabels
+  /**
+   * LAYOUT1: `'publication'` だけが読む。`'column'` のとき、「見出しの前で改ページ」の設定で区切る所（
+   * `applyPageStartRules` の `autoHeadingBreak`）だけを改段の印 `nyoze-break-before-column` にする。原稿の改ページ・白紙・
+   * 章の始まりは改ページのまま（重なったら改ページ）。2 段組の PDF だけが渡す。
+   */
+  headingBreak?: 'page' | 'column'
+}
+
+export type HtmlSemanticLabels = {
+  /** 本文の中の目次の見出し。既定は「目次」。 */
+  tableOfContentsTitle?: string
+  /** 題名の無い章の、目次の項目。既定は `Chapter N`。 */
+  untitledChapterTitle?: (chapterNumber: number) => string
 }
 
 export type HtmlSemanticMainContent = {
   /**
    * Template artifact: ordered literal HTML parts + asset holes. For
    * `variant: 'standalone'` this never contains asset holes (legacy
-   * pass-through image handling). For `variant: 'web-book'`, resolve
+   * pass-through image handling). For Web Book and publication, resolve
    * `assetRequests` first and pass the result to `materializeWebBookTemplate`
    * (see `webBookAssetPlan.ts`) to get the final HTML string.
    */
   template: readonly HtmlTemplatePart[]
-  /** WB-IMG-1 asset requests collected while serializing (`web-book` variant only; always empty for `standalone`). */
+  /** Image requests collected while serializing Web Book and publication. */
   assetRequests: readonly WebBookAssetRequest[]
   warnings: HtmlExportWarning[]
+}
+
+type PublicationHtmlSemanticContent = HtmlSemanticMainContent & {
+  publication: {
+    frontTitle: Html
+    frontToc: Html
+    /** Offsets into the complete template, including any front sections. */
+    chapterPartOffsets: readonly number[]
+    /** Start of manuscript content after the chapter root and generated chapter information. */
+    chapterContentPartOffsets: readonly number[]
+    /** Whether the corresponding chapter prefix includes visible chapter information. */
+    chapterHasInfo: readonly boolean[]
+    pageBoundaries: readonly PublicationPageBoundary[]
+    emptyParagraphPartOffsets: readonly number[]
+    nestedBlankPageCount: number
+    tocEntries: readonly ChapterTocEntry[]
+    /**
+     * PUBLICATION-EXPORT-S6a-2b 追記 1: 大見出し（h1）の id と字（PDF の柱の章の題名のため）。字は PM の
+     * `textContent`（ルビの読みは属性なので入らない。縦中横・強調の字は入る）。文書の順。
+     */
+    levelOneHeadings: readonly PublicationLevelOneHeading[]
+    /**
+     * PUBLICATION-EXPORT-PV-4b2 追記: ページの始まりにある見出し（`PublicationBodyLayout.pageStartHeadings`。文書の直下の、字の
+     * ある見出しだけ）の id と字。文書の順。EPUB のプレビューの上の帯の名前に使う（出力には使わない）。
+     */
+    pageStartHeadings: readonly PublicationPageStartHeading[]
+  }
+}
+
+/** PV-4b2 追記: ページの始まりにある見出しの id と字（字は目次の項目と同じ `textContent` の前後の空白を除いたもの）。 */
+export type PublicationPageStartHeading = { id: string; text: string }
+
+function collectPageStartHeadings(
+  doc: PMNode,
+  headingIds: ReadonlyMap<PMNode, string>,
+  pageStartHeadings: ReadonlySet<PMNode>,
+): PublicationPageStartHeading[] {
+  const headings: PublicationPageStartHeading[] = []
+  if (pageStartHeadings.size === 0) return headings
+  doc.forEach((node) => {
+    if (!pageStartHeadings.has(node)) return
+    const id = headingIds.get(node)
+    const text = node.textContent.trim()
+    if (id && text) headings.push({ id, text })
+  })
+  return headings
+}
+
+/**
+ * PUBLICATION-EXPORT-S6a-2b 追記 1: 大見出しの id・字・章（1 から）。PV-2b-5: `startsPage` は改ページで始まる見出しか
+ * （`PublicationBodyLayout.pageStartHeadings`。文書の直下の見出しだけ。装飾の中の見出しは `false`）。
+ */
+export type PublicationLevelOneHeading = { id: string; text: string; chapterNumber: number; startsPage: boolean }
+
+function collectLevelOneHeadings(
+  doc: PMNode,
+  headingIds: ReadonlyMap<PMNode, string>,
+  chapterStartIndices: readonly number[] | undefined,
+  pageStartHeadings: ReadonlySet<PMNode>,
+): PublicationLevelOneHeading[] {
+  const headings: PublicationLevelOneHeading[] = []
+  doc.descendants((node, pos) => {
+    if (node.type.name !== 'heading') return true
+    if (clampHeadingLevel((node.attrs.level as number) ?? 1) !== 1) return false
+    const id = headingIds.get(node)
+    const text = node.textContent.trim()
+    if (!id || !text) return false
+    const topLevelIndex = doc.resolve(pos).index(0)
+    const chapterNumber = chapterStartIndices && chapterStartIndices.length > 0
+      ? resolveChapterOrdinalForTopLevelIndex(chapterStartIndices, topLevelIndex) + 1
+      : 1
+    headings.push({ id, text, chapterNumber, startsPage: pageStartHeadings.has(node) })
+    return false
+  })
+  return headings
 }
 
 export function buildHtmlSemanticMainContent(
   doc: PMNode,
   options: HtmlExportOptions | undefined,
+  policy: HtmlSemanticPolicy & { variant: 'publication' },
+): PublicationHtmlSemanticContent
+export function buildHtmlSemanticMainContent(
+  doc: PMNode,
+  options: HtmlExportOptions | undefined,
   policy: HtmlSemanticPolicy,
-): HtmlSemanticMainContent {
+): HtmlSemanticMainContent
+export function buildHtmlSemanticMainContent(
+  doc: PMNode,
+  options: HtmlExportOptions | undefined,
+  policy: HtmlSemanticPolicy,
+): HtmlSemanticMainContent | PublicationHtmlSemanticContent {
   const includeTableOfContents = options?.includeTableOfContents === true
   const tableOfContentsMaxLevel = resolveTableOfContentsMaxLevel(options?.tableOfContentsMaxLevel)
-  const blankPageVariant = policy.variant === 'web-book' ? 'web-book' : 'standalone'
+  const syntax = policy.syntax ?? 'html'
+  const isPublication = policy.variant === 'publication'
+  // 文言を外から受けるのは 'publication' だけ（Web Book の出力を変えない）。
+  const labels = isPublication ? policy.labels : undefined
 
   let headingIds: Map<PMNode, string> | null = null
   let tocEntries: TocEntry[] = []
+  let publicationTocEntries: ChapterTocEntry[] = []
 
-  if (policy.variant === 'web-book') {
+  if (policy.variant !== 'standalone') {
     headingIds = new Map()
-    assignWebBookHeadingIds(doc, headingIds, policy.chapterStartIndices)
-    if (includeTableOfContents) {
+    assignWebBookHeadingIds(doc, headingIds, policy.chapterStartIndices, isPublication)
+    if (includeTableOfContents || isPublication) {
       const starts = policy.chapterStartIndices
       const outlineChapters = policy.outlineChapters
-      tocEntries =
+      const chapterTocEntries =
         starts && starts.length > 0 && outlineChapters && outlineChapters.length > 0
           ? collectBookWebBookTocEntries(
               doc,
@@ -1432,24 +1780,38 @@ export function buildHtmlSemanticMainContent(
               tableOfContentsMaxLevel,
               outlineChapters,
               starts,
+              labels?.untitledChapterTitle,
             )
-          : collectTocEntriesFromAssignedIds(doc, headingIds, tableOfContentsMaxLevel)
-    } else {
-      tocEntries = []
+          : collectTocEntriesFromAssignedIds(doc, headingIds, tableOfContentsMaxLevel, isPublication ? starts : undefined)
+      tocEntries = chapterTocEntries
+      if (isPublication) publicationTocEntries = chapterTocEntries
     }
   } else if (includeTableOfContents) {
     headingIds = new Map()
     tocEntries = collectHeadingTocEntries(doc, headingIds, tableOfContentsMaxLevel)
   }
 
+  const publicationLayout: PublicationBodyLayout | undefined = isPublication
+    ? {
+        chapterPartOffsets: [],
+        chapterContentPartOffsets: [],
+        chapterHasInfo: [],
+        pageBoundaries: [],
+        emptyParagraphPartOffsets: [],
+        nestedBlankPageCount: 0,
+        pageStartHeadings: new Set(),
+      }
+    : undefined
   const ctx: ExportContext = {
+    publicationLayout,
     warnings: [],
     options: resolveExternalExportOptions(options),
     headingIds,
-    blankPageVariant,
+    syntax,
+    voidElementEnd: syntax === 'xhtml' ? ' />' : '>',
     variant: policy.variant,
     autoTcy:
-      policy.variant === 'web-book' && policy.autoTcy?.enabled === true
+      policy.variant !== 'standalone' && policy.autoTcy?.enabled === true
         ? policy.autoTcy
         : null,
     assetRequests: [],
@@ -1477,16 +1839,49 @@ export function buildHtmlSemanticMainContent(
         showRoleLabels,
         breakAfterDocumentInfo,
         titlePageConfig,
+        resolveFrontTextHtml(ctx),
       )
     : ''
-  const tocHtml = includeTableOfContents ? buildTocHtml(tocEntries) : ''
+  const tocHtml = includeTableOfContents
+    ? buildTocHtml(
+        tocEntries,
+        labels?.tableOfContentsTitle,
+        policy.variant === 'standalone' ? undefined : createTocItemHtml(headingIds, ctx.autoTcy, policy.variant),
+      )
+    : ''
   const includeChapterInfo = options?.includeChapterInfo === true
   const chapterInfos = includeChapterInfo ? options?.chapterInfos : undefined
-  const bodyHtml = serializeTopLevelDoc(ctx, doc, chapterInfos, showRoleLabels, policy.chapterStartIndices)
-
-  return {
-    template: concatTemplateParts(htmlPart(documentInfoHtml), htmlPart(tocHtml), bodyHtml),
+  const frontTitle = htmlPart(documentInfoHtml)
+  const frontToc = htmlPart(tocHtml)
+  const bodyHtml = serializeTopLevelDoc(ctx, doc, chapterInfos, showRoleLabels, policy)
+  const result = {
+    template: concatTemplateParts(frontTitle, frontToc, bodyHtml),
     assetRequests: ctx.assetRequests,
     warnings: ctx.warnings,
+  }
+
+  if (!publicationLayout) return result
+  const frontPartCount = frontTitle.length + frontToc.length
+  return {
+    ...result,
+    publication: {
+      frontTitle,
+      frontToc,
+      chapterPartOffsets: publicationLayout.chapterPartOffsets.map((offset) => offset + frontPartCount),
+      chapterContentPartOffsets: publicationLayout.chapterContentPartOffsets.map((offset) => offset + frontPartCount),
+      chapterHasInfo: publicationLayout.chapterHasInfo,
+      pageBoundaries: publicationLayout.pageBoundaries.map((boundary) => ({
+        ...boundary,
+        offset: boundary.offset + frontPartCount,
+        ...(boundary.kind === 'blank-pages' ? { endOffset: boundary.endOffset + frontPartCount } : {}),
+      })),
+      emptyParagraphPartOffsets: publicationLayout.emptyParagraphPartOffsets.map((offset) => offset + frontPartCount),
+      nestedBlankPageCount: publicationLayout.nestedBlankPageCount,
+      tocEntries: publicationTocEntries,
+      levelOneHeadings: headingIds
+        ? collectLevelOneHeadings(doc, headingIds, policy.chapterStartIndices, publicationLayout.pageStartHeadings)
+        : [],
+      pageStartHeadings: headingIds ? collectPageStartHeadings(doc, headingIds, publicationLayout.pageStartHeadings) : [],
+    },
   }
 }

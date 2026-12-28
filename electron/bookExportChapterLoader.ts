@@ -156,6 +156,7 @@ function toBookSummary(book: BookManifestV3Book): BookExportBookSummary {
 function loadChapter(
   item: BookManifestV3Book["items"][number],
   resolver: ReturnType<typeof createRegistryDiskResolver>,
+  keepFrontmatter: boolean,
 ): { chapter: BookExportChapterInput; warning: BookExportChapterLoadWarning | null } {
   // v3 body item の authors / translators（chapter Markdown frontmatter ではなく
   // .nyoze/books.json v3 metadata が正本）。HTML export の章ファイル情報表示
@@ -195,21 +196,44 @@ function loadChapter(
   // frontmatter は読むだけで書き換えない。`parseMarkdown` に渡す前提の本文
   // だけを保持し、pure 層の明示 page-break 判定が frontmatter に惑わされない
   // ようにする（`EditorCore.ts` の通常読み込みと同じ split）。
-  const { body } = splitLeadingFrontmatter(raw);
+  // PUBLICATION-EXPORT-S4b: PDF・EPUB は、章の frontmatter から改行の方式と Markdown options を決める
+  // （設計 §2.7）ので、`keepFrontmatter` のときだけファイルの中身をそのまま返す（呼び出し側が
+  // `splitExportChapterMarkdown` で分ける）。既定（今の 4 つの書き出しと Book のページビューア）は変わらない。
+  const body = bookExportChapterBody(raw);
   return {
     chapter: {
       path: item.path,
       title: item.title,
       authors: item.authors,
       translators: item.translators,
-      markdown: body,
+      markdown: keepFrontmatter ? raw : body,
     },
     warning: null,
   };
 }
 
+/**
+ * 章ファイルの中身から、書き出しに渡す本文を取り出す（先頭の frontmatter を除く。`loadChapter` の既定と同じ split）。
+ * PUBLICATION-EXPORT-PV-4a2: プレビューの Book の Web Book のタブは、`keepFrontmatter` で読んだ章の写しを、この関数で
+ * 書き出しと同じ本文にしてから組む（第二の分け方を書かない）。
+ */
+export function bookExportChapterBody(raw: string): string {
+  return splitLeadingFrontmatter(raw).body;
+}
+
+/** PV-4a2: `keepFrontmatter` で読んだ章の列を、既定の読み込み（本文だけ）と同じ形にする（読めない章は `null` のまま）。 */
+export function toBookExportBodyChapters(chapters: readonly BookExportChapterInput[]): BookExportChapterInput[] {
+  return chapters.map((chapter) => ({
+    path: chapter.path,
+    title: chapter.title,
+    authors: chapter.authors,
+    translators: chapter.translators,
+    markdown: chapter.markdown === null ? null : bookExportChapterBody(chapter.markdown),
+  }));
+}
+
 export type BookExportTargetResolution =
-  | { kind: "ready"; bookId: string; bookDisplayName: string }
+  | { kind: "ready"; bookId: string; bookDisplayName: string; bookWritingMode: WritingMode | null }
   | { kind: "no-current-book" }
   | BookExportChapterLoadFailure;
 
@@ -248,6 +272,7 @@ export function resolveBookExportTargetForProject(
 export async function loadBookExportChaptersForProject(
   projectRoot: string,
   selector: BookExportBookSelector,
+  options: { keepFrontmatter?: boolean } = {},
 ): Promise<BookExportChapterLoadResult> {
   const resolved = resolveManifestForExport(projectRoot);
   if (!resolved.ok) return resolved.failure;
@@ -269,7 +294,7 @@ export async function loadBookExportChaptersForProject(
 
   // 章順（= v3 items 配列順）をそのまま保持する。
   for (const item of book.items) {
-    const { chapter, warning } = loadChapter(item, resolver);
+    const { chapter, warning } = loadChapter(item, resolver, options.keepFrontmatter === true);
     chapters.push(chapter);
     if (warning) warnings.push(warning);
   }

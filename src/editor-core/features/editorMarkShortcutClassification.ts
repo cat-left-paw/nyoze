@@ -32,7 +32,7 @@ export function classifyEditorMarkShortcut(
   return null
 }
 
-export function editorMarkShortcutToLocalImeOperation(
+export function editorMarkShortcutToCommandOperation(
   mark: EditorMarkShortcutName,
 ): 'toggle-bold' | 'toggle-italic' | 'toggle-strike' {
   if (mark === 'bold') return 'toggle-bold'
@@ -40,7 +40,7 @@ export function editorMarkShortcutToLocalImeOperation(
   return 'toggle-strike'
 }
 
-export function localImeOperationToEditorMarkShortcut(
+export function commandOperationToEditorMarkShortcut(
   operation: 'toggle-bold' | 'toggle-italic' | 'toggle-strike',
 ): EditorMarkShortcutName {
   if (operation === 'toggle-bold') return 'bold'

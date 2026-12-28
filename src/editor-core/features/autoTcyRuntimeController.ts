@@ -3,7 +3,7 @@ import {
   DEFAULT_AUTO_TCY_NUMBERS_ONLY,
   resolveAutoTcyDigitRange,
   type AutoTcyDigitRange,
-} from './autoTcy'
+} from '../io/autoTcy'
 
 export type AutoTcyRuntimeOptions = {
   enabled: boolean

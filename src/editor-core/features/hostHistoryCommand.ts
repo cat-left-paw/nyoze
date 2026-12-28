@@ -1,7 +1,7 @@
 import { redo, redoDepth, undo, undoDepth } from '@tiptap/pm/history'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
-import type { LocalImeHistoryOperation } from './localImeHistoryHandoffState'
+import type { HistoryOperation } from './historyShortcut'
 
 export type HostHistoryDepths = {
   readonly undo: number
@@ -14,7 +14,7 @@ export function readHostHistoryDepths(state: EditorState): HostHistoryDepths {
 
 export function readRequestedHostHistoryDepth(
   state: EditorState,
-  operation: LocalImeHistoryOperation,
+  operation: HistoryOperation,
 ): number {
   const depths = readHostHistoryDepths(state)
   return operation === 'undo' ? depths.undo : depths.redo
@@ -25,7 +25,7 @@ export function readRequestedHostHistoryDepth(
  * commandはexact 1回だけ呼び、dispatch差し替えはfailure injectionを含むcaller境界に限定する。
  */
 export function runHostHistoryCommand(input: {
-  readonly operation: LocalImeHistoryOperation
+  readonly operation: HistoryOperation
   readonly getState: () => EditorState
   readonly dispatch: (transaction: Transaction) => void
   readonly focus: () => void

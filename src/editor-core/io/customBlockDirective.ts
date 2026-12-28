@@ -60,6 +60,9 @@ export const BLANK_PAGE_MAX_COUNT = 20
 export const INDENT_MIN_LEVEL = 1
 export const INDENT_MAX_LEVEL = 20
 
+/** D5: 字下げ 1 段の幅（em）。エディタ・ページビューアの静的 CSS は unit で照合し、Web Book・LeME・でんでんはこの値を使う。 */
+export const INDENT_STEP_EM = 1
+
 /** 組み込み semantic style id。CSS で軽く表示する最低限のセット。 */
 export const BUILTIN_STYLE_IDS = ['letter', 'muted', 'heading'] as const
 
@@ -91,6 +94,10 @@ const DIRECTIVE_CLOSE_REGEX = /^:::[ \t]*$/
 
 /** style id: `style-[a-z0-9][a-z0-9_-]{0,31}` の id 部分。 */
 const STYLE_ID_REGEX = /^[a-z0-9][a-z0-9_-]{0,31}$/
+
+export function isValidStyleId(id: string): boolean {
+  return STYLE_ID_REGEX.test(id)
+}
 
 /** 先頭 0 を受け付けない `1..20`（`INDENT_MIN_LEVEL..INDENT_MAX_LEVEL`。unit が範囲との一致を固定している）。 */
 const INDENT_TOKEN_REGEX = /^indent-([1-9]|1[0-9]|20)$/
@@ -127,7 +134,7 @@ export function classifyDirectiveToken(token: string): DirectiveDescriptor | nul
 
   if (token.startsWith('style-')) {
     const id = token.slice('style-'.length)
-    if (STYLE_ID_REGEX.test(id)) {
+    if (isValidStyleId(id)) {
       return { kind: 'style', name: id, level: null }
     }
     return null
@@ -296,7 +303,7 @@ export function splitDirectiveSegments(lines: string[]): DirectiveSegment[] {
           }
           // body あり → 安全側: directive 化せず元の行をそのまま plain として温存する。
           if (plain.length === 0) plainStart = i
-          plain.push(lines[i], ...inner, lines[closeIndex])
+          for (let line = i; line <= closeIndex; line += 1) plain.push(lines[line])
           i = closeIndex + 1
           continue
         }
@@ -312,7 +319,7 @@ export function splitDirectiveSegments(lines: string[]): DirectiveSegment[] {
           // 範囲外・非数値の N、または body あり → 安全側: directive 化せず
           // 元の行をそのまま plain として温存する (page-break の body fallback と同じ方針)。
           if (plain.length === 0) plainStart = i
-          plain.push(lines[i], ...inner, lines[closeIndex])
+          for (let line = i; line <= closeIndex; line += 1) plain.push(lines[line])
           i = closeIndex + 1
           continue
         }

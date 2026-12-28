@@ -12,8 +12,18 @@
     "dist-electron",
     "!**/*.sync-conflict-*"
   ],
+  // PUBLICATION-EXPORT-S5b: ライセンスの本文を resources/licenses/ に置く（ヘルプ → ライセンス が開く）。
+  // Store 用の設定（electron-builder-store.json5）は、この設定を extends で引き継ぐ。
+  "extraResources": [
+    { "from": "build/licenses", "to": "licenses" },
+    { "from": "LICENSE", "to": "licenses/LICENSE" },
+    { "from": "NOTICE", "to": "licenses/NOTICE" }
+  ],
   "mac": {
     "icon": "build/icons/icon.icns",
+    // PUBLICATION-EXPORT-S8a: electron-builder 26.18 は証明書が無いときの ad-hoc 署名への自動の切り替えをやめた。
+    // 配布物の署名の形を以前と同じ（ad-hoc）にするため、明示する。
+    "identity": "-",
     "target": [
       "dmg"
     ],

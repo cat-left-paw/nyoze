@@ -16,6 +16,8 @@ export type HeadingFoldPluginState = {
 
 type FoldMeta =
   | { type: 'toggle'; pos: number }
+  /** RELEASE-FIX1-C: 指定した見出しだけを開く（開いているものは変えない）。 */
+  | { type: 'unfold'; positions: number[] }
   | { type: 'unfoldAll' }
 
 export const headingFoldPluginKey = new PluginKey<HeadingFoldPluginState>(
@@ -91,22 +93,59 @@ export function findFoldedAncestor(
   return -1
 }
 
+/** `pos` の所を隠している、折りたたんだ見出しの一覧（入れ子なら複数）。 */
+export function findFoldsHiding(doc: PMNode, folded: readonly number[], pos: number): number[] {
+  return folded.filter((headingPos) => {
+    const range = resolveFoldRange(doc, headingPos)
+    return range !== null && pos >= range.from && pos < range.to
+  })
+}
+
+/** 指定した見出しだけを開く transaction（本文・選択・履歴は変えない）。 */
+export function buildUnfoldTransaction(state: EditorState, positions: readonly number[]): Transaction {
+  return state.tr
+    .setMeta(headingFoldPluginKey, { type: 'unfold', positions: [...positions] } satisfies FoldMeta)
+    .setMeta('addToHistory', false)
+}
+
 // ---------------------------------------------------------------------------
 // Position mapping
 // ---------------------------------------------------------------------------
 
-function mapFolded(folded: number[], tr: Transaction): number[] {
-  if (folded.length === 0 || !tr.docChanged) return folded
+/** 変更の後の、折りたたんだ見出しと、それが隠す範囲（範囲は 1 打に 1 回だけ求める）。 */
+type MappedFold = { pos: number; range: { from: number; to: number } }
 
-  const mapped: number[] = []
+function mapFolded(folded: readonly number[], tr: Transaction): MappedFold[] {
+  const mapped: MappedFold[] = []
   for (const pos of folded) {
     const newPos = tr.mapping.map(pos, 1)
-    const node = tr.doc.nodeAt(newPos)
-    if (node && node.type.name === 'heading') {
-      mapped.push(newPos)
-    }
+    // RELEASE-FIX1-C C4: 隠すものが無くなった見出し（途中で Enter を押して章が次の見出しへ移った等）は開いた扱いにする。
+    // 折りたたみの印だけが残ると、次に直後へ作った段落が見えなくなる。
+    const range = resolveFoldRange(tr.doc, newPos)
+    if (range) mapped.push({ pos: newPos, range })
   }
   return mapped
+}
+
+/** これより手順の多い変更（すべて置換など）は、章の中の字を変えるだけなので調べない（手順の数の 2 乗を避ける）。 */
+const FOLD_EDGE_MAX_STEPS = 16
+
+/**
+ * 変更が、折りたたみの境（見出しの直後・章の終わり）にかかる範囲へ新しい中身を入れた見出し。
+ * 見出しの途中への複数段落の貼り付け・次の見出しの直前の区切り線など。章の中だけの変更（検索の置換など）は含まない。
+ */
+function findFoldsReceivingContent(tr: Transaction, folds: readonly MappedFold[]): MappedFold[] {
+  const { maps } = tr.mapping
+  if (folds.length === 0 || maps.length > FOLD_EDGE_MAX_STEPS) return []
+  const inserted: Array<{ from: number; to: number }> = []
+  maps.forEach((map, index) => {
+    const rest = tr.mapping.slice(index + 1)
+    map.forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+      if (newEnd > newStart) inserted.push({ from: rest.map(newStart, -1), to: rest.map(newEnd, 1) })
+    })
+  })
+  return folds.filter(({ range }) =>
+    inserted.some(({ from, to }) => (from < range.from && to > range.from) || (from < range.to && to >= range.to)))
 }
 
 // ---------------------------------------------------------------------------
@@ -385,6 +424,8 @@ export const HeadingFold = Extension.create({
                     : [...value.folded, meta.pos].sort((a, b) => a - b)
                   return { folded }
                 }
+                case 'unfold':
+                  return { folded: value.folded.filter((p) => !meta.positions.includes(p)) }
                 case 'unfoldAll':
                   return { folded: [] }
               }
@@ -392,7 +433,15 @@ export const HeadingFold = Extension.create({
 
             // Map positions through document changes
             if (tr.docChanged) {
-              const mapped = mapFolded(value.folded, tr)
+              const kept = mapFolded(value.folded, tr)
+              // RELEASE-FIX1-C C4: 本文を変えた後に caret が隠れた所にあるか、章の境から隠れた所へ新しい中身が入ったら、その章を開く
+              // （見えない所へ打たせない）。複数段落の貼り付け・区切り線・Undo など、キーの前の判定
+              // （`headingFoldKeyGuard.ts`）を通らない道の安全網。
+              const caret = tr.selection.head
+              const receiving = findFoldsReceivingContent(tr, kept)
+              const mapped = kept
+                .filter((fold) => !(caret >= fold.range.from && caret < fold.range.to) && !receiving.includes(fold))
+                .map((fold) => fold.pos)
               if (
                 mapped.length !== value.folded.length ||
                 mapped.some((p, i) => p !== value.folded[i])

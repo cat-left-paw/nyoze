@@ -11,6 +11,8 @@ import { handleListTabKey } from './listTabNavigation'
 import { runRegularBodyShiftEnter } from './lineBreakCommands'
 import { runVerticalRlArrowNavigationCommand } from './verticalRlArrowNavigationAdapter'
 import { handleInlineNodeDeletion } from './inlineNodeDeletion'
+import { moveSelectionOutOfInlineContainerEdge } from './inlineContainerEdge'
+import { handleHeadingFoldEditingKey } from './headingFoldKeyGuard'
 
 type Dispatch = (tr: Transaction) => void
 type LogPush = (event: string, detail: string) => void
@@ -79,6 +81,17 @@ export function createEditorPropsKeyDownHandler({
     }
     // Home/End 以外のキーで2段階状態をリセット
     resetHomeEndState()
+
+    // RELEASE-FIX1-C C6: ルビ・縦中横の端の内側での Enter / Shift+Enter は、外側で行う。
+    if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229 && !getIsComposing(view.composing)) {
+      moveSelectionOutOfInlineContainerEdge(view)
+    }
+    // RELEASE-FIX1-C C4: 折りたたんで見えない本文に触れるキーは、先に章を開く。
+    if (!getIsComposing(view.composing) && handleHeadingFoldEditingKey(view, event)) {
+      event.preventDefault()
+      pushLog('command', 'unfold heading before editing next to hidden content')
+      return true
+    }
 
     if ((event.key === 'Backspace' || event.key === 'Delete') && !getIsComposing(view.composing) && handleInlineNodeDeletion(view, event)) {
       return true

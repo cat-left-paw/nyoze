@@ -150,3 +150,91 @@ export function normalizeTopLevelPageBreaks(
   // 文書末尾に残った pending break (末尾 page-break) は何も生成せず無視する。
   return result
 }
+
+/**
+ * 「見出しの前で改ページ」の設定（`ExternalExportOptions` の 3 つ。各出力の解決済みの値をそのまま渡せる）。
+ */
+export type AutoHeadingPageBreakSettings = {
+  readonly pageBreak: boolean
+  readonly pageBreakBeforeHeading: boolean
+  readonly pageBreakBeforeHeadingMaxLevel: number
+}
+
+/**
+ * ページの始まりの規則の、出力ごとの文脈（`applyPageStartRules`）。省いた項目は「無い」。
+ *
+ * 本文の前・章の始まりにアプリが出す字のある情報（章の情報、Web Book・HTML の文書の情報、テキストの書き出しの作品の情報）は、
+ * ページの始まりの状態を変えない（R7）ので、ここには渡さない。
+ */
+export type PageStartContext = {
+  /** block の node の、元の文書の位置（node の参照で引く）。`chapterPageStarts` を渡すときに要る。 */
+  readonly indexOf?: (node: PMNode) => number | undefined
+  /**
+   * 章がいつも新しいページから始まる形式（publication: PDF は章ごとの節が新しいページから、EPUB は章ごとのファイル）の、
+   * 各章の最初の top-level block の位置（`chapterStartIndices`。昇順）。Web Book・HTML・テキストの書き出しは渡さない
+   * （章の始まりは、章の境の改ページがあるときだけページの始まり）。
+   */
+  readonly chapterPageStarts?: readonly number[]
+}
+
+/** ページの始まりの規則を当てた後の content block。`autoHeadingBreak` は「見出しの前で改ページ」で区切るとき true。 */
+export type PageStartContentBlock = ContentRenderBlock & { readonly autoHeadingBreak: boolean }
+export type PageStartRenderBlock = PageStartContentBlock | BlankPageRenderBlock
+
+function isAutoHeadingPageBreakTarget(node: PMNode, settings: AutoHeadingPageBreakSettings): boolean {
+  if (node.type.name !== 'heading') return false
+  if (!settings.pageBreakBeforeHeading || !settings.pageBreak) return false
+  const level = Math.min(Math.max((node.attrs.level as number) ?? 1, 1), 6)
+  return level <= settings.pageBreakBeforeHeadingMaxLevel
+}
+
+/**
+ * `normalizeTopLevelPageBreaks` の結果に、ページの始まりの規則を当てる（PUBLICATION-EXPORT-HEADING-BREAK1。
+ * `docs/page-break-render-model-spec-2026-07.md` §11.4）。すべての出力（意味の HTML の publication・Web Book・HTML、
+ * LeME、でんでん、青空文庫）が、この 1 つの関数を通す。
+ *
+ * - ページの始まり（R2）: 本文の block の並びの先頭、白紙（`blankPage`）の後、`breakBefore` の block、
+ *   `chapterPageStarts` を渡したときだけ各章の始まり。
+ * - R7: 本文の前・章の始まりにアプリが出す字のある情報（章の情報、文書の情報、作品の情報）は、ページの始まりの状態を
+ *   変えない。ページの始まりにある情報の後ろもページの始まりのまま、ページの途中にある情報の後ろもページの途中のまま。
+ *   そのため、この関数は情報を見ない。
+ * - R5': ページの始まりの直後に続く空の段落は、結果から除く（次の block が何であっても）。改ページの直後の空の段落を
+ *   飛ばす §6 の 3 を、出力の先頭・白紙の後・章の始まりへ広げたもの。`breakBefore` を持つ block は除かない
+ *   （正規化の結果では空の段落に付かないが、明示の改ページを失わない）。
+ * - R1: 見出しの前で自動に改ページするのは、最後のページの始まりからその見出しまでに、空の段落でない block があるときだけ。
+ *   R5' の後は「ページの始まりの直後の block でない」と同じ。`breakBefore` の見出しは対象にしない（明示の改ページが優先）。
+ *   並びの先頭はいつもページの始まりなので、変更前の「並びの 2 つ目以降」の条件は、この条件に含まれる。
+ *
+ * 白紙の直後の改ページの抑止（各出力の `suppressNextBreakBefore`）は、この関数の外のまま。
+ */
+export function applyPageStartRules(
+  blocks: readonly PageBreakRenderBlock[],
+  settings: AutoHeadingPageBreakSettings,
+  context: PageStartContext = {},
+): PageStartRenderBlock[] {
+  const result: PageStartRenderBlock[] = []
+  let atPageStart = true
+  const starts = context.chapterPageStarts ?? []
+  let chapterPtr = 0
+  for (const block of blocks) {
+    if (block.kind === 'content' && block.breakBefore) atPageStart = true
+    const index = starts.length > 0 ? context.indexOf?.(block.node) : undefined
+    if (index !== undefined) {
+      while (chapterPtr < starts.length && starts[chapterPtr] <= index) {
+        atPageStart = true
+        chapterPtr++
+      }
+    }
+    if (block.kind === 'blankPage') {
+      result.push(block)
+      atPageStart = true
+      continue
+    }
+    const empty = isEmptyTopLevelParagraphNode(block.node)
+    if (atPageStart && empty && !block.breakBefore) continue
+    const autoHeadingBreak = !block.breakBefore && !atPageStart && isAutoHeadingPageBreakTarget(block.node, settings)
+    result.push({ ...block, autoHeadingBreak })
+    if (!empty) atPageStart = false
+  }
+  return result
+}

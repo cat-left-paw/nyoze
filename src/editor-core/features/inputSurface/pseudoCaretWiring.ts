@@ -9,7 +9,7 @@ export function createInputSurfaceDisplayCallbacks(options: {
   pseudoCaretController: PseudoCaretControllerHandle | null
   visualFocusController: {
     scheduleUpdate(): void
-    noteInputSurfaceDisplayChange?(): void
+    noteInputSurfaceDisplayChange?(reason?: 'geometry'): void
     setCompositionCaretSource?(source: CompositionCaretSource | null): void
   } | null
   typewriterModeController: {
@@ -44,7 +44,7 @@ export function createInputSurfaceDisplayCallbacks(options: {
       options.pseudoCaretController?.scheduleUpdate()
       // PIS-S10-CURRENT-LINE2 (a): 変換の更新（文字・caretの変化）を、現在行の帯へ渡す。帯の側が、現在行の表示がONで
       // 変換中のときだけ、既存の1つのrAFで更新する。timer・新しいrAFは持たない。
-      options.visualFocusController?.noteInputSurfaceDisplayChange?.()
+      options.visualFocusController?.noteInputSurfaceDisplayChange?.(reason)
       // scroll・reveal後の位置合わせは、入力の更新ではない。手動scrollの後にfollowを再予約しない。
       if (reason !== 'geometry') options.typewriterModeController?.noteInputSurfaceDisplayChange()
     },

@@ -121,40 +121,21 @@ function buildAppFolderName(packageJson, targetArch) {
 }
 
 async function createZipArchive(cwd, entryName, zipPath) {
-  const sevenZip = resolveSevenZipPath();
-  if (sevenZip) {
-    await runCommand(sevenZip, ["a", "-tzip", zipPath, entryName], cwd);
+  if (process.platform !== "win32") {
+    await runCommand("zip", ["-r", zipPath, entryName], cwd);
     return;
   }
-
-  if (process.platform === "win32") {
-    await runCommand(
-      "powershell.exe",
-      [
-        "-NoProfile",
-        "-Command",
-        "Compress-Archive",
-        "-Path",
-        entryName,
-        "-DestinationPath",
-        zipPath,
-        "-Force",
-      ],
-      cwd,
-    );
-    return;
-  }
-
-  await runCommand("zip", ["-r", zipPath, entryName], cwd);
+  // Release zips are built with 7-Zip. If it is unavailable, stop instead of silently switching to
+  // Compress-Archive, whose entries may use backslashes on Windows PowerShell 5.1.
+  const sevenZip = await resolveSevenZipPath();
+  await runCommand(sevenZip, ["a", "-tzip", zipPath, entryName], cwd);
 }
 
-function resolveSevenZipPath() {
-  try {
-    const sevenZipBin = require("7zip-bin");
-    return sevenZipBin.path7za || sevenZipBin.path7x || null;
-  } catch {
-    return null;
-  }
+// electron-builder 26.18 dropped the 7zip-bin package and ships 7za as its own checksum-verified
+// toolset, downloaded once and cached. ELECTRON_BUILDER_7ZIP_PATH overrides the location.
+async function resolveSevenZipPath() {
+  const { getPath7za } = require("app-builder-lib/out/toolsets/7zip");
+  return getPath7za();
 }
 
 function runCommand(command, args, cwd) {

@@ -18,6 +18,7 @@ import { COMMIT_TARGET_RESTRICTION_REASON, resolveBlockAtomTarget, resolveCommit
 import type { CompositionPresentation } from './compositionPresentation'
 import { resolveHostPreeditContext } from './preeditContext'
 import { notifyNoteAnchorProtection } from '../noteAnchorProtectionNotice'
+import { handleHeadingFoldEditingKey } from '../headingFoldKeyGuard'
 import { resolveSelectionMirror, sameMirrorRange, type SelectionMirror } from './selectionMirror'
 
 /** DOMのcaret矩形を先に使う。入力面へfocusしていてもglobal selectionは動かさない。 */
@@ -96,6 +97,10 @@ export function createHostOwner(view: EditorView, getIdentity: () => string, rec
           if (adjusted) tr.setSelection(TextSelection.create(tr.doc, from, to))
           if (marks) tr.setStoredMarks(marks)
           tr.insertText(text, from, to)
+          // PIS-RUBY-RANGE-COMMIT1: 範囲の端がルビ・縦中横の途中にあると、node が残り、PM の insertText は範囲を畳まない
+          // （写した範囲の終わりが入れた字の直後のときだけ畳む）。残った範囲は次の確定で、いま入れた字ごと置き換わる。
+          // 入れた字の直後へ畳む（下の分岐は、それぞれの場面の位置で上書きする）。
+          if (!tr.selection.empty) tr.setSelection(Selection.near(tr.doc.resolve(tr.mapping.map(from, -1) + text.length), -1))
           // 一部の再変換: 元のPM範囲のP/Sは保ち、確定した部分の後ろへcaretを置く。
           if (current instanceof TextSelection && (from !== current.from || to !== current.to)
             && from >= current.from && to <= current.to) tr.setSelection(TextSelection.create(tr.doc, from + text.length))
@@ -125,6 +130,8 @@ export function createHostOwner(view: EditorView, getIdentity: () => string, rec
       if (event.key !== 'Backspace' && event.key !== 'Delete') {
         return view.someProp('handleKeyDown', handler => handler(view, event)) ? 'handled' : 'unhandled'
       }
+      // RELEASE-FIX1-C C4: 折りたたんで見えない本文に触れる削除は、章を開くだけにする（修飾deleteのHost handoffより前）。
+      if (handleHeadingFoldEditingKey(view, event)) return 'handled'
       // 修飾deleteのnative fallbackは既存I8のHost handoffへ委ねる。
       if (event.metaKey || event.ctrlKey || event.altKey) return 'unhandled'
       const deleteKey = event.key, state = view.state, plan = resolveOwnerDeletion(state, deleteKey)

@@ -1,11 +1,7 @@
-import type { Node as PmNode } from '@tiptap/pm/model'
 import type { EditorState } from '@tiptap/pm/state'
-import { Decoration } from '@tiptap/pm/view'
 
 /** Resolved innermost textblock containing the selection head (Visual Focus active block). */
 export type VisualFocusActiveTextblockRange = { from: number; to: number }
-
-const DIM_BLOCK_CLASS = 'nyoze-visual-focus-dim-block'
 
 type ActiveResolveOpts = {
   getSourceModeActive: () => boolean
@@ -44,31 +40,4 @@ export function resolveVisualFocusActiveTextblockRange(
     return { from, to }
   }
   return null
-}
-
-const dimCache = new WeakMap<PmNode, readonly Decoration[]>()
-
-/** Dim decorations for every textblock except the active one; skips blocks under codeBlock. */
-export function collectDimTextblockDecorations(
-  doc: PmNode,
-  activeRange: VisualFocusActiveTextblockRange,
-): Decoration[] {
-  let decorations = dimCache.get(doc)
-  if (!decorations) {
-    const all: Decoration[] = []
-    doc.descendants((node, pos) => {
-      // Nothing beneath a code block can participate in dimming.
-      if (node.type.name === 'codeBlock') return false
-      if (node.isTextblock) all.push(Decoration.node(pos, pos + node.nodeSize, {
-        class: DIM_BLOCK_CLASS,
-        'data-visual-focus-dim-block': 'true',
-      }))
-      return true
-    })
-    decorations = all
-    dimCache.set(doc, decorations)
-  }
-  return decorations.filter(decoration =>
-    decoration.from !== activeRange.from || decoration.to !== activeRange.to,
-  )
 }

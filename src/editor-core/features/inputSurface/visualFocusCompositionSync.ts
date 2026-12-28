@@ -10,7 +10,7 @@ export function createVisualFocusCompositionSync(editor: Editor): (composing: bo
     previous = composing
     // 空のselectionのdecorationはgetComposingに依らない。確定transactionが空へ変えた後も同じ。
     if (editor.view.state.selection.empty) return
-    if (!options || (!options.getBlockHighlightEnabled() && !options.getDimNonFocusedBlocksEnabled())) return
+    if (!options?.getBlockHighlightEnabled()) return
     // 同じstateのview更新。Doc・selection・history・dirtyを変えるtransactionは発行しない。
     editor.view.updateState(editor.view.state)
   }

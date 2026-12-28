@@ -64,6 +64,13 @@
  */
 
 /**
+ * 「｜」なしのルビの親文字に取る 1 字: 漢字 1 字＋任意の異体字セレクタ。読み込みの正規表現（下の
+ * `INLINE_PATTERN_WITH_EMPHASIS_REGEX` のグループ [2]）と、書き出しの `rubyNeedsDelimiter` が共有する唯一の定義。
+ */
+const RUBY_KANJI_UNIT =
+  /(?:(?:[\u4E00-\u9FFF\u3005\u3400-\u4DBF\uF900-\uFAFF]|[\uD840-\uD8BF][\uDC00-\uDFFF])(?:\uDB40[\uDD00-\uDDEF]|[\uFE00-\uFE0F])?)/
+
+/**
  * Combined regex for all custom inline patterns including fallback emphasis.
  *
  * Group assignments:
@@ -107,5 +114,32 @@
  *   line-crossing `||…||`); leading/trailing spaces are allowed, matching
  *   highlight's permissiveness.
  */
-export const INLINE_PATTERN_WITH_EMPHASIS_REGEX =
-  /(?:[｜|]([^｜|《》]+?)|((?:(?:[\u4E00-\u9FFF\u3005\u3400-\u4DBF\uF900-\uFAFF]|[\uD840-\uD8BF][\uDC00-\uDFFF])(?:\uDB40[\uDD00-\uDDEF]|[\uFE00-\uFE0F])?)+?))《([^》]+?)》|｟([A-Za-z0-9!?]{1,4})｠|==([^=\n]+)==|\*\*\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*\*\*|\*\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*\*|(?<!\*)\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*(?!\*)|~~([^ ~\n][^~\n]*[^ ~\n]|[^ ~\n])~~|\|\|([^|\n]+)\|\|/g
+export const INLINE_PATTERN_WITH_EMPHASIS_REGEX = new RegExp(
+  `(?:[｜|]([^｜|《》]+?)|(${RUBY_KANJI_UNIT.source}+?))` +
+    /《([^》]+?)》|｟([A-Za-z0-9!?]{1,4})｠|==([^=\n]+)==|\*\*\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*\*\*|\*\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*\*|(?<!\*)\*([^ *\n][^*\n]*[^ *\n]|[^ *\n])\*(?!\*)|~~([^ ~\n][^~\n]*[^ ~\n]|[^ ~\n])~~|\|\|([^|\n]+)\|\|/
+      .source,
+  'g',
+)
+
+const ENDS_WITH_RUBY_KANJI = new RegExp(`${RUBY_KANJI_UNIT.source}$`)
+const RUBY_KANJI_ONLY = new RegExp(`^${RUBY_KANJI_UNIT.source}+$`)
+const READABLE_WITH_DELIMITER = /^[^｜|《》]+$/
+
+/**
+ * 書いた文字の終わりのうち、`rubyNeedsDelimiter` が見る長さだけを残す（漢字と異体字セレクタがどちらも
+ * サロゲートペアのとき 4）。長い段落で、書いた文字の全体を何度も読まないため。
+ */
+export function keepPrecedingText(precedingText: string, written: string): string {
+  return written.length >= 4 ? written.slice(-4) : (precedingText + written).slice(-4)
+}
+
+/**
+ * ルビを「｜」なしの `親文字《読み》` で書くと、読み込みが別の親文字に読むか。
+ * - `precedingText`（ルビのすぐ前に実際に書いた文字。装飾の区切りを含む）の終わりが、親文字に取る字: 親文字が前へ広がる。
+ * - 親文字に漢字でない字がある（ルビの中を編集した後など）: 親文字が縮む、またはルビとして読まれない。
+ * 「｜」を付けても読めない形（空の親文字・読み、`｜` `|` `《` `》` を含む親文字）は false（書き方を変えない）。
+ */
+export function rubyNeedsDelimiter(precedingText: string, base: string, reading: string): boolean {
+  if (reading.length === 0 || !READABLE_WITH_DELIMITER.test(base)) return false
+  return !RUBY_KANJI_ONLY.test(base) || ENDS_WITH_RUBY_KANJI.test(precedingText)
+}

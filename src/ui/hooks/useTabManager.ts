@@ -1,5 +1,5 @@
-import { createDocumentInstanceId, matchesDocumentIdentity } from "../utils/saveTargetIdentity";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { createDocumentInstanceId, matchesDocumentIdentity, type DocumentIdentity } from "../utils/saveTargetIdentity";
+import { useCallback, useRef } from "react";
 import type { RefObject } from "react";
 import type {
   EditorCoreHandle,
@@ -19,6 +19,8 @@ import type {
 } from "./useAppUiState";
 import { generateTabId, generateUntitledName } from "./useAppUiState";
 import type { SavedFileStat } from "../utils/externalEditConflict";
+import { isSameDocumentPath, resolveActiveDocumentReopen, type ReopenRow } from "../utils/reopenActiveDocument";
+import { hasPayloadBearingDocumentActionState } from "../../editor-core/features/documentActionBarrier";
 import { countBodyCharacters } from "../utils/countBodyCharacters";
 import {
   buildTabLeaveContentFields,
@@ -35,18 +37,20 @@ import {
 } from "./sourceModeDraftGuard";
 import { detectEol } from "../../editor-core/io/eolHelper";
 import {
-  prepareLocalImeDocumentLeave,
-  proveLocalImeDocumentLeaveAfterBarrier,
-  resolveLocalImeDocumentLeaveDerivedDirty,
-  resolveLocalImeDocumentLeavePromptAuthority,
-  type LocalImeDocumentLeaveCapture,
-  type LocalImeDocumentLeaveDirtyNotice,
-  type LocalImeDocumentLeaveOperation,
-  type LocalImeDocumentLeaveProof,
-} from "./localImeDocumentLeaveSafety";
+  prepareDocumentLeave,
+  proveDocumentLeaveAfterBarrier,
+  resolveDocumentLeaveDerivedDirty,
+  resolveDocumentLeavePromptAuthority,
+  type DocumentLeaveCapture,
+  type DocumentLeaveDirtyNotice,
+  type DocumentLeaveOperation,
+  type DocumentLeaveProof,
+} from "./documentLeaveSafety";
 import {
   applyFileExplorerDeleteTabFinalizePlan,
   demoteFileExplorerDeleteTabFinalizePlanToDetach,
+  gateFileExplorerDeleteTabPreflight,
+  isFileExplorerDeleteDocumentActionReady,
   proveFileExplorerDeleteTabPlan,
   resolveFileExplorerDeleteTabFinalizePlan,
   resolveFileExplorerDeleteTabPreflight,
@@ -55,6 +59,7 @@ import {
   type FileExplorerDeleteTabPlan,
   type FileExplorerDeleteTabPreflight,
   type FileExplorerDeleteTabState,
+  type FileExplorerDeleteDocumentActionReason,
 } from "../utils/fileExplorerDeleteTabPlan";
 import {
   createShortcutReferenceEditorTab,
@@ -62,9 +67,12 @@ import {
 } from "../internalDocs/createShortcutReferenceTab";
 import { SHORTCUT_REFERENCE_INTERNAL_DOC_ID } from "../internalDocs/internalDocIds";
 import type { ShortcutBundleKey } from "../internalDocs/resolveShortcutBundleKey";
+import type { RecoveryOpened } from "../recovery/recoveryRestore";
+import { buildRecoveredTab, decideRecoveryPlacement } from "../recovery/recoveryRestoreTab";
 
 export type TabManagerDeps = {
   coreRef: RefObject<EditorCoreHandle | null>;
+  recovery: import("./useDocumentAutoSave").DocumentNotices;
   documentIdentity: import("../utils/saveTargetIdentity").DocumentIdentityState;
   readActiveTabId: () => string;
   tabs: EditorTab[];
@@ -85,9 +93,10 @@ export type TabManagerDeps = {
   closePlainEditModes: () => void;
   refreshHeadings: () => void;
   confirmContinueWithUnsavedChanges: (options?: {
+    onDiscard?: () => void;
     forcePrompt?: boolean;
     saveTargetTab?: UnsavedChangesSaveTargetTab;
-    localImeDocumentActionPrepared?: boolean;
+    documentActionPrepared?: boolean;
     proveBeforeDiskWrite?: () => boolean;
   }) => Promise<boolean>;
   onTabContentLoaded: (
@@ -108,17 +117,12 @@ export type TabManagerDeps = {
   ) => void;
   /** New-tab default writing mode from app settings. */
   defaultWritingMode: WritingMode;
-  /**
-   * LOCAL-WINDOW-PACKAGED-REARM-POLISH1: 現在 render 時点の**実効**書字方向
-   * （手動切替 > frontmatter > Document Type 既定を解決済みの値）。同一 tab の
-   * document 切替完了を、新文書の書字方向が反映された commit で確定するために使う。
-   */
-  effectiveWritingMode: WritingMode;
   /** New-tab default line break policy from app settings. */
   defaultLineBreakPolicy: LineBreakPolicy;
   /** BETA-SP1: Source Mode ドラフト消失防止ガード。 */
   guardSourceModeDraft: (options?: {
-    localImeDocumentActionPrepared?: boolean;
+    onDiscard?: () => void;
+    documentActionPrepared?: boolean;
     proveBeforeDiskWrite?: () => boolean;
   }) => Promise<GuardResult>;
   localImeDraftDirtyOwnerTabId: string | null;
@@ -128,11 +132,13 @@ export type TabManagerDeps = {
    * 削除 preflight ではこれも dirty として扱う。
    */
   hasActiveDocumentUncommittedDraft?: () => boolean;
-  readLocalImeDraftDirtyNotice: () => LocalImeDocumentLeaveDirtyNotice;
-  prepareLocalImeDocumentAction: (
-    reason: LocalImeDocumentLeaveOperation,
+  /** Source Mode の、本文へ入れていない下書き（`guardSourceModeDraft` が確認を出す条件と同じ）。 */
+  hasUnappliedSourceDraft?: () => boolean;
+  readLocalImeDraftDirtyNotice: () => DocumentLeaveDirtyNotice;
+  prepareDocumentAction: (
+    reason: DocumentLeaveOperation | FileExplorerDeleteDocumentActionReason,
   ) => { readonly status: string };
-  isLocalImeDocumentActionPending: () => boolean;
+  isDocumentActionPending: () => boolean;
   flushDeferredUiSync?: (reason: string) => unknown;
 };
 
@@ -153,6 +159,11 @@ export type UnsavedChangesSaveTargetTab = Pick<
 
 /** Result of addNewTab / openFileInTab to distinguish tab-limit from guard cancel. */
 export type TabAddResult = "added" | "tab-limit" | "cancelled";
+
+/** RECOVERY-RESTORE1: 控えを未保存のタブとして入れた結果。入れられなかった時、行と控えはそのまま。 */
+export type RecoveredTabResult =
+  | { status: "opened"; identity: DocumentIdentity }
+  | { status: "tab-limit" | "same-file-dirty" | "cancelled" };
 
 /** FILE-EXPLORER-DELETE-OPEN-TABS1: trash 成功後の tab finalize の結果（正本は pure module）。 */
 export type { FileExplorerDeleteTabFinalizeResult };
@@ -200,71 +211,48 @@ export function useTabManager(deps: TabManagerDeps) {
   const depsRef = useRef(deps);
   depsRef.current = deps;
 
-  /**
-   * LOCAL-WINDOW-PACKAGED-REARM-POLISH1: 同一 tab の document 切替の完了通知。
-   *
-   * `loadMarkdown()` 直後に完了させると、新文書の tab metadata（frontmatter /
-   * `writingModeFollowsTypeRecommendation`）と実効書字方向がまだ反映されていないため、
-   * 書字方向の異なる文書へ切り替えると旧方向で先に取得してしまう。nonce は
-   * `patchActiveTab()` と同じ commit で進めるので、この effect が走る時点では
-   * 新 tab row から解決された `--editor-writing-mode` が既に適用済みである
-   * （`useAppUiState` の適用 effect は同じ commit の**先**に宣言されている）。
-   * timer / rAF は使わず、実 state / DOM 反映に結び付いた typed completion だけを使う。
-   */
-  const [documentSwitchNonce, setDocumentSwitchNonce] = useState(0);
-  const completedDocumentSwitchNonceRef = useRef(0);
-  useEffect(() => {
-    if (documentSwitchNonce === completedDocumentSwitchNonceRef.current) return;
-    completedDocumentSwitchNonceRef.current = documentSwitchNonce;
-    const d = depsRef.current;
-    d.coreRef.current?.completeLocalImeLocalWindowTransition(
-      "document-switch",
-      d.effectiveWritingMode,
-    );
-  }, [documentSwitchNonce]);
-
-  const readLocalImeDocumentLeaveState = useCallback(() => {
+  const readDocumentLeaveState = useCallback(() => {
     const d = depsRef.current;
     return {
       activeTabId: d.activeTabId,
       dirtyOwnerTabId: d.localImeDraftDirtyOwnerTabId,
       dirtyNotice: d.readLocalImeDraftDirtyNotice(),
       tabs: d.readSynchronizedTabs?.() ?? d.tabs,
-      documentActionPending: d.isLocalImeDocumentActionPending(),
+      documentActionPending: d.isDocumentActionPending(),
     };
   }, []);
 
   const beginDocumentLeave = useCallback(
     (
-      operation: LocalImeDocumentLeaveOperation,
-    ): LocalImeDocumentLeaveProof<EditorTab> => {
+      operation: DocumentLeaveOperation,
+    ): DocumentLeaveProof<EditorTab> => {
       const d = depsRef.current;
       d.flushDeferredUiSync?.(operation);
-      return prepareLocalImeDocumentLeave({
+      return prepareDocumentLeave({
         operation,
         readBeforeBarrier: () => ({
           activeTabId: d.activeTabId,
           dirtyOwnerTabId: d.localImeDraftDirtyOwnerTabId,
           dirtyNotice: d.readLocalImeDraftDirtyNotice(),
         }),
-        prepareDocumentAction: d.prepareLocalImeDocumentAction,
-        readAfterBarrier: readLocalImeDocumentLeaveState,
+        prepareDocumentAction: d.prepareDocumentAction,
+        readAfterBarrier: readDocumentLeaveState,
       });
     },
-    [readLocalImeDocumentLeaveState],
+    [readDocumentLeaveState],
   );
 
   const reproveDocumentLeave = useCallback(
-    (capture: LocalImeDocumentLeaveCapture): LocalImeDocumentLeaveProof<EditorTab> =>
-      proveLocalImeDocumentLeaveAfterBarrier({
+    (capture: DocumentLeaveCapture): DocumentLeaveProof<EditorTab> =>
+      proveDocumentLeaveAfterBarrier({
         capture,
-        state: readLocalImeDocumentLeaveState(),
+        state: readDocumentLeaveState(),
       }),
-    [readLocalImeDocumentLeaveState],
+    [readDocumentLeaveState],
   );
 
   const prepareTabLeaveSnapshot = useCallback((
-    capture: LocalImeDocumentLeaveCapture,
+    capture: DocumentLeaveCapture,
   ): EditorTab | null => {
     const d = depsRef.current;
     const core = d.coreRef.current;
@@ -300,7 +288,7 @@ export function useTabManager(deps: TabManagerDeps) {
       cleanMarkdownSnapshot: proofAfterSnapshot.activeTab.cleanMarkdownSnapshot,
       currentMarkdown: markdown,
     });
-    const dirty = resolveLocalImeDocumentLeaveDerivedDirty({
+    const dirty = resolveDocumentLeaveDerivedDirty({
       canonicalDirty,
       capture,
       tabId: proofAfterSnapshot.activeTab.id,
@@ -327,6 +315,7 @@ export function useTabManager(deps: TabManagerDeps) {
             : tab,
         ),
       );
+      d.recovery.leaving({ tabId: snapshot.id, documentInstanceId: snapshot.documentInstanceId });
     };
     // E2E-only: production never arms this, so apply は同期のまま。
     if (!deferTabLeaveSnapshotApplyForE2e(applySnapshot)) {
@@ -340,7 +329,7 @@ export function useTabManager(deps: TabManagerDeps) {
    * Used when we need to restore the current document after a temporary tab switch.
    */
   const captureActiveTabSnapshot = useCallback((
-    capture: LocalImeDocumentLeaveCapture,
+    capture: DocumentLeaveCapture,
   ): EditorTab | null => prepareTabLeaveSnapshot(capture), [prepareTabLeaveSnapshot]);
 
   /**
@@ -348,7 +337,7 @@ export function useTabManager(deps: TabManagerDeps) {
    * Syncs markdownSnapshot, frontmatterFields, and characterCount atomically.
    */
   const snapshotActiveTabWithCapture = useCallback((
-    capture: LocalImeDocumentLeaveCapture,
+    capture: DocumentLeaveCapture,
   ): boolean => captureActiveTabSnapshot(capture) !== null, [captureActiveTabSnapshot]);
 
   const snapshotActiveTab = useCallback((): boolean => {
@@ -421,7 +410,7 @@ export function useTabManager(deps: TabManagerDeps) {
       switchingRef.current = true;
       try {
         const smResult = await d.guardSourceModeDraft({
-          localImeDocumentActionPrepared: true,
+          documentActionPrepared: true,
           proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
         });
         if (smResult === "cancelled") return "cancelled";
@@ -454,7 +443,7 @@ export function useTabManager(deps: TabManagerDeps) {
     switchingRef.current = true;
     try {
       const smResult = await d.guardSourceModeDraft({
-        localImeDocumentActionPrepared: true,
+        documentActionPrepared: true,
         proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
       });
       if (smResult === "cancelled") return "cancelled";
@@ -543,6 +532,11 @@ export function useTabManager(deps: TabManagerDeps) {
             : null;
         if (prepared && !prepared.ok) return;
 
+        // Keep the identity only within this attempt, including across the cleanup await.
+        let discarded: DocumentIdentity | null = null;
+        const rememberDiscard = () => {
+          discarded = { tabId, documentInstanceId: tabToClose.documentInstanceId };
+        };
         let smResult: GuardResult = "proceed";
         if (
           shouldGuardSourceModeBeforeTabClose({
@@ -555,7 +549,8 @@ export function useTabManager(deps: TabManagerDeps) {
           // active document. Background clean tab close must not touch the
           // current Source Mode session.
           smResult = await d.guardSourceModeDraft({
-            localImeDocumentActionPrepared: prepared?.ok === true,
+            onDiscard: wasActiveTab ? rememberDiscard : undefined,
+            documentActionPrepared: prepared?.ok === true,
             proveBeforeDiskWrite: prepared?.ok
               ? () => reproveDocumentLeave(prepared.capture).ok
               : undefined,
@@ -575,7 +570,7 @@ export function useTabManager(deps: TabManagerDeps) {
         // a second prompt.
         const activeClosePromptAuthority =
           activeTabLeaveSnapshot
-            ? resolveLocalImeDocumentLeavePromptAuthority({
+            ? resolveDocumentLeavePromptAuthority({
                 disposition: "destructive",
                 derivedDirty: activeTabLeaveSnapshot.dirty,
               })
@@ -586,6 +581,7 @@ export function useTabManager(deps: TabManagerDeps) {
           activeClosePromptAuthority?.mustPrompt
         ) {
           const canProceed = await d.confirmContinueWithUnsavedChanges({
+            onDiscard: rememberDiscard,
             forcePrompt: activeClosePromptAuthority.forcePrompt,
             saveTargetTab: activeTabLeaveSnapshot
               ? {
@@ -596,7 +592,7 @@ export function useTabManager(deps: TabManagerDeps) {
                   eol: activeTabLeaveSnapshot.eol,
                 }
               : undefined,
-            localImeDocumentActionPrepared: true,
+            documentActionPrepared: true,
             proveBeforeDiskWrite: prepared?.ok
               ? () => reproveDocumentLeave(prepared.capture).ok
               : () => false,
@@ -617,6 +613,7 @@ export function useTabManager(deps: TabManagerDeps) {
           if (!restoreTab(tabToClose)) return;
           d.setActiveTabId(tabId);
           const canProceed = await d.confirmContinueWithUnsavedChanges({
+            onDiscard: rememberDiscard,
             forcePrompt: true,
             saveTargetTab: {
               id: tabToClose.id,
@@ -655,6 +652,7 @@ export function useTabManager(deps: TabManagerDeps) {
           d.coreRef.current?.discardDocumentState(tabId);
           d.removeTab(tabId);
         }
+        if (discarded) d.recovery.discarded(discarded);
       } finally {
         switchingRef.current = false;
       }
@@ -684,7 +682,7 @@ export function useTabManager(deps: TabManagerDeps) {
 
       // Check for duplicate: if filePath is already open, just activate that tab
       const existingTab = resolvedPath
-        ? d.tabs.find((t) => t.filePath !== null && t.filePath === resolvedPath)
+        ? d.tabs.find((t) => isSameDocumentPath(t.filePath, resolvedPath))
         : undefined;
       if (existingTab) {
         const switchResult = await switchTab(existingTab.id);
@@ -701,7 +699,7 @@ export function useTabManager(deps: TabManagerDeps) {
 
       // BETA-SP1: Source Mode guard before snapshot
       const smResult = await d.guardSourceModeDraft({
-        localImeDocumentActionPrepared: true,
+        documentActionPrepared: true,
         proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
       });
       if (smResult === "cancelled") return "cancelled";
@@ -778,9 +776,148 @@ export function useTabManager(deps: TabManagerDeps) {
   );
 
   /**
+   * RECOVERY-RESTORE1 (R3): 控え（main が「開く」に返した答え）を、未保存のタブとして入れる。
+   *
+   * `openFileInTab` と同じ手順（barrier → Source Mode の確認 → 離れるタブの snapshot → `beginLoad` →
+   * `loadMarkdown` → `install` → `clearHistory` → `refreshHeadings`）で、違いは次だけ。
+   * - 行は `buildRecoveredTab`（`dirty: true`、`cleanMarkdownSnapshot` は元のファイルの今の中身、
+   *   `savedStat` は main の返した値のまま）。
+   * - 同じファイルのタブがきれいなら、新しいタブを足さずに、その行を同じ位置で置き換える
+   *   （tab id は保ち、`documentInstanceId` は新しくする）。未保存なら入れない（確認を出して捨てさせない）。
+   * - 入れた直後に、同じ同期の処理の中で `onInstalled` を呼ぶ（引き継ぎを、待ちを挟まずに頼むため）。
+   * 行は、その場の同期の store から読む（「すべて開く」は描画を待たずに続けて呼ぶ）。
+   */
+  const openRecoveredInTab = useCallback(
+    async (
+      opened: RecoveryOpened,
+      onInstalled: (identity: DocumentIdentity) => void,
+    ): Promise<RecoveredTabResult> => {
+      const d = depsRef.current;
+      const rows = () => d.readSynchronizedTabs?.() ?? d.tabs;
+      const filePath = opened.kind === "file" ? opened.filePath ?? null : null;
+      const place = (activeDirty: boolean, busy: boolean) => {
+        const activeId = d.readActiveTabId();
+        return decideRecoveryPlacement({
+          tabs: rows().map((tab) => ({
+            id: tab.id,
+            filePath: tab.filePath,
+            dirty: tab.dirty || (tab.id === activeId && activeDirty),
+          })),
+          filePath,
+          maxTabs: MAX_OPEN_TABS,
+          busy,
+        });
+      };
+      const refusal = (placement: ReturnType<typeof place>): RecoveredTabResult | null =>
+        placement.kind !== "refused"
+          ? null
+          : { status: placement.reason === "busy" ? "cancelled" : placement.reason };
+
+      // 前面の文書の未確定（Source Mode の下書き・段落プレーン編集の入力欄）は、行の dirty にまだ出ていない。
+      const first = place(d.hasActiveDocumentUncommittedDraft?.() ?? false, switchingRef.current);
+      const refusedFirst = refusal(first);
+      if (refusedFirst) return refusedFirst;
+      const replacingActive = first.kind === "replace" && first.tabId === d.readActiveTabId();
+      const prepared = beginDocumentLeave(replacingActive ? "active-tab-load" : "open-file-new-tab");
+      if (!prepared.ok) return { status: "cancelled" };
+      switchingRef.current = true;
+      try {
+        const smResult = await d.guardSourceModeDraft({
+          documentActionPrepared: true,
+          proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
+        });
+        if (smResult === "cancelled") return { status: "cancelled" };
+        const leaveSnapshot = captureActiveTabSnapshot(prepared.capture);
+        if (!leaveSnapshot) return { status: "cancelled" };
+        const core = d.coreRef.current;
+        if (!core) return { status: "cancelled" };
+
+        // 全文の同期・確認・snapshot（段落プレーン編集の確定を含む）の後の行で、決め直す。
+        const placement = place(leaveSnapshot.dirty, false);
+        const existing = placement.kind === "replace"
+          ? rows().find((tab) => tab.id === placement.tabId)
+          : undefined;
+        const refused = refusal(placement) ?? (placement.kind === "replace" && !existing ? { status: "cancelled" as const } : null);
+        if (refused) {
+          // 離脱の取り消し。前面のタブに capsule を残さない。
+          core.discardDocumentState(leaveSnapshot.id);
+          return refused;
+        }
+
+        const newTab = buildRecoveredTab(opened, {
+          existing,
+          tabId: generateTabId(),
+          documentInstanceId: createDocumentInstanceId(),
+          untitledName: opened.title ? "" : generateUntitledName(),
+          writingMode: d.defaultWritingMode,
+          lineBreakPolicy: d.defaultLineBreakPolicy,
+        });
+        d.notifyActiveDocumentPath?.(newTab.filePath);
+        d.setSuppressNextDirty(true);
+        d.ensureSafeLineBreakPolicyBeforeDocumentLoad({
+          targetTabSnapshot: newTab,
+        });
+        const previousEditorDocument = d.documentIdentity.beginLoad();
+        if (!core.loadMarkdown(newTab.markdownSnapshot)) {
+          d.documentIdentity.loadRefused(previousEditorDocument);
+          d.setSuppressNextDirty(false);
+          d.notifyActiveDocumentPath?.(leaveSnapshot.filePath ?? null);
+          core.discardDocumentState(leaveSnapshot.id);
+          return { status: "cancelled" };
+        }
+        d.documentIdentity.install(newTab);
+        core.clearHistory();
+        // 置き換える行の前の文書の capsule は使わない（同じタブへ別の文書を読み込んだ時と同じ。新しい行には無い）。
+        core.discardDocumentState(newTab.id);
+        core.setReadOnly(false);
+        d.closePlainEditModes();
+        d.refreshHeadings();
+        newTab.documentMarkdownOptions = core.getDocumentMarkdownOptions();
+        d.onTabContentLoaded(
+          newTab.markdownSnapshot,
+          newTab.frontmatterFields,
+          newTab.characterCount,
+          newTab.documentMarkdownOptions,
+        );
+        d.resetEditorScroll();
+        if (existing) {
+          d.setTabs((tabs) => tabs.map((tab) => (tab.id === existing.id ? newTab : tab)));
+          // 置き換えた文書はきれいだった。その文書の控え（CRLF のファイルは、離れる時に書かれることがある）は要らない。
+          d.recovery.discarded({ tabId: existing.id, documentInstanceId: existing.documentInstanceId });
+        } else {
+          d.addTab(newTab);
+        }
+        d.setActiveTabId(newTab.id);
+        const identity: DocumentIdentity = {
+          tabId: newTab.id,
+          documentInstanceId: newTab.documentInstanceId,
+        };
+        onInstalled(identity);
+        return { status: "opened", identity };
+      } finally {
+        switchingRef.current = false;
+      }
+    },
+    [beginDocumentLeave, captureActiveTabSnapshot, reproveDocumentLeave],
+  );
+
+  /** 作業中のタブの行。未保存（本文へまだ入っていない文字・下書きを含む）なら null。 */
+  const readUnchangedActiveRow = useCallback((): ReopenRow | null => {
+    const d = depsRef.current;
+    const core = d.coreRef.current;
+    if (d.hasUnappliedSourceDraft?.() || core?.hasParagraphPlainPendingOverlayChanges()
+      || core?.isComposing() || hasPayloadBearingDocumentActionState()) return null;
+    d.flushDeferredUiSync?.("active-tab-load");
+    const row = (d.readSynchronizedTabs?.() ?? d.tabs).find((t) => t.id === d.readActiveTabId());
+    return row && !row.dirty ? row : null;
+  }, []);
+
+  /**
    * Load a file into the currently active tab (replacing its content).
    * If dirty, runs unsaved guard first. If same filePath is already
    * open in another tab, switches to that tab instead.
+   * 作業中のタブ自身のファイルなら、外で変わった時だけ読み込む（未保存がある・中身が同じなら、確認を出さずにそのまま。
+   * `reopenActiveDocument.ts`）。
    * BETA-SP1: Source Mode ガードを dirty チェックの前に実行する。
    */
   const loadIntoActiveTab = useCallback(
@@ -789,18 +926,21 @@ export function useTabManager(deps: TabManagerDeps) {
       title: string,
       content: string,
       savedStat?: SavedFileStat,
+      /** 試験の道具（E2E の口）だけが渡す: 同じファイルでも読み込み直して、最初の状態に戻す。 */
+      options?: { reload?: boolean },
     ): Promise<ActiveTabLoadResult> => {
-      const d = depsRef.current;
+      let d = depsRef.current;
       const resolvedPath = filePath || null;
+      const activeRow = (d.readSynchronizedTabs?.() ?? d.tabs).find((t) => t.id === d.readActiveTabId());
+      const reopening = isSameDocumentPath(activeRow?.filePath, resolvedPath);
 
       // If another tab already has this file open, switch to it
       // BETA-SP1: switchTab は async 化済み。Source Mode ガードはその中で走る。
-      if (resolvedPath) {
+      if (resolvedPath && !reopening) {
         const existingTab = d.tabs.find(
           (t) =>
             t.id !== d.activeTabId &&
-            t.filePath !== null &&
-            t.filePath === resolvedPath,
+            isSameDocumentPath(t.filePath, resolvedPath),
         );
         if (existingTab) {
           const switchResult = await switchTab(existingTab.id);
@@ -810,16 +950,30 @@ export function useTabManager(deps: TabManagerDeps) {
       }
 
       if (switchingRef.current) return "cancelled";
+      if (resolvedPath && reopening && !options?.reload) {
+        switchingRef.current = true;
+        try {
+          const changed = await resolveActiveDocumentReopen(resolvedPath, content, readUnchangedActiveRow);
+          if (!changed) return "activated-existing";
+          ({ content, savedStat } = changed);
+        } finally {
+          switchingRef.current = false;
+        }
+        d = depsRef.current;
+      }
       const prepared = beginDocumentLeave("active-tab-load");
       if (!prepared.ok) return "cancelled";
       switchingRef.current = true;
       try {
 
+      let discarded: DocumentIdentity | null = null;
+      const rememberDiscard = () => { discarded = d.documentIdentity.readEditor(); };
       // BETA-SP1: Source Mode guard before dirty check.
       // "resolved" = save/discard で Source Mode draft を解決済み → dirty guard 不要。
       // "proceed"  = Source Mode 非該当 or draft なし → dirty は PM Doc 基準で正確。
       const smResult = await d.guardSourceModeDraft({
-        localImeDocumentActionPrepared: true,
+        onDiscard: rememberDiscard,
+        documentActionPrepared: true,
         proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
       });
       if (smResult === "cancelled") return "cancelled";
@@ -829,12 +983,13 @@ export function useTabManager(deps: TabManagerDeps) {
       // and the user has been prompted. Skip the normal dirty guard to avoid
       // a second prompt (depsRef.current is stale within this async continuation).
       const loadPromptAuthority =
-        resolveLocalImeDocumentLeavePromptAuthority({
+        resolveDocumentLeavePromptAuthority({
           disposition: "destructive",
           derivedDirty: activeTabLeaveSnapshot.dirty,
         });
       if (smResult !== "resolved" && loadPromptAuthority.mustPrompt) {
         const canProceed = await d.confirmContinueWithUnsavedChanges({
+          onDiscard: rememberDiscard,
           forcePrompt: loadPromptAuthority.forcePrompt,
           saveTargetTab: {
             id: activeTabLeaveSnapshot.id,
@@ -843,7 +998,7 @@ export function useTabManager(deps: TabManagerDeps) {
             savedStat: activeTabLeaveSnapshot.savedStat,
             eol: activeTabLeaveSnapshot.eol,
           },
-          localImeDocumentActionPrepared: true,
+          documentActionPrepared: true,
           proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
         });
         if (!canProceed) return "cancelled";
@@ -858,7 +1013,7 @@ export function useTabManager(deps: TabManagerDeps) {
       // Load into editor
       const previousDocument = (d.readSynchronizedTabs?.() ?? d.tabs).find(tab => tab.id === d.readActiveTabId());
       if (!previousDocument) return "cancelled";
-      const documentInstanceId = resolvedPath !== null && previousDocument.filePath === resolvedPath
+      const documentInstanceId = isSameDocumentPath(previousDocument.filePath, resolvedPath)
         ? previousDocument.documentInstanceId : createDocumentInstanceId();
       const loadedDocument = { id: d.readActiveTabId(), documentInstanceId };
       const core = d.coreRef.current;
@@ -872,15 +1027,9 @@ export function useTabManager(deps: TabManagerDeps) {
             lineBreakPolicy: d.activeTab.lineBreakPolicy,
           },
         });
-        // LOCAL-WINDOW-PACKAGED-REARM-POLISH1: ここまで到達した「ユーザー操作による
-        // 同一タブの document 切替」だけを bounded token にする。dirty ダイアログ /
-        // Save As / Source Mode ガードの取消はこの行に来ないので token は作られず、
-        // 起動直後の initial load とも typed に分かれる（continuity 未成立なら false）。
-        core.beginLocalImeLocalWindowTransition("document-switch");
         const previousEditorDocument = d.documentIdentity.beginLoad();
         if (!core.loadMarkdown(content)) {
           d.documentIdentity.loadRefused(previousEditorDocument);
-          core.cancelLocalImeLocalWindowTransition("document-switch");
           d.setSuppressNextDirty(false);
           d.notifyActiveDocumentPath?.(d.activeTab.filePath ?? null);
           return "cancelled";
@@ -923,9 +1072,12 @@ export function useTabManager(deps: TabManagerDeps) {
         internalDocId: undefined,
         internalShortcutBundleKey: undefined,
       });
-      // 同じ commit で完了 nonce を進める。実際の取得は、この tab row から解決された
-      // 書字方向が反映された後の effect で最大 1 回だけ行う。
-      setDocumentSwitchNonce((previous) => previous + 1);
+      if (discarded) d.recovery.discarded(discarded);
+      // Reloading the same path retains the identity. Publish the body just
+      // installed as the clean baseline, even when no core update is emitted.
+      if (core) d.recovery.fullSync(content);
+      d.recovery.editorReady();
+      d.recovery.documentLoaded({ tabId: loadedDocument.id, documentInstanceId });
       return "loaded";
       } finally {
         switchingRef.current = false;
@@ -934,6 +1086,7 @@ export function useTabManager(deps: TabManagerDeps) {
     [
       beginDocumentLeave,
       captureActiveTabSnapshot,
+      readUnchangedActiveRow,
       reproveDocumentLeave,
       switchTab,
     ],
@@ -995,7 +1148,7 @@ export function useTabManager(deps: TabManagerDeps) {
       switchingRef.current = true;
       try {
       const smResult = await d.guardSourceModeDraft({
-        localImeDocumentActionPrepared: true,
+        documentActionPrepared: true,
         proveBeforeDiskWrite: () => reproveDocumentLeave(prepared.capture).ok,
       });
       if (smResult === "cancelled") return "cancelled";
@@ -1046,18 +1199,24 @@ export function useTabManager(deps: TabManagerDeps) {
       activeTabId: d.activeTabId,
       localImeDraftDirtyOwnerTabId: d.localImeDraftDirtyOwnerTabId,
       localImeDraftDirtyNotice: d.readLocalImeDraftDirtyNotice(),
-      localImeDocumentActionPending: d.isLocalImeDocumentActionPending(),
+      documentActionPending: d.isDocumentActionPending(),
       activeDocumentHasUncommittedDraft:
         d.hasActiveDocumentUncommittedDraft?.() ?? false,
     };
   }, []);
 
-  /** 削除確認より前の preflight。ok:false なら confirm も trash も行わない。 */
+  /**
+   * 削除確認より前の preflight。ok:false なら confirm も trash も行わない。
+   * 今の文書が対象なら、PIS の入力欄の未確定の文字を document-action barrier で見る（PUBLICATION-EXPORT-S1）。
+   */
   const prepareFileExplorerDeleteTabPlan = useCallback(
     (targetPath: string): FileExplorerDeleteTabPreflight =>
-      resolveFileExplorerDeleteTabPreflight(
-        readFileExplorerDeleteTabState(),
-        targetPath,
+      gateFileExplorerDeleteTabPreflight(
+        resolveFileExplorerDeleteTabPreflight(
+          readFileExplorerDeleteTabState(),
+          targetPath,
+        ),
+        depsRef.current.prepareDocumentAction,
       ),
     [readFileExplorerDeleteTabState],
   );
@@ -1074,6 +1233,10 @@ export function useTabManager(deps: TabManagerDeps) {
     (plan: FileExplorerDeleteTabPlan): boolean => {
       if (switchingRef.current) return false;
       if (!proveFileExplorerDeleteTabPlan(plan, readFileExplorerDeleteTabState())) {
+        return false;
+      }
+      // 確認の間に入力欄へ未確定の文字ができていたら、trash の前に止める（PUBLICATION-EXPORT-S1）。
+      if (!isFileExplorerDeleteDocumentActionReady(plan, depsRef.current.prepareDocumentAction)) {
         return false;
       }
       deleteTabLeaseRef.current = plan.targetPath;
@@ -1232,6 +1395,7 @@ export function useTabManager(deps: TabManagerDeps) {
     addNewTab,
     closeTab,
     openFileInTab,
+    openRecoveredInTab,
     loadIntoActiveTab,
     snapshotActiveTab,
     openOrFocusShortcutReferenceTab,

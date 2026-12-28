@@ -12,19 +12,16 @@ import {
   type VerticalWrapAffinity,
 } from './pseudoCaretGeometry'
 import { mountPseudoCaretOverlay } from './pseudoCaretOverlay'
-import type { LocalImePostFlushFrameConsumer } from './localImePostFlushFrameState'
-import type { LocalImePseudoCaretGeometrySource } from './localImePseudoCaretGeometrySource'
-import {
-  resolveLocalImeLocalWindowPseudoCaretGeometrySourceIdentity,
-  resolveLocalImePseudoCaretGeometrySourceFocusRoot,
-} from './localImePseudoCaretGeometrySource'
+import type { PostFlushFrameConsumer } from './postFlushFrameState'
+import type { PseudoCaretExternalSource } from './pseudoCaretExternalSource'
 
 /**
- * CARET1: `.ProseMirror` 外で実 focus を持つ局所 IME slot の、表示専用 source。
- * 本文・PM position・composition payload は含めない。所有者は slot controller のまま、
+ * CARET1: `.ProseMirror` 外で実 focus を持つ入力の、表示専用 source（PISの入力面）。
+ * 本文・PM position・composition payload は含めない。所有者は入力面のまま、
  * pseudo caret controller はこの identity を検証して描画するだけに留める。
+ * LOCAL-WINDOW-RETIRE1（2026-11）でLocal Windowのsourceを撤去した。
  */
-export type PseudoCaretExternalGeometrySource = LocalImePseudoCaretGeometrySource
+export type PseudoCaretExternalGeometrySource = PseudoCaretExternalSource
 
 export type PseudoCaretControllerOptions = {
   view: EditorView
@@ -51,7 +48,7 @@ export type PseudoCaretControllerOptions = {
   getExternalGeometrySource?: () => PseudoCaretExternalGeometrySource | null
   /** PERF2b-2c1 の既存 shared frame への限定 join port。 */
   joinPostFlushFrame?: (
-    consumer: LocalImePostFlushFrameConsumer,
+    consumer: PostFlushFrameConsumer,
   ) => (() => void) | null
 }
 
@@ -451,58 +448,28 @@ export function createPseudoCaretController(
     })
   }
 
-  /**
-   * OVERLAY-ELIG1: 空 local paragraph の caret rect。
-   *
-   * Chromium は空 textblock の collapsed Range に client rect を返さないため、
-   * `resolveDomCaretViewportRect()` はここで必ず `null` になる。その一点だけ、
-   * ProseMirror が描く sole trailing `<br>` 自身の rect を使う（合成・近似・
-   * `coordsAtPos()` を使わず、browser が返した実測値をそのまま渡す）。
-   * anchor が無い / rect が degenerate なら caret を出さずに fail-closed する。
-   */
-  const resolveEmptyCaretAnchorViewportRect = (
-    anchor: HTMLElement | null,
-  ): PseudoCaretCoords | null => {
-    if (!anchor) return null
-    const rect = anchor.getBoundingClientRect()
-    const coords = toCoords(rect)
-    if (!isFinitePseudoCaretCoords(coords)) return null
-    // 縦書きは高さ 0、横書きは幅 0 の caret line になるため、両軸 0 のときだけ捨てる。
-    if (rect.width === 0 && rect.height === 0) return null
-    return coords
-  }
-
   const resolveExternalGeometry = (
     source: PseudoCaretExternalGeometrySource,
   ): ExternalFlushPlan | null => {
     if (source.surface !== surfaceResolved || !source.documentIdentity) {
       return null
     }
-    // LOCAL-WINDOW-PSEUDOCARET1: local EditorView sourceは独立pure resolverが
-    // kind / generation / document identity / DOM root の
-    // identity / active かつ未破棄 / 実 focus 所有 / selection 有効性を exact に検証する。
-    // 空 local paragraph だけ、DOM caret rect が存在しないので
-    // ProseMirror 自身の trailing `<br>` の実 rect を使う。固定座標や隣接 paragraph の
-    // geometry へは絶対に fallback しない。
-    const identity = source.kind === 'input-surface'
-      ? (source.focusRoot.isConnected && source.focusRoot.ownerDocument.hasFocus() &&
-        source.focusRoot.ownerDocument.activeElement === source.focusRoot ? source : null)
-      : resolveLocalImeLocalWindowPseudoCaretGeometrySourceIdentity(source)
+    // 入力面のsourceは、接続済みで、documentが実focusを持ち、入力面自身がactive elementのときだけ使う。
+    const identity = source.focusRoot.isConnected && source.focusRoot.ownerDocument.hasFocus() &&
+      source.focusRoot.ownerDocument.activeElement === source.focusRoot ? source : null
     if (!identity) return null
-    const emptyCaretAnchor = 'emptyCaretAnchor' in identity ? identity.emptyCaretAnchor : null
     const focusRoot = identity.focusRoot
     const writingMode = identity.writingMode
     const generation = identity.generation
     const documentIdentity = identity.documentIdentity
-    const composingNow = source.kind === 'input-surface' ? source.composing : source.mode === 'composing'
+    const composingNow = source.composing
     const orientation = resolvePseudoCaretOrientation(writingMode)
     // host branchと同じwrap-boundary affinity選択（同一controller instanceが
-    // 保持するwrapAffinity / pointer intentを共有する）をLocal Windowの
+    // 保持するwrapAffinity / pointer intentを共有する）を入力面の
     // focusRootにも再利用する。第二のshape計算は作らない。
-    const coords = source.kind === 'input-surface' && source.geometry === 'owner-caret'
+    const coords = source.geometry === 'owner-caret'
       ? source.caretRect()
-      : resolveDomCaretViewportRect(focusRoot, composingNow, orientation) ??
-        resolveEmptyCaretAnchorViewportRect(emptyCaretAnchor)
+      : resolveDomCaretViewportRect(focusRoot, composingNow, orientation)
     if (!coords) return null
     const rootRect = surfaceResolved.getBoundingClientRect()
     const shape = buildPseudoCaretShape({
@@ -536,7 +503,7 @@ export function createPseudoCaretController(
     // focus / DOM selection / composition は保持したまま、pilot の active slot の
     // native caret 色だけを透明化する。source が teardown 済みの flush plan は触らない。
     if (source?.generation === plan.generation && source.documentIdentity === plan.documentIdentity) {
-      setNativeHiddenRoot(resolveLocalImePseudoCaretGeometrySourceFocusRoot(source))
+      setNativeHiddenRoot(source.focusRoot)
     }
   }
 

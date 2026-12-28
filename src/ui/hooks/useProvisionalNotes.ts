@@ -19,7 +19,7 @@ import { reconcileTrackedNotesAfterSave } from './noteTrackingReconcileControlle
 import { setTabDirtyContribution } from './dirtyTracking'
 import { detectExternalEditConflict, type SavedFileStat } from '../utils/externalEditConflict'
 import { isInputSurfacePayloadBearing } from '../../editor-core/features/inputSurface/documentAction'
-import { requestLocalImeDocumentAction } from '../../editor-core/features/localImeDocumentActionBarrier'
+import { requestDocumentAction } from '../../editor-core/features/documentActionBarrier'
 
 /**
  * STICKY-NOTE-DISCARD-CONSISTENCY1 / STICKY-NOTE-LIFECYCLE1: この tab で追加または削除の操作をした
@@ -35,6 +35,8 @@ import { requestLocalImeDocumentAction } from '../../editor-core/features/localI
 
 export type UseProvisionalNotesOptions = {
   discardParagraphPlain?: () => void
+  /** 右ペインに保存していない下書きがあれば、知らせて true（破棄して閉じる前に止める。後始末を始めない）。 */
+  blocksWindowClose?: () => boolean
   /** 生きている tab（id + filePath + 保存時の stat）。対応しない record は捨てる。 */
   tabs: readonly { id: string; filePath: string | null; savedStat: SavedFileStat }[]
   /** active document。追跡中の付箋を右ペインの orphan 一覧から隠すために使う。 */
@@ -54,6 +56,7 @@ export type ProvisionalNoteLeaveScope =
 export function useProvisionalNotes({
   tabs,
   discardParagraphPlain,
+  blocksWindowClose,
   activeDocument,
   recalcDirtyFromCore,
   showNotice,
@@ -282,7 +285,7 @@ export function useProvisionalNotes({
       return
     }
     return appState.onRequestDiscardBeforeClose((requestId) => {
-      if (isInputSurfacePayloadBearing() && requestLocalImeDocumentAction('discard-before-close').status !== 'ready') {
+      if (blocksWindowClose?.() || (isInputSurfacePayloadBearing() && requestDocumentAction('discard-before-close').status !== 'ready')) {
         appState.reportSaveBeforeClose(requestId, false)
         return
       }
@@ -290,7 +293,7 @@ export function useProvisionalNotes({
         appState.reportSaveBeforeClose(requestId, ok)
       }).catch(() => appState.reportSaveBeforeClose(requestId, false))
     })
-  }, [discardProvisionalNotesForLeave])
+  }, [discardProvisionalNotesForLeave, blocksWindowClose])
 
   return {
     trackInsertedNote,

@@ -5,7 +5,7 @@
 
 import type { Editor } from '@tiptap/core'
 import { FOLD_TOGGLE_CLASS } from '../extensions/headingFold'
-import { runLocalImeHeadingFoldHandoff } from './localImeHeadingFoldHandoff'
+import { runHeadingFoldHandoff } from './headingFoldHandoff'
 
 export type EditorWidgetClickWiringDeps = {
   editor: Editor
@@ -38,7 +38,7 @@ export function createEditorWidgetClickWiring(
       toggleHeadingFold: (headingPos) =>
         deps.editor.commands.toggleHeadingFold(headingPos),
       resolveHeadingFoldForDocumentAction: (headingPos) =>
-        runLocalImeHeadingFoldHandoff(() => deps.editor.state.doc, headingPos, {
+        runHeadingFoldHandoff(() => deps.editor.state.doc, headingPos, {
           hostImeComposing: deps.editor.view.composing,
         }).resolvedPos,
       emitFoldChange: deps.emitFoldChange,

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type { EditorCoreHandle, SearchState } from '../../editor-core/types'
+import { runReplaceAll, runReplaceOne } from '../utils/searchReplaceAction'
 
 type UseSearchUiStateOptions = {
   coreRef: RefObject<EditorCoreHandle | null>
+  /** 段落プレーン編集・Source Mode の間は true（置換を断る。検索と移動は今までどおり）。 */
+  replaceBlocked: boolean
 }
 
 type SearchUiState = {
@@ -19,6 +22,8 @@ type SearchUiState = {
   caseSensitive: boolean
   /** Search results from the plugin */
   searchState: SearchState
+  /** 検索欄の文字・大文字小文字の指定が、最後に検索したものと違う */
+  queryDirty: boolean
 }
 
 const EMPTY_SEARCH_STATE: SearchState = {
@@ -28,7 +33,7 @@ const EMPTY_SEARCH_STATE: SearchState = {
   currentIndex: -1,
 }
 
-export function useSearchUiState({ coreRef }: UseSearchUiStateOptions) {
+export function useSearchUiState({ coreRef, replaceBlocked }: UseSearchUiStateOptions) {
   const [open, setOpen] = useState(false)
   const [replaceOpen, setReplaceOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -155,14 +160,16 @@ export function useSearchUiState({ coreRef }: UseSearchUiStateOptions) {
   }, [coreRef, query, caseSensitive, isQueryDirty])
 
   const replaceOne = useCallback(() => {
-    coreRef.current?.replaceCurrentMatch(replacement)
+    const outcome = runReplaceOne({ core: coreRef.current, query, caseSensitive, replacement, queryDirty: isQueryDirty(), blocked: replaceBlocked })
+    if (outcome.searched) committedRef.current = { query, caseSensitive }
     setTimeout(() => searchInputRef.current?.focus(), 0)
-  }, [coreRef, replacement])
+  }, [coreRef, query, caseSensitive, replacement, replaceBlocked, isQueryDirty])
 
   const replaceAll = useCallback(() => {
-    coreRef.current?.replaceAllMatches(replacement)
+    const outcome = runReplaceAll({ core: coreRef.current, query, caseSensitive, replacement, queryDirty: isQueryDirty(), blocked: replaceBlocked })
+    if (outcome.searched) committedRef.current = { query, caseSensitive }
     setTimeout(() => searchInputRef.current?.focus(), 0)
-  }, [coreRef, replacement])
+  }, [coreRef, query, caseSensitive, replacement, replaceBlocked, isQueryDirty])
 
   const state: SearchUiState = {
     open,
@@ -171,6 +178,7 @@ export function useSearchUiState({ coreRef }: UseSearchUiStateOptions) {
     replacement,
     caseSensitive,
     searchState,
+    queryDirty: query !== searchState.query || caseSensitive !== searchState.caseSensitive,
   }
 
   return {

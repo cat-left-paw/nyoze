@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import type { Editor } from '@tiptap/core'
 import { getInputSurfaceFocusPort, isInputSurfaceFocusOwner } from '../../editor-core/features/inputSurface/focusOwner'
 import type { RefObject } from 'react'
 
@@ -137,10 +138,18 @@ export function useFocusTrap(
       container?.removeEventListener('keydown', onKeyDown)
       const prev = previousFocusRef.current
       if (prev?.isConnected) {
-        // 元の focus が入力面なら、いまの入力の方式の持ち主へ戻す（PIS-SETTINGS-FOCUS-RETURN1。
+        // エディタ（入力面・Host）が元の focus なら、いまの入力の方式の持ち主へ戻す（PIS-SETTINGS-FOCUS-RETURN1。
         // 設定で従来の入力へ切り替えて閉じたとき、使えない入力面へ focus して BODY へ落ちていた）。
-        const port = isInputSurfaceFocusOwner(prev) ? getInputSurfaceFocusPort(prev) : null
-        if (!port || port.restoreEditorFocus() === 'none') prev.focus()
+        // 戻し先がない（'none'）ときは、使えない入力面へは focus せず、ほかの要素は従来どおり元の要素へ戻す。
+        const port = getInputSurfaceFocusPort(prev)
+        if (port && port.restoreEditorFocus() !== 'none') return
+        if (!isInputSurfaceFocusOwner(prev)) {
+          // Tiptap が Host に持つ editor から、保存済みの PM 選択を DOM に反映する。
+          // 要素への focus だけだと、Chromium は caret を本文の先頭に置く場合がある。
+          const editor = (prev as HTMLElement & { editor?: Editor }).editor
+          if (editor && !editor.isDestroyed) editor.view.focus()
+          else prev.focus()
+        }
       }
     }
   }, [containerRef, enabled])

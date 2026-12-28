@@ -4,8 +4,7 @@ import { EditorTabUtilityActions } from "../components/EditorTabUtilityActions";
 import type { useAppUiState } from "./useAppUiState";
 import type { useSearchUiState } from "./useSearchUiState";
 import type { BookPageViewerToolbarAvailability } from "./useBookExportMenuAvailability";
-import { isLocalImeDocumentActionAllowed } from "../../editor-core/features/localImeDocumentActionBarrier";
-import type { LocalImeExperimentalPreviewView } from "./useLocalImeExperimentalPreview";
+import { isDocumentActionAllowed } from "../../editor-core/features/documentActionBarrier";
 
 type UiState = ReturnType<typeof useAppUiState>;
 type SearchUiState = ReturnType<typeof useSearchUiState>;
@@ -13,7 +12,6 @@ type SearchUiState = ReturnType<typeof useSearchUiState>;
 export type UseEditorTabActionsSlotOptions = {
   ui: UiState;
   search: SearchUiState;
-  localImeExperimentalPreview: LocalImeExperimentalPreviewView;
   flushCoreUiSync: (reason: string) => number | undefined;
   toggleParagraphPlainMode: () => void;
   toggleFullPlainEdit: () => void;
@@ -32,7 +30,6 @@ export type UseEditorTabActionsSlotOptions = {
 export function useEditorTabActionsSlot({
   ui,
   search,
-  localImeExperimentalPreview,
   flushCoreUiSync,
   toggleParagraphPlainMode,
   toggleFullPlainEdit,
@@ -58,7 +55,7 @@ export function useEditorTabActionsSlot({
         // ここで UI state を先に反転させると、中断された切替を 1 回の再操作で
         // 実行できなくなる（UI state だけ反転 → 確定後の再クリックで元へ戻り、
         // core と一致して何も起きない）。effect 側の barrier は防御として残す。
-        if (!isLocalImeDocumentActionAllowed("ruby-visibility-toggle")) return;
+        if (!isDocumentActionAllowed("ruby-visibility-toggle")) return;
         // 全文の同期と変換中の処理の後始末を済ませてから切り替える。
         // EDITOR-LARGE-DOC-GUARD-REMOVE1: 大きな文書の「数秒かかる」確認は撤去済み。
         flushCoreUiSync("ruby-visibility-toggle");
@@ -68,13 +65,6 @@ export function useEditorTabActionsSlot({
       onToggleParagraphPlainMode={toggleParagraphPlainMode}
       canParagraphPlain={headerCommandAvailability.canParagraphPlain}
       onToggleFullPlainEdit={toggleFullPlainEdit}
-      localImeExperimentalPreviewVisible={localImeExperimentalPreview.settingVisible && !localImeExperimentalPreview.inputSurface}
-      localImeExperimentalPreviewInteractive={localImeExperimentalPreview.settingInteractive}
-      localImeExperimentalPreviewToggleOn={localImeExperimentalPreview.toggleOn}
-      localImeExperimentalPreviewNeedsAttention={
-        localImeExperimentalPreview.productStatus === "attention"
-      }
-      onLocalImeExperimentalPreviewChange={localImeExperimentalPreview.onChangeEnabled}
       displaySettingsOpen={ui.displaySettingsOpen}
       onOpenDisplaySettings={() => ui.setDisplaySettingsOpen(true)}
       onOpenDisplaySettingsForTypewriter={() =>

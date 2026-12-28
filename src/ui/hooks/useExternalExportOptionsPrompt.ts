@@ -5,6 +5,7 @@ import {
   type ExternalExportOptionsScope,
   type ExternalExportOptionsSelection,
 } from '../../settings/externalExportOptionsDefaults'
+import type { ExportMetadataOverLimit } from '../utils/singleDocumentExportRequestBuilder'
 
 export {
   DEFAULT_EXTERNAL_EXPORT_OPTIONS_SELECTION,
@@ -14,9 +15,21 @@ export {
   type ExternalExportOptionsSelection,
 } from '../../settings/externalExportOptionsDefaults'
 
+/**
+ * 書き出しの設定の対話を開ける形式（PUBLICATION-EXPORT-PV-4c）。テキストの 3 形式だけで、PDF・EPUB・Web Book の設定は
+ * プレビューの窓の右の欄にある。設定の保存の key（`ExternalExportFormat`）はプレビューの窓も使うので、別の型にした
+ * （PDF などで対話を開くコードは、型の検査で落ちる）。
+ */
+export type TextExportDialogFormat = Extract<ExternalExportFormat, 'leme' | 'denden' | 'aozora'>
+
 export type ExternalExportOptionsPromptState = {
   scope: ExternalExportOptionsScope
-  format: ExternalExportFormat
+  format: TextExportDialogFormat
+  /**
+   * PUBLICATION-EXPORT-S7b: 単体の文書の題名・著者・訳者のうち、上限を超えたもの（`findExportMetadataOverLimit`）。あるときだけ
+   * 持つ（無いときの対話の markup は変えない）。対話は理由を出して「書き出す」を押せなくする。
+   */
+  metadataOverLimit?: readonly ExportMetadataOverLimit[]
 }
 
 /**
@@ -40,12 +53,13 @@ export function useExternalExportOptionsPrompt(options?: {
   const requestExportOptions = useCallback(
     (
       scope: ExternalExportOptionsScope,
-      format: ExternalExportFormat,
+      format: TextExportDialogFormat,
+      metadataOverLimit: readonly ExportMetadataOverLimit[] = [],
     ): Promise<ExternalExportOptionsSelection | null> =>
       new Promise((resolve) => {
         resolverRef.current?.(null)
         resolverRef.current = resolve
-        setPrompt({ scope, format })
+        setPrompt(metadataOverLimit.length > 0 ? { scope, format, metadataOverLimit } : { scope, format })
       }),
     [],
   )

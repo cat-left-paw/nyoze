@@ -229,33 +229,93 @@ export function resolveChildSlices(
 // 3. 区切り（`MarkdownWriter.appendObsidianSeparator` と共有する唯一の定義）
 // ---------------------------------------------------------------------------
 
-export type ObsidianSeparatorKind = 'newline' | 'blank-line-after-quote' | 'html-block-end'
+export type ObsidianSeparatorKind = 'newline' | 'blank-line' | 'html-block-end'
 
 /**
  * 直前の block と次の block の間の区切りの種類。
  * - 引用の直後に、中身のある引用でない block が来るときは、lazy continuation で吸われないよう空行を強制する
  *   （空の段落は空行の印なので足さない）。
+ * - リストの直後で、空行がないと次の block が前のリストへ取り込まれるとき（`joinsPrecedingList`）も同じ。
  * - html block の直後で、出力がすでに改行で終わっていれば（raw の末尾改行）、区切りを足さない。
  */
 export function classifyObsidianSeparator(
   lastType: string,
   nextType: string,
   nextIsEmptyParagraph: boolean,
+  nextJoinsList = false,
 ): ObsidianSeparatorKind {
-  if (lastType === 'blockquote' && nextType !== 'blockquote' && !nextIsEmptyParagraph) return 'blank-line-after-quote'
+  if (lastType === 'blockquote' && nextType !== 'blockquote' && !nextIsEmptyParagraph) return 'blank-line'
+  if (nextJoinsList) return 'blank-line'
   if (lastType === 'html_block_atom') return 'html-block-end'
   return 'newline'
 }
 
 /** 種類と出力の末尾から、足す区切りの文字列。`endsWith` は出力の末尾に対する判定。 */
 export function resolveObsidianSeparator(kind: ObsidianSeparatorKind, endsWith: (suffix: string) => boolean): string {
-  if (kind === 'blank-line-after-quote') {
+  if (kind === 'blank-line') {
     if (endsWith('\n\n')) return ''
     if (endsWith('\n')) return '\n'
     return '\n\n'
   }
   if (kind === 'html-block-end' && endsWith('\n')) return ''
   return '\n'
+}
+
+/** 次の行を続きとして取り込む段落（中身のある段落）で終わる block か。 */
+function endsWithOpenParagraph(node: PMNode): boolean {
+  switch (node.type.name) {
+    case 'paragraph':
+      return node.childCount > 0
+    case 'listItem':
+      // 空のチェック項目も、`[ ]` が段落の文字になる。
+      if (node.childCount === 1 && node.attrs.checked !== null) return true
+      return node.lastChild !== null && endsWithOpenParagraph(node.lastChild)
+    case 'bulletList':
+    case 'orderedList':
+    case 'blockquote':
+      return node.lastChild !== null && endsWithOpenParagraph(node.lastChild)
+    default:
+      return false
+  }
+}
+
+/**
+ * リスト `last` のすぐ下に空行なしで書くと、`next` が最後の項目の段落の続きとして読まれるか（lazy continuation）。
+ * - 中身のある段落。ただし付箋のアンカーで始まる段落は、その行が HTML block として始まるので続きにならない。
+ * - 段落に割り込めない HTML block（`<br>`・`<video …>` など。`<div>` や comment は割り込む）。
+ * 見出し・水平線・引用・コード・番号や記号の違うリスト・装飾は、段落に割り込むので続きにならない。
+ */
+export function continuesPrecedingListItem(
+  last: PMNode,
+  next: PMNode,
+  htmlContinuesParagraph: (raw: string) => boolean,
+): boolean {
+  if (!LIST_TYPE_NAMES.has(last.type.name) || !endsWithOpenParagraph(last)) return false
+  if (next.type.name === 'paragraph') return next.childCount > 0 && next.firstChild?.type.name !== 'noteAnchor'
+  return next.type.name === 'html_block_atom' && htmlContinuesParagraph((next.attrs.raw as string) ?? '')
+}
+
+/**
+ * リスト `last` のすぐ下に空行なしで書くと、`next` が前のリストへ取り込まれるか。項目の段落の続きになる block のほか、
+ * 同じ記号のリスト（項目がつながって 1 つのリストになる）と、半角の空白・Tab だけの段落（リストの中の空行になる）。
+ */
+export function joinsPrecedingList(
+  last: PMNode,
+  next: PMNode,
+  sameListMarker: boolean,
+  htmlContinuesParagraph: (raw: string) => boolean,
+): boolean {
+  if (!LIST_TYPE_NAMES.has(last.type.name)) return false
+  if (next.type === last.type && sameListMarker) return true
+  if (next.type.name === 'paragraph' && /^[ \t]+$/.test(next.textBetween(0, next.content.size, '', '\ufffc'))) return true
+  return continuesPrecedingListItem(last, next, htmlContinuesParagraph)
+}
+
+const LIST_TYPE_NAMES: ReadonlySet<string> = new Set(['bulletList', 'orderedList'])
+
+/** 行頭のリストの記号（`-` `*` `+` `.` `)`）。リストの文字列でなければ ''。 */
+function listMarkerAt(text: string): string {
+  return /^[ \t]*\d*([-+*.)])/.exec(text)?.[1] ?? ''
 }
 
 // ---------------------------------------------------------------------------
@@ -280,6 +340,8 @@ export interface SourcePreservationPorts {
    * 各行を別々に読んだ結果が並ぶだけなので、境目の読み直しを省く。
    */
   readonly isSelfContainedLine: (line: string) => boolean
+  /** HTML block の文字列を段落のすぐ下の行に書くと、その段落の続きとして読まれるか。 */
+  readonly htmlContinuesParagraph: (raw: string) => boolean
 }
 
 export interface SourcePreservationInput {
@@ -328,9 +390,10 @@ const MAX_ROUNDS = 4
 
 interface Piece {
   readonly text: string
-  readonly firstType: string
-  readonly firstIsEmptyParagraph: boolean
-  readonly lastType: string
+  readonly first: PMNode
+  readonly last: PMNode
+  /** 最後の block がリストのときの記号。 */
+  readonly lastListMarker: string
 }
 
 interface Unit {
@@ -357,14 +420,20 @@ function isEmptyParagraph(node: PMNode): boolean {
   return node.type.name === 'paragraph' && node.childCount === 0
 }
 
-function joinPieces(pieces: readonly Piece[]): string {
+function joinPieces(pieces: readonly Piece[], htmlContinuesParagraph: (raw: string) => boolean): string {
   const parts: string[] = []
   let tail = ''
-  let lastType: string | null = null
+  let previous: Piece | null = null
   for (const piece of pieces) {
-    if (lastType !== null) {
+    if (previous !== null) {
+      const sameListMarker = previous.lastListMarker === listMarkerAt(piece.text)
       const separator = resolveObsidianSeparator(
-        classifyObsidianSeparator(lastType, piece.firstType, piece.firstIsEmptyParagraph),
+        classifyObsidianSeparator(
+          previous.last.type.name,
+          piece.first.type.name,
+          isEmptyParagraph(piece.first),
+          joinsPrecedingList(previous.last, piece.first, sameListMarker, htmlContinuesParagraph),
+        ),
         (suffix) => tail.endsWith(suffix),
       )
       parts.push(separator)
@@ -372,7 +441,7 @@ function joinPieces(pieces: readonly Piece[]): string {
     }
     parts.push(piece.text)
     tail = piece.text.length >= 2 ? piece.text.slice(-2) : (tail + piece.text).slice(-2)
-    lastType = piece.lastType
+    previous = piece
   }
   return parts.join('')
 }
@@ -535,18 +604,14 @@ export function serializeWithSource(args: {
     const renderAt = (index: number): string => (rendered[index] ??= ports.renderChild(children[index]))
     const writtenPiece = (index: number): Piece => ({
       text: renderAt(index),
-      firstType: children[index].type.name,
-      firstIsEmptyParagraph: isEmptyParagraph(children[index]),
-      lastType: children[index].type.name,
+      first: children[index],
+      last: children[index],
+      lastListMarker: listMarkerAt(renderAt(index)),
     })
     const chunkPiece = (unit: Unit): Piece => {
       const chunk = unit.record.chunks[unit.chunkIndex]
-      return {
-        text: unit.record.source.slice(chunk.start, chunk.end),
-        firstType: children[unit.start].type.name,
-        firstIsEmptyParagraph: isEmptyParagraph(children[unit.start]),
-        lastType: children[unit.end - 1].type.name,
-      }
+      const text = unit.record.source.slice(chunk.start, chunk.end)
+      return { text, first: children[unit.start], last: children[unit.end - 1], lastListMarker: listMarkerAt(text) }
     }
 
     let boundaryParses = 0
@@ -572,14 +637,14 @@ export function serializeWithSource(args: {
       for (let index = gap.start; index < gap.end; index += 1) gapPieces.push(writtenPiece(index))
       const pieces: Piece[] = []
       if (gap.before) pieces.push(chunkPiece(gap.before))
-      pieces.push(...gapPieces)
+      for (const piece of gapPieces) pieces.push(piece)
       if (gap.after) pieces.push(chunkPiece(gap.after))
       if (!input.disableBoundarySkip && pieces.every((piece) => selfContained(piece.text))) {
         boundarySkipped += 1
         verdicts.set(key, true)
         return true
       }
-      const glued = joinPieces(pieces)
+      const glued = joinPieces(pieces, ports.htmlContinuesParagraph)
       boundaryParses += 1
       boundaryLines += countLines(glued)
       const parsed = ports.parseChildren(glued, settings)
@@ -592,7 +657,7 @@ export function serializeWithSource(args: {
         if (!ok && actual.length > 0) {
           // 編集した部分が単独でも今の書き方で往復しない既知の制限があっても、境目によって今の書き出しより悪い読み方に
           // ならないこと（前後の元のまとまりは実際の node、編集部分は単独で読み直した node）を確かめる。
-          const gapText = joinPieces(gapPieces)
+          const gapText = joinPieces(gapPieces, ports.htmlContinuesParagraph)
           boundaryParses += 1
           boundaryLines += countLines(gapText)
           const alone = ports.parseChildren(gapText, settings)
@@ -668,15 +733,15 @@ export function serializeWithSource(args: {
       if (input.collectRunDetails) runDetails.push({ start: first.start, end: last.end, text: runText })
       pieces.push({
         text: runText,
-        firstType: children[first.start].type.name,
-        firstIsEmptyParagraph: isEmptyParagraph(children[first.start]),
-        lastType: children[last.end - 1].type.name,
+        first: children[first.start],
+        last: children[last.end - 1],
+        lastListMarker: listMarkerAt(record.source.slice(record.chunks[last.chunkIndex].start, endOffset)),
       })
       runs += 1
       preservedChildren += last.end - first.start
       index = last.end
     }
-    const output = joinPieces(pieces)
+    const output = joinPieces(pieces, ports.htmlContinuesParagraph)
 
     // 装飾の segment の確かめ: 書き出した全体の行の走査（`splitDirectiveSegments`）で、segment の並びが子の並びと
     // 対応するか。`:::` を含まない出力、または編集が 0 の出力（元の文字列そのまま）では要らない。`:::` を含む出力でも、

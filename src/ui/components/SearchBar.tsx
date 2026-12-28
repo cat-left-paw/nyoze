@@ -8,12 +8,17 @@ import {
   IconSearch,
   IconX,
 } from '@tabler/icons-react'
+import { canPressReplace } from '../utils/searchReplaceAction'
 
 type SearchBarProps = {
   open: boolean
   replaceOpen: boolean
   /** Read-only internal docs: hide replace affordances (search navigation stays enabled). */
   replaceDisabled?: boolean
+  /** 段落プレーン編集・Source Mode の間に置換できない理由（無ければ置換できる）。検索と移動は止めない。 */
+  replaceBlockedReason?: string | null
+  /** 検索欄が、最後に検索した文字と違う（置換は、先に検索し直す）。 */
+  queryDirty?: boolean
   query: string
   replacement: string
   caseSensitive: boolean
@@ -42,6 +47,8 @@ export function SearchBar({
   open,
   replaceOpen,
   replaceDisabled = false,
+  replaceBlockedReason = null,
+  queryDirty = false,
   query,
   replacement,
   caseSensitive,
@@ -67,6 +74,7 @@ export function SearchBar({
         ? '0 件'
         : ''
       : `${currentIndex + 1} / ${matchCount} 件`
+  const replacePressable = canPressReplace({ query, matchCount, queryDirty, blocked: replaceBlockedReason !== null })
 
   return (
     <div className='search-bar'>
@@ -196,8 +204,8 @@ export function SearchBar({
             className='search-bar-btn'
             type='button'
             onClick={onReplaceOne}
-            disabled={matchCount === 0}
-            title='置換'
+            disabled={!replacePressable}
+            title={replaceBlockedReason ?? '置換'}
           >
             <IconReplace size={16} />
           </button>
@@ -205,8 +213,8 @@ export function SearchBar({
             className='search-bar-btn'
             type='button'
             onClick={onReplaceAll}
-            disabled={matchCount === 0}
-            title='すべて置換'
+            disabled={!replacePressable}
+            title={replaceBlockedReason ?? 'すべて置換'}
           >
             <IconReplaceFilled size={16} />
           </button>

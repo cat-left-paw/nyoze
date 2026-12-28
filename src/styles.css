@@ -1015,6 +1015,13 @@
   --font-stack-ui-gothic:
     "Hiragino Sans", "Yu Gothic UI", "Yu Gothic", "Noto Sans JP", "Meiryo",
     sans-serif;
+  /* EDITOR-HTML-ATOM-VERTICAL-FONT1: 本文の中の HTML（コメントを含む）の表示。英数字は等幅の書体、
+     日本語の字は縦書き用の形を持つゴシック。等幅の書体に無い字を `monospace` で補うと、Mac では
+     Osaka-Mono になり、縦書きで「、」「。」が横書きの位置、「ー」が横棒になっていた。
+     途中に総称の書体（`sans-serif` など）を置かない（後ろの書体が使われなくなる）。 */
+  --font-stack-html-atom:
+    "SF Mono", Menlo, Consolas, "Hiragino Sans", "Yu Gothic", "Yu Gothic UI",
+    "Noto Sans JP", "Meiryo", monospace;
   --ui-font-family: var(--font-stack-ui-gothic);
   --app-title-font-family: var(--ui-font-family);
   --app-title-color: var(--text-muted);
@@ -1173,6 +1180,16 @@ body.is-resizing-pane {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+/* PUBLICATION-EXPORT-E1: Chromium 156（Electron 44 から）は app-region を継承する。zone の中で宣言していない要素
+   （wrapper・区切り線・場所取り）が header の drag を受け継ぎ、overflow した toolbar の隙間が
+   左の固定の領域の button の上で drag になる。zone で initial（宣言なし）に戻し、Electron 41 と同じ region にする。
+   `none` は使わない（`-webkit-app-region: none` は no-drag として扱われ、zone 全体が no-drag になる）。 */
+.unified-header-left,
+.unified-header-center,
+.unified-header-right {
+  -webkit-app-region: initial;
 }
 
 .unified-header-left {
@@ -1583,18 +1600,6 @@ body.is-resizing-pane {
   border-color: var(--accent);
   color: var(--toolbar-icon-color, var(--text-primary));
   background: color-mix(in srgb, var(--accent) 10%, var(--bg-button-hover));
-}
-
-.toolbar-btn-scope button.toolbar-local-ime-toggle {
-  color: var(--text-muted);
-}
-
-.toolbar-btn-scope button.toolbar-local-ime-toggle.toggle-active {
-  color: var(--accent);
-}
-
-.toolbar-btn-scope button.toolbar-local-ime-toggle.needs-attention {
-  color: #d24d57;
 }
 
 .toolbar-btn-scope button:disabled {
@@ -3048,26 +3053,11 @@ body.is-resizing-pane {
   color: var(--text-primary);
   font-size: calc(12px * var(--ui-font-scale));
   font-weight: 500;
-}
-
-.file-explorer-local-ime-status {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  align-self: center;
-  /* floating tooltip の hover hit-test 用。click handler / tabIndex は持たず、
-     クリックは親の文字数 summary へ bubble する。 */
-  pointer-events: auto;
-  line-height: 0;
-}
-
-.file-explorer-local-ime-status.is-off,
-.file-explorer-local-ime-status.is-ready {
-  color: var(--text-muted);
-}
-
-.file-explorer-local-ime-status.is-editing {
-  color: var(--text-primary);
+  /* EDITOR-SELECTION-CHARCOUNT1: 「選択 N ／ 全体」が狭い左ペインで折り返さない（数だけのときは変わらない）。 */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .file-explorer-doc-info-chevron {
@@ -4104,11 +4094,15 @@ body.is-resizing-pane {
   flex: 0 1 auto;
 }
 
+/*
+ * PUBLICATION-EXPORT-PV-1b: 案内は Source Mode の重ね（20）・段落プレーン編集の入力欄（30）より上、検索（100）より下
+ * （editor 内の重なり順。案内は右下、検索は右上で重ならない）。`pointer-events: none` で下の操作を奪わない。
+ */
 .editor-inline-hint-chip {
   position: absolute;
   right: 14px;
   bottom: 16px;
-  z-index: 8;
+  z-index: 40;
   padding: 8px 14px;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.22);
@@ -4131,9 +4125,10 @@ body.is-resizing-pane {
 
 /* LOCAL-WINDOW-CHAPTER-NAV-HJUSTIFY-POLISH1 — editor-panel 同一 stacking
    context（`.editor-surface` は z-index を持たず isolate しない）。
-   Stage A: Local Window overlay は z-index 12・不透明 background で、
-   章頭のボタン rect と交差してナビ（旧 z-index 7）を視覚的に覆った。
-   host / Local Window overlay (12) / pseudo caret (20)
+   Stage A: 当時の Local Window overlay は z-index 12・不透明 background で、
+   章頭のボタン rect と交差してナビ（旧 z-index 7）を視覚的に覆った
+   （Local Window は LOCAL-WINDOW-RETIRE1 で撤去した。重なり順は維持する）。
+   host / pseudo caret (20)
      < chapter boundary nav (21)
      < Paragraph Plain overlay (30) / search bar (100)
      < prompt / dialog / toast / menu (1000+)
@@ -4324,90 +4319,6 @@ body.is-resizing-pane {
   font-family: "SF Mono", Menlo, Consolas, monospace;
 }
 
-/* ---------------------------------------------------------------------------
- * P3-A1a: 作者限定 internal pilot の development-only HUD。
- * hidden gate（NYOZE_LOCAL_IME_PILOT=1 かつ非 packaged）が閉じているときは
- * component 自体が DOM を出さないので、production では一切現れない。
- * 通常レイアウトは変えず、右下へ固定表示するだけ。
- * ------------------------------------------------------------------------ */
-.local-ime-pilot-hud {
-  position: fixed;
-  bottom: 16px;
-  right: 20px;
-  z-index: 2380;
-  width: min(300px, calc(100vw - 24px));
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: rgba(10, 14, 20, 0.95);
-  color: #f5f7fa;
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
-  user-select: none;
-}
-
-.local-ime-pilot-hud-title {
-  font-size: calc(11px * var(--ui-font-scale));
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  margin-bottom: 6px;
-  opacity: 0.96;
-}
-
-.local-ime-pilot-hud-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: calc(11px * var(--ui-font-scale));
-  line-height: 1.35;
-  margin-top: 3px;
-}
-
-.local-ime-pilot-hud-row strong {
-  font-weight: 700;
-  font-family: "SF Mono", Menlo, Consolas, monospace;
-}
-
-.local-ime-pilot-hud-note {
-  margin: 6px 0 0;
-  font-size: calc(10.5px * var(--ui-font-scale));
-  line-height: 1.45;
-  opacity: 0.92;
-}
-
-.local-ime-pilot-hud-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.local-ime-pilot-hud-actions button {
-  font-size: calc(10.5px * var(--ui-font-scale));
-  padding: 3px 8px;
-  border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
-  background: rgba(255, 255, 255, 0.1);
-  color: inherit;
-  cursor: pointer;
-}
-
-.local-ime-pilot-hud-actions button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.local-ime-pilot-hud[data-pilot-status="armed"],
-.local-ime-pilot-hud[data-pilot-status="composing"] {
-  border-color: rgba(120, 200, 255, 0.6);
-}
-
-.local-ime-pilot-hud[data-pilot-status="suspended"],
-.local-ime-pilot-hud[data-pilot-status="recovery"],
-.local-ime-pilot-hud[data-pilot-status="disabled"] {
-  border-color: rgba(255, 150, 120, 0.7);
-}
-
 .editor-surface.is-hidden-for-plain {
   display: none;
 }
@@ -4427,18 +4338,13 @@ body.is-resizing-pane {
 }
 
 /* LOCAL-WINDOW-TYPOGRAPHY-PARITY1 — 本文組版契約（単一定義元）。
-   host PM と Local Window の local PM が同じ宣言を共有し、片側だけ書き換わる
-   drift を構造的に防ぐ。ここへ host 固有の padding / min-size / fold 余白 /
-   viewport size のような layout 責務を足さないこと（それらは各 host rule 側）。
-   契約 property の一覧は
-   `src/editor-core/features/localImeLocalWindowTypographyParity.ts` が正本で、
-   `tests/local-ime-local-window-typography-parity1.test.ts` が
-   「この selector list に両者が含まれ、契約 property が欠けていない」ことを固定する。 */
-.editor-core-host .ProseMirror,
-.editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror {
+   ここへ host 固有の padding / min-size / fold 余白 / viewport size のような layout 責務を
+   足さないこと（それらは各 host rule 側）。契約 property の一覧は
+   `src/editor-core/features/editorTypographyContract.ts` が正本で（PIS の入力面も
+   同じ一覧を本文から写す）、`tests/editor-typography-contract1.test.ts` が
+   「この rule が契約 property を欠かない」ことを固定する。
+   LOCAL-WINDOW-RETIRE1（2026-11）で Local Window の local PM の selector を外した。 */
+.editor-core-host .ProseMirror {
   writing-mode: var(--editor-writing-mode, vertical-rl);
   text-orientation: mixed;
   font-family: var(--editor-font-family);
@@ -4465,7 +4371,7 @@ body.is-resizing-pane {
   text-spacing-trim: normal;
   text-transform: none;
   /* LOCAL-WINDOW-CHAPTER-NAV-HJUSTIFY-POLISH1: editor 本文の折り返し行末揃え。
-     writing-mode を問わず host / Local Window が同じ宣言を共有する。
+     writing-mode を問わず host の共有 contract rule が持つ。
      段落最終行は引き伸ばさない（text-align-last: auto）。 */
   text-align: justify;
   text-align-last: auto;
@@ -4515,16 +4421,7 @@ body.is-resizing-pane {
   .editor-surface
   .editor-core-host
   > .ProseMirror
-  p::after,
-/* LOCAL-WINDOW-TYPOGRAPHY-PARITY1: Local Window の local PM も同じ表示結果にする。
-   local DOM は host sentinel を複製しないため selector は共有できないが、
-   generated content である点は同じで、PM Doc / Markdown / clipboard /
-   Undo history / DOM textContent には一切入らない。 */
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror
-  > p::after {
+  p::after {
   content: "\200B" / "";
 }
 
@@ -4553,11 +4450,6 @@ body.is-resizing-pane {
         [data-nyoze-special-inline-node="aozoraTcy"]
       ) + br.ProseMirror-trailingBreak:last-child
   )::after,
-.editor-panel[data-writing-mode="vertical-lr"]
-  .editor-surface
-  .editor-core-host
-  > .ProseMirror
-  p:has(> br.ProseMirror-trailingBreak:only-child)::after,
 /* STICKY-NOTE-ENDMARKER-LAYOUT1: 付箋 marker (noteAnchor) 自体が段落末のとき。
    Ruby / TCY と同じ DOM 条件で、`contenteditable="false"` の inline atom が段落末に
    来ると ProseMirror が `img.ProseMirror-separator` + `br.ProseMirror-trailingBreak`
@@ -4595,55 +4487,54 @@ body.is-resizing-pane {
   .editor-core-host
   > .ProseMirror
   p:has(> span.note-anchor + br.ProseMirror-trailingBreak:last-child)::after,
-/* STICKY-NOTE-ENDMARKER-LAYOUT1: Local Window 側も同じ表示結果に揃える。 */
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
+/* EDITOR-VERTICAL-END-ATOM-COLUMN1: 画像（`span.nyoze-image-wrapper`。読めない画像の placeholder を含む）と
+   inline HTML（`span.html-inline-atom`）が段落末のとき。付箋 marker と同じく、`contenteditable="false"` の
+   inline atom が段落末に来ると ProseMirror が `img.ProseMirror-separator` + trailing break を足し、
+   その直後へ BETA-TY-VLB1 の generated ZWSP が重なって空の表示列が 1 本増える（縦書きだけ。横書きは生成内容がない）。
+   同じ実 DOM 条件（separator を挟む形と挟まない形）だけを足す。atom が文中のとき・文字で終わる段落の ZWSP は
+   従来どおり出し、列末巻き戻り回避を維持する。PM Doc / Markdown / clipboard は一切変えない。 */
+.editor-panel[data-writing-mode="vertical-rl"]
+  .editor-surface
+  .editor-core-host
   > .ProseMirror
-  > p:has(
-    > span.note-anchor
+  p:has(
+    > :is(span.nyoze-image-wrapper, span.html-inline-atom)
       + img.ProseMirror-separator
       + br.ProseMirror-trailingBreak:last-child
   )::after,
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
+.editor-panel[data-writing-mode="vertical-rl"]
+  .editor-surface
+  .editor-core-host
   > .ProseMirror
-  > p:has(> span.note-anchor + br.ProseMirror-trailingBreak:last-child)::after,
-/* LOCAL-WINDOW-TYPOGRAPHY-PARITY1: local 側の同値抑止。
-   1) Ruby / TCY 自体が paragraph 末（直後が trailing break）のとき。
-      host は sentinel widget を目印にするが local は sentinel を複製しないので、
-      証明済みの Ruby / TCY DOM 自身を同じ位置条件で使う。
-      host と同じく、mark で包まれて `p` の直接子でない場合は抑止しない。
-   2) TCY のように `contenteditable="false"` leaf が paragraph 末に来るときは
-      ProseMirror が `img.ProseMirror-separator` を1つ挟む。host では sentinel span が
-      その役をするため出ない。表示結果を揃えるので separator 経由も同じ抑止にする。
-   3) 空 paragraph（sole trailing break）で余分な表示列を作らない。
-      既存の `nested-blockquote-trailing-space` 回帰 oracle が
-      「rule 末尾は trailing-break only-child の抑止」であることを見るので、
-      この selector はこの rule の最後に置く。 */
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror
-  > p:has(
-    > :is([data-aozora-ruby], [data-tategaki-tcy])
+  p:has(
+    > :is(span.nyoze-image-wrapper, span.html-inline-atom)
       + br.ProseMirror-trailingBreak:last-child
   )::after,
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
+.editor-panel[data-writing-mode="vertical-lr"]
+  .editor-surface
+  .editor-core-host
   > .ProseMirror
-  > p:has(
-    > :is([data-aozora-ruby], [data-tategaki-tcy])
+  p:has(
+    > :is(span.nyoze-image-wrapper, span.html-inline-atom)
       + img.ProseMirror-separator
       + br.ProseMirror-trailingBreak:last-child
   )::after,
-.editor-panel[data-writing-mode="vertical-rl"] .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
+.editor-panel[data-writing-mode="vertical-lr"]
+  .editor-surface
+  .editor-core-host
   > .ProseMirror
-  > p:has(> br.ProseMirror-trailingBreak:only-child)::after {
+  p:has(
+    > :is(span.nyoze-image-wrapper, span.html-inline-atom)
+      + br.ProseMirror-trailingBreak:last-child
+  )::after,
+/* LOCAL-WINDOW-RETIRE1: 空段落（sole trailing break）の抑止を規則の最後に置く（selector list の順は計算済み
+   style に効かない）。`tests/nested-blockquote-trailing-space.test.ts` の回帰 oracle が
+   「rule 末尾は trailing-break only-child の抑止」であることを見る。Local Window の local PM の selector は撤去した。 */
+.editor-panel[data-writing-mode="vertical-lr"]
+  .editor-surface
+  .editor-core-host
+  > .ProseMirror
+  p:has(> br.ProseMirror-trailingBreak:only-child)::after {
   content: none;
 }
 
@@ -6649,12 +6540,89 @@ body.is-resizing-pane {
   cursor: not-allowed;
 }
 
+/* PUBLICATION-EXPORT-S6a-2a: PDF の版面の項目（数字の欄・計算の結果・収まらないときの知らせ）。 */
+.export-options-select-row input[type='number'] {
+  width: 6em;
+  flex: 0 0 auto;
+  font-size: inherit;
+  font-family: inherit;
+  color: var(--text-primary);
+  background: var(--bg-input);
+  border: 1px solid var(--border-input);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.export-options-select-row input[aria-invalid='true'] {
+  border-color: var(--danger, #c44);
+}
+
+.export-options-pdf-layout-fields {
+  margin-left: 16px;
+}
+
+.export-options-pdf-layout-result {
+  margin: 10px 0 0 24px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-input);
+  border-radius: 4px;
+}
+
+.export-options-pdf-layout-result .setting-item-note {
+  margin-top: 2px;
+}
+
+.export-options-pdf-layout-result-title {
+  font-size: calc(12px * var(--ui-font-scale));
+  font-family: var(--ui-font-family);
+  color: var(--text-primary);
+}
+
+/*
+ * 誤りの文（収まらないときの知らせ・範囲の外の数字の知らせ）。`.setting-item-note` の薄い色に負けないように、同じ要素の
+ * class を 2 つ重ねて詳細度を上げる。色は今の誤りの色（`--danger`。無ければ #c44）を、本文の文字の色へ 4 割寄せる
+ * （暗いテーマでは明るく、明るいテーマでは濃くなり、どちらの背景でもコントラスト比 4.5 以上になる。新しい色の token は
+ * 作らない。E2E が明るいテーマ・暗いテーマで比を確かめる）。
+ */
+.setting-item-note.export-options-pdf-layout-error {
+  color: color-mix(in srgb, var(--danger, #c44) 60%, var(--text-primary));
+}
+
+.export-options-dialog > .prompt-buttons button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.export-options-dialog > .prompt-buttons button:disabled:hover {
+  background: var(--bg-button);
+}
+
+/*
+ * PUBLICATION-EXPORT-S7b: 題名・著者・訳者が上限を超えているときの理由の文（ボタンの上、閉じるまで残る）。色は上の誤りの文
+ * （`.export-options-pdf-layout-error`）と同じ式（新しい色の token は作らない）。
+ */
+.export-options-dialog > .export-options-metadata-over-limit {
+  flex-shrink: 0;
+  margin: 10px 0 0;
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--danger, #c44) 60%, var(--text-primary));
+  overflow-wrap: anywhere;
+}
+
 /* Book export result details dialog (MVP) */
 .book-export-result-details-dialog {
   width: min(560px, calc(100vw - 48px));
   max-height: min(70vh, 520px);
   display: flex;
   flex-direction: column;
+}
+
+/* PUBLICATION-EXPORT-S5b 追記 2: 題名と「閉じる」は見えたまま、その間をスクロールさせる。 */
+.book-export-result-details-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .book-export-result-details-summary {
@@ -6706,6 +6674,11 @@ body.is-resizing-pane {
 
 .book-export-result-details-item-kind {
   color: #b24343;
+}
+
+/* 書体の検査の節は情報なので、一覧の種類（「Type3 ×10」など）を警告の色で出さない。 */
+.pdf-font-report-section .book-export-result-details-item-kind {
+  color: var(--text-secondary);
 }
 
 .book-export-result-details-item-path,
@@ -6791,7 +6764,7 @@ body.is-resizing-pane {
  * P3-EXP1: Experimental Preview の製品向け notice。
  * development HUD ではなく、通知が必要なときだけ 1 行出す（常駐しない）。
  */
-.local-ime-experimental-preview-notice {
+.input-method-notice {
   position: fixed;
   left: 50%;
   bottom: 24px;
@@ -6810,22 +6783,18 @@ body.is-resizing-pane {
   z-index: 100;
 }
 
-.local-ime-experimental-preview-notice[data-notice-kind="attention"] {
-  border-color: #c98a2d;
-}
-
-.local-ime-experimental-preview-notice-message {
+.input-method-notice-message {
   flex: 1;
   line-height: 1.45;
   word-break: break-word;
 }
 
-.local-ime-experimental-preview-notice-confirm {
+.input-method-notice-confirm {
   color: var(--text-secondary);
   line-height: 1.45;
 }
 
-.local-ime-experimental-preview-notice button {
+.input-method-notice button {
   background: var(--bg-button);
   border: 1px solid var(--border-input);
   border-radius: 3px;
@@ -6836,7 +6805,7 @@ body.is-resizing-pane {
   white-space: nowrap;
 }
 
-.local-ime-experimental-preview-notice button:hover {
+.input-method-notice button:hover {
   background: var(--bg-button-hover);
 }
 
@@ -6847,26 +6816,26 @@ body.is-resizing-pane {
  * 2行目にコピー・確認の文・「残った文字を破棄」・キャンセルを並べる（入らなければ確認の文が折り返す）。
  * 画面より高くなる場合の安全網として、通知の中でscrollさせる。
  */
-.local-ime-experimental-preview-notice--input-surface {
+.input-method-notice--input-surface {
   width: max-content;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
 
-.local-ime-experimental-preview-notice--input-surface[data-confirm-discard="true"] {
+.input-method-notice--input-surface[data-confirm-discard="true"] {
   flex-wrap: wrap;
   row-gap: 8px;
 }
 
-.local-ime-experimental-preview-notice--input-surface[data-confirm-discard="true"] .local-ime-experimental-preview-notice-message {
+.input-method-notice--input-surface[data-confirm-discard="true"] .input-method-notice-message {
   flex: 1 1 100%;
 }
 
-.local-ime-experimental-preview-notice--input-surface[data-confirm-discard="true"] .local-ime-experimental-preview-notice-confirm {
+.input-method-notice--input-surface[data-confirm-discard="true"] .input-method-notice-confirm {
   flex: 1 1 14em;
 }
 
-.local-ime-experimental-preview-notice-dismiss {
+.input-method-notice-dismiss {
   background: transparent !important;
   border: none !important;
   color: var(--text-secondary);
@@ -7793,7 +7762,7 @@ body.is-resizing-pane {
   border: 1px dashed var(--atom-border);
   background: var(--atom-bg);
   color: var(--atom-text);
-  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-stack-html-atom);
   font-size: 0.8em;
   border-radius: 2px;
   cursor: default;
@@ -7807,7 +7776,7 @@ body.is-resizing-pane {
   border: 1px dashed var(--atom-border);
   background: var(--atom-bg);
   color: var(--atom-text);
-  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-family: var(--font-stack-html-atom);
   font-size: 0.8em;
   border-radius: 2px;
   cursor: default;
@@ -7841,7 +7810,7 @@ body.is-resizing-pane {
 /* indent: 行頭側 (inline-start) に段階的な字下げ。
    縦書きでは inline-start = 上端なので、自然な字下げになる。 */
 .nyoze-directive-block[data-nyoze-kind='indent'] {
-  --nyoze-directive-indent-step: 1.4em;
+  --nyoze-directive-indent-step: 1em;
   padding-inline-start: calc(
     var(--nyoze-directive-indent-step) * var(--nyoze-directive-indent-level, 1)
   );
@@ -8170,7 +8139,6 @@ body.is-resizing-pane {
  * RubyPunctuationNowrap の表示専用 wrapper は撤去した）。親文字の途中では折り返さない
  * （`text-wrap-mode: nowrap`。`white-space: nowrap` の折り返しの部分だけで、空白の扱いは段落から継ぐ）。
  * `line-height: 1` は、inline の箱の行への寄与を inline-block のとき（1em の箱）と同じにする。
- * Host と Local Window の local PM（`.editor-surface .ProseMirror`）で共有する。
  */
 @property --nyoze-ruby-base-em {
   syntax: "<length>";
@@ -8251,7 +8219,6 @@ body.is-resizing-pane {
  * 読みの PaintLayer をなくすため、Chromium の単語移動・範囲の端が一部変わる（作者が受け入れた差は P1 の報告を参照）。
  * 属性 `data-nyoze-ruby-overlay` は editor を作るときに 1 回だけ `.editor-core-host` へ付け、途中で付け外ししない
  * （開いた後の切り替えは、ルビの数だけの PaintLayer の作り直しで 0.4〜2.9 秒止まる）。
- * Local Window の local PM（`.editor-surface > .nyoze-local-window-overlay`）は `.editor-core-host` の外なので、この規則は効かない。
  */
 .editor-core-host[data-nyoze-ruby-overlay] .ProseMirror .tategaki-aozora-ruby {
   position: static;
@@ -8354,6 +8321,15 @@ body.is-resizing-pane {
    item is not pushed away by the child list box (horizontal and vertical writing). */
 .editor-surface .ProseMirror li > ul,
 .editor-surface .ProseMirror li > ol {
+  margin-block-end: 0;
+}
+
+/* RELEASE-FIX2: 既定の改行モードでは、リスト・引用の後の空行が、空の段落として見える（空行が無いと、次の段落が前の
+   項目・引用の続きとして読まれるので、保存で 1 つ入る）。余白を重ねると約 1.6 行空くので、文書の直下と装飾の中では
+   後ろの余白を付けない。互換の改行モードと引用の中は、空行が画面に出ないので、余白のまま。
+   次の段落の中身では決めない（1 字打つたびに行が動く）。 */
+.editor-panel:not(.editor-line-break-commonmark-strict) .editor-surface .ProseMirror > :is(ul, ol, blockquote),
+.editor-panel:not(.editor-line-break-commonmark-strict) .editor-surface .nyoze-directive-block > :is(ul, ol, blockquote) {
   margin-block-end: 0;
 }
 
@@ -8535,8 +8511,24 @@ body.is-resizing-pane {
   );
 }
 
-.ProseMirror .nyoze-visual-focus-dim-block {
-  opacity: var(--nyoze-visual-focus-dim-opacity, 0.45);
+/* The zero-sized layer keeps the curtain's geometry out of scroll overflow. */
+.editor-surface > .nyoze-visual-focus-dim-curtain {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  contain: layout;
+  overflow-anchor: none;
+  pointer-events: none;
+  user-select: none;
+  z-index: 18;
+}
+
+.nyoze-visual-focus-dim-curtain > div {
+  position: absolute;
+  background: var(--bg-surface);
+  opacity: calc(1 - var(--nyoze-visual-focus-dim-opacity, 0.45));
 }
 
 /* Visual Focus Phase 5 — current visual line overlay (WYSIWYG; sibling before .editor-core-host) */
@@ -11059,78 +11051,6 @@ body.is-resizing-project-preview {
   color: var(--accent);
 }
 
-/* LOCAL-WINDOW-P0: sourceはlayout占有を残し、glyph/caretだけを隠す。最後の
-   paragraphがview単位唯一のgrowth delta owner。負値は書かない。 */
-.editor-surface .ProseMirror .nyoze-local-window-source[data-nyoze-local-window-source="true"] {
-  color: transparent !important;
-  caret-color: transparent !important;
-}
-
-.editor-surface .ProseMirror .nyoze-local-window-reservation-anchor[data-nyoze-local-window-reservation-anchor="true"] {
-  padding-block-end: var(--nyoze-local-window-growth-delta, 0px);
-}
-
-.editor-surface > .nyoze-local-window-overlay {
-  position: absolute;
-  z-index: 12;
-  box-sizing: border-box;
-  overflow: visible;
-  background: var(--bg-surface);
-}
-
-/* LOCAL-WINDOW-TYPOGRAPHY-PARITY1: ここは overlay 側の layout 責務だけ。
-   組版契約（writing-mode / font / 行分割 / justify / 段落末補正）は host と共有の
-   単一 rule 群が `> .ProseMirror` へ直接与える。ここへ再掲しないこと。
-   root 側の logical size は writing-mode 依存なので、`--editor-writing-mode` を
-   共有 rule と同じ既定で読む。 */
-.editor-surface > .nyoze-local-window-overlay > [data-nyoze-local-window-editor="true"],
-.editor-surface > .nyoze-local-window-overlay > [data-nyoze-local-window-editor="true"] > .ProseMirror {
-  inline-size: 100%;
-  min-inline-size: 100%;
-  block-size: auto;
-  min-block-size: 100%;
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
-  overflow: visible;
-  outline: none;
-  user-select: text;
-}
-
-.editor-surface > .nyoze-local-window-overlay > [data-nyoze-local-window-editor="true"] {
-  writing-mode: var(--editor-writing-mode, vertical-rl);
-}
-
-/* LOCAL-WINDOW-PSEUDOCARET1: 通常は native caret を可視にする。
-   host の `.editor-panel[data-pseudo-caret="on"] .editor-core-host .ProseMirror`
-   よりこの fallback を優先し、設定 ON だけで Local Window を恒常透明化しない。 */
-.editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror,
-.editor-panel[data-pseudo-caret="on"]
-  .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror {
-  caret-color: var(--editor-caret-color, currentColor);
-}
-
-/* geometry source が valid で pseudo caret を実表示したときだけ native caret を隠す。
-   fallback 側に `.editor-panel[data-pseudo-caret="on"]` を付けたため、こちらも
-   同じ prefix を持たせないと specificity で負けて二重 caret になる。 */
-.editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror[data-nyoze-pseudo-caret-native-hidden="true"],
-.editor-panel[data-pseudo-caret="on"]
-  .editor-surface
-  > .nyoze-local-window-overlay
-  > [data-nyoze-local-window-editor="true"]
-  > .ProseMirror[data-nyoze-pseudo-caret-native-hidden="true"] {
-  caret-color: transparent;
-}
-
 [data-nyoze-input-surface="true"] {
   caret-color: currentColor;
 }
@@ -11174,9 +11094,3 @@ body.is-resizing-project-preview {
   color: transparent;
   -webkit-text-fill-color: transparent;
 }
-
-/* LOCAL-WINDOW-TYPOGRAPHY-PARITY1: paragraph margin は本文と同じ
-   `.editor-surface .ProseMirror p` 契約（および commonmark-strict の `p + p`）へ
-   委ねる。ここで `margin: 0` を再宣言すると、line break policy が
-   commonmark-strict のとき host だけ段落間 margin を持ち Local Window だけ
-   持たない drift になる。 */

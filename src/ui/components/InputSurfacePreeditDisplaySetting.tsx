@@ -8,8 +8,8 @@ import type { ExperimentalInputSurfacePreeditDisplay } from "../../settings/type
 import type { UiTextKey, UiTextVariant } from "../i18n/uiText";
 
 const OPTIONS: readonly { value: ExperimentalInputSurfacePreeditDisplay; key: UiTextKey }[] = [
-  { value: "inline", key: "displaySettings.experimentalLocalIme.preeditDisplay.inline" },
-  { value: "overlay", key: "displaySettings.experimentalLocalIme.preeditDisplay.overlay" },
+  { value: "inline", key: "displaySettings.input.preeditDisplay.inline" },
+  { value: "overlay", key: "displaySettings.input.preeditDisplay.overlay" },
 ];
 
 export function InputSurfacePreeditDisplaySetting({
@@ -26,7 +26,7 @@ export function InputSurfacePreeditDisplaySetting({
     <div className="setting-item" data-testid="settings-experimental-preedit-display">
       <div className="setting-item-info">
         <div className="setting-item-name">
-          {t("displaySettings.experimentalLocalIme.preeditDisplay")}
+          {t("displaySettings.input.preeditDisplay")}
         </div>
         <div className="setting-options">
           {OPTIONS.map((option) => (
@@ -43,7 +43,7 @@ export function InputSurfacePreeditDisplaySetting({
           ))}
         </div>
         <div className="setting-item-desc">
-          {t("displaySettings.experimentalLocalIme.preeditDisplay", "helper")}
+          {t("displaySettings.input.preeditDisplay", "helper")}
         </div>
       </div>
     </div>
