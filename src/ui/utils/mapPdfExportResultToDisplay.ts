@@ -17,6 +17,7 @@ import type { UiTextKey } from '../i18n/uiTextRegistry'
 import type { BookExportConversionWarningDisplayItem } from './mapBookExportWarningsToDisplayItems'
 import { EPUB_UNLINKED_LINK_DISPLAY_LIMIT } from './mapEpubExportResultToDisplayItems'
 import { describePdfLayoutDoesNotFit } from './pdfLayoutSelection'
+import { conversionWarningText } from './conversionWarningText'
 
 type TextGetter = (key: UiTextKey) => string
 
@@ -52,7 +53,7 @@ export function mapPdfWarningsToDisplayItems(
         push(entry.code, fill(t('export.epubWarningUndefinedStyle'), { ids: entry.styleIds.join(', ') }))
         break
       case 'html':
-        push(entry.warning.code, entry.warning.message, {
+        push(entry.warning.code, conversionWarningText(entry.warning.message), {
           nodeType: entry.warning.nodeType, markType: entry.warning.markType, directive: entry.warning.directive,
         })
         break

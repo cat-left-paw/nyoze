@@ -156,7 +156,9 @@ export function ExportPreviewInspector({ state, settings, inspector, send, toolt
       ? describePdfLayoutDoesNotFit(preview, t)
       : preview.kind === 'ok'
         ? null
-        : t('export.pdfFailureValidation')
+        : preview.kind === 'invalid-layout' && preview.field === 'fontSize'
+          ? fill(t('export.pdfOptionsFontSizeRange'), { min: PAGED_FONT_SIZE_MIN_PT, max: PAGED_FONT_SIZE_MAX_PT })
+          : t('export.pdfFailureValidation')
 
   const bodySummary = preview?.kind === 'ok'
     ? fill(t('exportPreview.summaryBody'), {
@@ -443,30 +445,32 @@ function Item({ item, scope, settings, inspector, t }: {
                   { value: 2, ariaLabel: t('exportPreview.columnsTwo'), label: <ColumnsPicture writingMode={form.writingMode ?? 'vertical-rl'} columns={2} /> },
                 ]}
               />
-              <InspectorStepper
-                testId='export-preview-chars-per-line'
-                inputMode='numeric'
-                text={form.fieldText.charsPerLine}
-                unit={fill(t('exportPreview.charsUnit'), { value: '' }).trim()}
-                inputLabel={t('exportPreview.charsPerLine')}
-                decreaseLabel={t('exportPreview.charsFewer')}
-                increaseLabel={t('exportPreview.charsMore')}
-                invalid={form.invalid.charsPerLine}
-                onText={(text) => form.setDraft('charsPerLine', text)}
-                onStep={(direction) => step('charsPerLine', direction)}
-              />
-              <InspectorStepper
-                testId='export-preview-lines-per-column'
-                inputMode='numeric'
-                text={form.fieldText.linesPerColumn}
-                unit={fill(t('exportPreview.linesUnit'), { value: '' }).trim()}
-                inputLabel={t('exportPreview.linesPerColumn')}
-                decreaseLabel={t('exportPreview.linesFewer')}
-                increaseLabel={t('exportPreview.linesMore')}
-                invalid={form.invalid.linesPerColumn}
-                onText={(text) => form.setDraft('linesPerColumn', text)}
-                onStep={(direction) => step('linesPerColumn', direction)}
-              />
+              <span className='export-preview-inspector__steppers'>
+                <InspectorStepper
+                  testId='export-preview-chars-per-line'
+                  inputMode='numeric'
+                  text={form.fieldText.charsPerLine}
+                  unit={fill(t('exportPreview.charsUnit'), { value: '' }).trim()}
+                  inputLabel={t('exportPreview.charsPerLine')}
+                  decreaseLabel={t('exportPreview.charsFewer')}
+                  increaseLabel={t('exportPreview.charsMore')}
+                  invalid={form.invalid.charsPerLine}
+                  onText={(text) => form.setDraft('charsPerLine', text)}
+                  onStep={(direction) => step('charsPerLine', direction)}
+                />
+                <InspectorStepper
+                  testId='export-preview-lines-per-column'
+                  inputMode='numeric'
+                  text={form.fieldText.linesPerColumn}
+                  unit={fill(t('exportPreview.linesUnit'), { value: '' }).trim()}
+                  inputLabel={t('exportPreview.linesPerColumn')}
+                  decreaseLabel={t('exportPreview.linesFewer')}
+                  increaseLabel={t('exportPreview.linesMore')}
+                  invalid={form.invalid.linesPerColumn}
+                  onText={(text) => form.setDraft('linesPerColumn', text)}
+                  onStep={(direction) => step('linesPerColumn', direction)}
+                />
+              </span>
             </div>
           )}
           {custom && (form.invalid.charsPerLine || form.invalid.linesPerColumn) && (

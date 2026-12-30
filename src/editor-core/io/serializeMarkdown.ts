@@ -7,6 +7,7 @@ import {
   escapeMarkdownTitle,
   escapeMarkdownUrlDestination,
 } from './markdownEscaping'
+import { HARD_BREAK_NODE_NAME, backslashBreaksAfterMark, hasContentAfterBreak, moveSpacesIntoHardBreaks, withPlainHardBreaks, withSpacesForBreaks, writeHardBreak } from './hardBreakSource'
 import { hasUnspelledBackslash } from './markdownBackslashEligibility'
 import { MarkdownSaveInlineWriter, SAVE_BRACKET_ESCAPES, markdownSaveAlt, markdownSaveDestination, markdownSaveTitle } from './markdownSaveEscaping'
 import { encodeAozoraInlineNode } from './clipboardSlicePlainText'
@@ -24,6 +25,7 @@ import {
 } from './inlineMarkLayout'
 import {
   htmlBlockContinuesParagraph,
+  htmlBlockTakesNextLine,
   isReferenceDefinitionLineText,
   isSelfContainedObsidianLine,
   parseMarkdown,
@@ -32,6 +34,7 @@ import {
   classifyObsidianSeparator,
   continuesPrecedingListItem,
   joinsPrecedingList,
+  needsBlankLineInListItem,
   resolveObsidianSeparator,
   serializeWithSource,
   type SegmentKind,
@@ -181,6 +184,18 @@ export function serializeMarkdown(
   return serializer.getOutput()
 }
 
+/**
+ * EXPORT-LINE-READING1: 互換の改行モードの文書を、1 行ずつ読む方式（`obsidian-paragraph`）で読み直す所（Web Book・
+ * ページビューア）へ渡す文字列。**保存には使わない**（原稿の書き方を変えるため）。
+ * - 改行の書き方（行末の空白・`\`）は外す。残すと、行末の文字として読まれる。
+ * - リストの項目の中の空行は、字下げの空白だけの行にする。何も無い行では、項目もコードもそこで終わる。
+ */
+export function serializeStrictForLineReading(doc: PMNode, options?: MarkdownDocumentOptions): string {
+  const serializer = new MarkdownWriter('commonmark-strict', options, true)
+  serializer.serializeDoc(withPlainHardBreaks(doc))
+  return serializer.getOutput()
+}
+
 /** 文書直下の子の、装飾の segment 上の種類（`splitDirectiveSegments` の結果と並べて比べる）。 */
 function classifyChildSegmentKind(child: PMNode): SegmentKind {
   switch (child.type.name) {
@@ -284,6 +299,11 @@ interface Candidate {
   block: RenderedBlock
 }
 
+/** 書き方だけの違い（ルビの「｜」の有無・改行の元の書き方）を除いた、比べるための属性。 */
+function comparableAttrs(node: PMNode): Record<string, unknown> {
+  return node.type.name === HARD_BREAK_NODE_NAME ? {} : { ...node.attrs, hasDelimiter: undefined }
+}
+
 /**
  * 見える文字（空白を除く）と inline node（種類・属性）の並び。読み直して装飾が違っても、文字や node が
  * 増えたり減ったりしていないかを比べる。block の種類も並べる。空白を除くのは、行末の空白のように、
@@ -294,7 +314,7 @@ function contentSignature(node: PMNode): string {
   let signature = ''
   node.descendants((child) => {
     if (child.isText) signature += (child.text ?? '').replace(/[\t\n\f\r\p{Zs}]/gu, '')
-    else if (child.isInline) signature += `\u0001${child.type.name}${JSON.stringify({ ...child.attrs, hasDelimiter: undefined })}\u0001`
+    else if (child.isInline) signature += `\u0001${child.type.name}${JSON.stringify(comparableAttrs(child))}\u0001`
     else signature += `\u0002${child.type.name}\u0002`
     return true
   })
@@ -344,16 +364,22 @@ function expectedBlockCandidates(node: PMNode, policy: LineBreakPolicy): PMNode[
   })
   if (!hasHardBreak) return [[node]]
   const pieces: PMNode[] = []
-  let line: PMNode[] = []
+  let line = Fragment.empty
   let empty = false
   const flushLine = (): void => {
-    if (line.length === 0) empty = true
-    else pieces.push(node.copy(Fragment.fromArray(line)))
-    line = []
+    if (line.childCount === 0) empty = true
+    else pieces.push(node.copy(line))
+    line = Fragment.empty
   }
-  node.forEach((child) => {
-    if (child.type.name === 'hardBreak') flushLine()
-    else line.push(child)
+  node.forEach((child, _offset, index) => {
+    if (child.type.name !== HARD_BREAK_NODE_NAME) {
+      line = line.append(Fragment.from(child))
+      return
+    }
+    // 改行の前に書く空白は、分かれた段落では文字として読まれる。
+    const written = writeHardBreak(node, index, false).slice(0, -1)
+    if (written !== '') line = line.append(Fragment.from(node.type.schema.text(written)))
+    flushLine()
   })
   flushLine()
   return empty ? [[node]] : [[node], pieces]
@@ -361,7 +387,8 @@ function expectedBlockCandidates(node: PMNode, policy: LineBreakPolicy): PMNode[
 
 /**
  * 書き方だけの違いを、eq の前だけそろえる: 新しい綴り `\\` を読むと付く表示に出ない印と、ルビの「｜」の有無
- * （前の漢字とつながらないように保存で付けることがある）。本文・保存するrawは変えない。
+ * （前の漢字とつながらないように保存で付けることがある）、改行の前の半角空白の持ち方（文字か `raw` か）。
+ * 本文・保存するrawは変えない。
  */
 function normalizeWrittenSpelling(node: PMNode): PMNode {
   if (node.isText) {
@@ -375,10 +402,12 @@ function normalizeWrittenSpelling(node: PMNode): PMNode {
     changed ||= normalized !== child
     children.push(normalized)
   })
+  const written = moveSpacesIntoHardBreaks(children)
+  changed ||= written !== children
   if (node.attrs.hasDelimiter === false) {
-    return node.type.create({ ...node.attrs, hasDelimiter: true }, Fragment.fromArray(children), node.marks)
+    return node.type.create({ ...node.attrs, hasDelimiter: true }, Fragment.fromArray(written), node.marks)
   }
-  return changed ? node.copy(Fragment.fromArray(children)) : node
+  return changed ? node.copy(Fragment.fromArray(written)) : node
 }
 
 /** 読み直した文書の block の列が、期待する列のどれかと1つずつ `eq` で一致するか。 */
@@ -405,6 +434,36 @@ function docMatchesSignatures(doc: PMNode | null, candidates: readonly (readonly
   })
 }
 
+const HTML_BLOCK_LINE_RULES = { continuesParagraph: htmlBlockContinuesParagraph, takesNextLine: htmlBlockTakesNextLine }
+
+/**
+ * 見える文字（半角の空白を除く）と装飾・inline node の並び。block の分かれ方や、読み直しで消える行末の空白の違いは含めない。
+ * `ignoreBreaks` なら、改行も含めない（段落の終わりの改行は、読み直すと消える）。
+ */
+function markedTextSignature(node: PMNode, ignoreBreaks = false): string {
+  let signature = ''
+  node.descendants((child) => {
+    if (!child.isInline || (ignoreBreaks && child.type.name === HARD_BREAK_NODE_NAME)) return true
+    const text = child.isText ? (child.text ?? '').replace(/[ \t\n]/g, '') : `\u0001${child.type.name}\u0001`
+    const marks = child.marks.map((mark) => mark.type.name).filter((name) => name !== SOURCE_SPELLING_MARK_NAME).join()
+    for (const char of text) signature += `${char}\u0002${marks}\u0002`
+    return true
+  })
+  return signature
+}
+
+/** 読み直した文書に、元の block に無い種類の block（段落のほか）があるか。端の空白から装飾を外すと、行の頭がコード・リストなどに読まれることがある。 */
+function addsBlockType(doc: PMNode, original: PMNode): boolean {
+  const known = new Set(['paragraph', original.type.name])
+  original.descendants((child) => { known.add(child.type.name) })
+  let added = false
+  doc.descendants((child) => {
+    if (child.isBlock && !known.has(child.type.name)) added = true
+    return !added && !child.isTextblock
+  })
+  return added
+}
+
 class MarkdownWriter {
   private output = ''
   private blockSeparatorNeeded = false
@@ -419,19 +478,26 @@ class MarkdownWriter {
   private decideBackslashes = true
   /** 引用の中を書いているか（引用の中は、どの改行モードでも CommonMark として読まれる）。 */
   private insideBlockquote = false
+  /** LINEBREAK-SOURCE1: 行末の `\` を改行の印と読まれる場所か（互換の改行モード、引用・リストの中）。 */
+  private breakReadsBackslash: boolean
   /** 実際に出した綴りが旧方式と異なるか。入れ子のwriterと共有し、試行用writerとは共有しない。 */
   private backslashContext = { changed: false }
 
   constructor(
     private readonly lineBreakPolicy: LineBreakPolicy,
     private readonly options?: MarkdownDocumentOptions,
-  ) {}
+    /** 1 行ずつ読む方式で読み直すための文字列を書いているか（`serializeStrictForLineReading`）。 */
+    private readonly forLineReading = false,
+  ) {
+    this.breakReadsBackslash = lineBreakPolicy === 'commonmark-strict'
+  }
 
   getOutput(): string {
     if (this.lineBreakPolicy === 'obsidian-paragraph') {
       return this.output
     }
-    return this.output.trimEnd() + '\n'
+    // 全角の空白は本文の文字なので、文書の終わりでも消さない。
+    return `${this.output.replace(/[ \t\n]+$/, '')}\n`
   }
 
   serializeDoc(doc: PMNode): void {
@@ -488,7 +554,8 @@ class MarkdownWriter {
    * 候補は block だけを書く使い捨ての writer で作り、確かめの後に本番の出力へ
    * 選んだ形で書く（長い出力の文字列を切り出さない）。
    */
-  private serializeTopLevelBlock(child: PMNode): void {
+  private serializeTopLevelBlock(source: PMNode): void {
+    const child = this.decideBackslashes ? this.withReadableBackslashBreaks(source, this.breakReadsBackslash) : source
     if (!this.decideBackslashes || !hasUnspelledBackslash(child)) {
       const normalized = this.serializeTopLevelBlockLayout(child)
       if (normalized !== child) this.layoutContext.adjusted.set(child, normalized)
@@ -513,9 +580,38 @@ class MarkdownWriter {
     this.layoutContext.stripped ||= protectedBlock.stripped
   }
 
+  /**
+   * LINEBREAK-SOURCE1: `**「重要」**\` のように、装飾の閉じの記号のすぐ後ろが `\`（句読点の扱い）の改行になると、開き直した
+   * 時に装飾がずれることがある。その改行がある段落だけを読み直し、ずれるときは、ずれの元の改行だけを、同じ意味の
+   * 「半角空白 2 個」で書く。直らないときと、`\` を書かない場所（既定の改行モードの直下）では、何も変えない。
+   */
+  private withReadableBackslashBreaks(node: PMNode, readsBackslash: boolean): PMNode {
+    if (node.isLeaf) return node
+    if (!node.isTextblock) {
+      const reads = readsBackslash || node.type.name !== NYOZE_DIRECTIVE_NODE_NAME
+      const children: PMNode[] = []
+      node.forEach((child) => children.push(this.withReadableBackslashBreaks(child, reads)))
+      return children.every((child, i) => child === node.child(i)) ? node : node.copy(Fragment.fromArray(children))
+    }
+    let replaced = readsBackslash ? backslashBreaksAfterMark(node) : []
+    if (replaced.length === 0) return node
+    const writer = new MarkdownWriter('commonmark-strict', this.options)
+    const keepsMarks = (candidate: PMNode): boolean => {
+      const rendered = writer.renderBackslashCandidate(candidate, this.protectBackslashes)
+      const reopened = writer.parseSerialized(rendered.text, candidate)
+      return reopened !== null && markedTextSignature(reopened) === markedTextSignature(rendered.node)
+    }
+    if (keepsMarks(node) || !keepsMarks(withSpacesForBreaks(node, replaced))) return node
+    for (const index of [...replaced]) {
+      const fewer = replaced.filter((other) => other !== index)
+      if (keepsMarks(withSpacesForBreaks(node, fewer))) replaced = fewer
+    }
+    return withSpacesForBreaks(node, replaced)
+  }
+
   /** 直下のblockの、N1と配置の選択を含む1つの候補。内部では綴りの選択を再帰させない。 */
   private renderBackslashCandidate(node: PMNode, protect: boolean): RenderedBlock & { changed: boolean } {
-    const writer = new MarkdownWriter(this.lineBreakPolicy, this.options)
+    const writer = new MarkdownWriter(this.lineBreakPolicy, this.options, this.forLineReading)
     writer.protectBackslashes = protect
     writer.decideBackslashes = false
     const normalized = writer.serializeTopLevelBlockLayout(node)
@@ -567,7 +663,7 @@ class MarkdownWriter {
    * 候補が1つで mark を外していなければ、確かめずにそれを使う。そうでなければ読み直して、
    * 1. 元の block と一致する候補（mark を外さない候補 → 外した候補の順）、
    * 2. 見える文字と inline node が保たれる候補（最後に変更前と同じ書き方も試す）、
-   * 3. どれもなければ、変更前と同じ書き方
+   * 3. どれもなければ、変更前と同じ書き方（それで装飾が文字になるときだけ、装飾が保たれる候補）
    * の順に使う。変更前に往復できた場面は、変更前と同じ文字列が 1. の候補に入るので壊れない。
    */
   private chooseBlockMode(child: PMNode, traits: InlineMarkTraits): BlockChoice {
@@ -608,7 +704,15 @@ class MarkdownWriter {
     for (const candidate of candidates) {
       if (docMatchesSignatures(parsed.get(candidate) ?? null, signatures)) return { mode: candidate.mode, exact: false }
     }
-    return { mode: legacyMode, exact: false }
+    // MARK-EDGE-SPACE1: 読み直すと必ず消える物（段落の終わりの改行・空の段落など）が block にあると、どの候補もここまでで
+    // 一致しない。変更前と同じ書き方で装飾が保たれるならそれを、保たれない（`**字 **` が文字になる）なら、保たれる候補を使う。
+    const keepsMarks = (candidate: Candidate): boolean => {
+      const doc = parsed.get(candidate)
+      return !!doc && markedTextSignature(doc, true) === markedTextSignature(candidate.block.node, true) && !addsBlockType(doc, child)
+    }
+    const legacyLike = candidates.find((candidate) => candidate.block.text === legacyBlock.text)
+    const kept = legacyLike && keepsMarks(legacyLike) ? undefined : candidates.find(keepsMarks)
+    return { mode: kept?.mode ?? legacyMode, exact: false }
   }
 
   /**
@@ -616,7 +720,7 @@ class MarkdownWriter {
    * 端の空白から mark を外した（N1 の後の）block も返す。
    */
   private renderStandalone(node: PMNode, mode: BlockMode): RenderedBlock {
-    const writer = new MarkdownWriter(this.lineBreakPolicy, this.options)
+    const writer = new MarkdownWriter(this.lineBreakPolicy, this.options, this.forLineReading)
     writer.stripMode = mode.stripMode
     writer.layoutStyle = mode.layoutStyle
     writer.protectBackslashes = this.protectBackslashes
@@ -643,8 +747,8 @@ class MarkdownWriter {
   /** 入れ子の writer（引用・リスト・directive）へ、いまの N1 の指定を引き継ぐ。 */
   private nestedWriter(withOptions: boolean): MarkdownWriter {
     const writer = withOptions
-      ? new MarkdownWriter(this.lineBreakPolicy, this.options)
-      : new MarkdownWriter(this.lineBreakPolicy)
+      ? new MarkdownWriter(this.lineBreakPolicy, this.options, this.forLineReading)
+      : new MarkdownWriter(this.lineBreakPolicy, undefined, this.forLineReading)
     writer.stripMode = this.stripMode
     writer.layoutStyle = this.layoutStyle
     writer.layoutContext = this.layoutContext
@@ -652,6 +756,7 @@ class MarkdownWriter {
     writer.decideBackslashes = this.decideBackslashes
     writer.backslashContext = this.backslashContext
     writer.insideBlockquote = this.insideBlockquote
+    writer.breakReadsBackslash = this.breakReadsBackslash
     return writer
   }
 
@@ -660,8 +765,11 @@ class MarkdownWriter {
    * 付ける: リストのまとまりが、何も無い行で切れる（項目もコードもそこで終わり、閉じの fence が新しい開きになる）ため。
    */
   private indentCodeLine(line: string, prefix: string): string {
-    if (line.length > 0) return prefix + line
-    return this.lineBreakPolicy === 'obsidian-paragraph' && !this.insideBlockquote ? prefix : line
+    return line.length > 0 ? prefix + line : this.blankLineInListItem(prefix)
+  }
+
+  private blankLineInListItem(prefix: string): string {
+    return (this.forLineReading || this.lineBreakPolicy === 'obsidian-paragraph') && !this.insideBlockquote ? prefix : ''
   }
 
   private appendObsidianSeparator(nextBlock: PMNode): void {
@@ -687,10 +795,6 @@ class MarkdownWriter {
       ),
       (suffix) => this.output.endsWith(suffix),
     )
-  }
-
-  private inlineLineBreakToken(): string {
-    return this.lineBreakPolicy === 'commonmark-strict' ? '  \n' : '\n'
   }
 
   private shouldPreserveEmptyParagraph(children: PMNode[], index: number): boolean {
@@ -731,11 +835,6 @@ class MarkdownWriter {
       return child
     }
     return null
-  }
-  private normalizeInlineText(text: string): string {
-    if (this.lineBreakPolicy !== 'commonmark-strict') return text
-    // commonmark-strict save: normalize paragraph-internal line breaks as hard breaks.
-    return text.replace(/\n/g, this.inlineLineBreakToken())
   }
 
   private ensureBlockSeparator(): void {
@@ -878,6 +977,7 @@ class MarkdownWriter {
 
     const innerWriter = this.nestedWriter(true)
     innerWriter.insideBlockquote = true
+    innerWriter.breakReadsBackslash = true
     innerWriter.serializeBlockquoteChildren(children)
     const inner = innerWriter.output
 
@@ -981,8 +1081,10 @@ class MarkdownWriter {
         if (skipEmptyHead && childIndex === 0) return
         if (first) {
           const writer = this.nestedWriter(false)
+          writer.breakReadsBackslash = true
           writer.serializeBlock(child, '')
-          const childOutput = writer.output.trimStart()
+          // 全角の空白は本文の文字なので、項目の先頭でも消さない。
+          const childOutput = writer.output.replace(/^[ \t\n]+/, '')
           // 先頭の子が複数行 (fence・引用等) のとき、2行目以降は contPrefix で
           // 字下げする。列頭に出すと close fence や引用行が項目から外れる (A6)。
           // 段落テキストの継続行は lazy 継続で戻るため原文どおり列頭に置く。
@@ -1001,8 +1103,13 @@ class MarkdownWriter {
           }
           first = false
         } else {
+          if (needsBlankLineInListItem(itemKids[childIndex - 1], child, HTML_BLOCK_LINE_RULES)) {
+            if (!this.output.endsWith('\n')) this.output += '\n'
+            this.output += this.blankLineInListItem(contPrefix)
+          }
           this.output += '\n'
           const writer = this.nestedWriter(false)
+          writer.breakReadsBackslash = true
           writer.serializeBlock(child, contPrefix)
           this.output += writer.output
         }
@@ -1060,7 +1167,13 @@ class MarkdownWriter {
       groupChildren = []
     }
 
-    node.forEach((child) => {
+    node.forEach((child, _offset, index) => {
+      if (child.type.name === HARD_BREAK_NODE_NAME) {
+        flushGroup()
+        this.writeLineBreak(result, node, index)
+        adjustedChildren.push(child)
+        return
+      }
       const encoded = encodeInlineChild(child)
       const separator = this.inlineSeparatorText(child, encoded, protectBackslashes)
       if (separator !== null) {
@@ -1090,9 +1203,14 @@ class MarkdownWriter {
     return text
   }
 
+  private writeLineBreak(result: MarkdownSaveInlineWriter, parent: PMNode, index: number): void {
+    const readsBackslash = this.breakReadsBackslash && hasContentAfterBreak(parent, index)
+    result.lineBreak(writeHardBreak(parent, index, readsBackslash), readsBackslash)
+  }
+
   /**
-   * 装飾を閉じて区切る inline node（画像・付箋・inline HTML・hardBreak、符号化できない node）が
-   * 書く文字。装飾の対象（text・ルビ・縦中横）なら null。
+   * 装飾を閉じて区切る inline node（画像・付箋・inline HTML、符号化できない node）が書く文字。
+   * 装飾の対象（text・ルビ・縦中横）なら null。改行（hardBreak）は `writeLineBreak` が書く。
    */
   private inlineSeparatorText(child: PMNode, encoded: string | null, protectBackslashes: boolean): string | null {
     switch (child.type.name) {
@@ -1112,8 +1230,6 @@ class MarkdownWriter {
         return formatNoteAnchorComment((child.attrs.id as string) ?? '')
       case 'html_inline_atom':
         return (child.attrs.raw as string) ?? ''
-      case 'hardBreak':
-        return this.inlineLineBreakToken()
       default:
         if (child.isText) return null
         return encoded === null ? child.textContent : null
@@ -1123,13 +1239,17 @@ class MarkdownWriter {
   /** 装飾（mark）が1つもない段落・見出しの inline。配置の計算を通さず、変更前と同じ書き方で書く。 */
   private serializeUnmarkedInline(node: PMNode, protectBackslashes: boolean): string {
     const result = new MarkdownSaveInlineWriter(protectBackslashes)
-    node.forEach((child) => {
+    node.forEach((child, _offset, index) => {
+      if (child.type.name === HARD_BREAK_NODE_NAME) {
+        this.writeLineBreak(result, node, index)
+        return
+      }
       const encoded = encodeInlineChild(child)
       const separator = this.inlineSeparatorText(child, encoded, protectBackslashes)
       if (separator !== null) {
         result.raw(separator, protectBackslashes && child.type.name === 'nyoze_image' ? this.inlineSeparatorText(child, encoded, false)! : separator)
       } else if (child.isText) {
-        result.text(this.normalizeInlineText(child.text ?? ''))
+        result.text(child.text ?? '')
       } else {
         // ルビ・縦中横にも、見える backslash の同じ規則を当てる。
         result.text(encodeAozoraInlineNode(child, result.precedingText) ?? '')
@@ -1157,11 +1277,10 @@ class MarkdownWriter {
       return
     }
     if (segment.code) {
-      result.raw(formatCodeSpan(this.normalizeInlineText(segment.text)))
+      result.raw(formatCodeSpan(segment.text))
       return
     }
-    const writePlain = (chunk: string): string => {
-      const text = this.normalizeInlineText(chunk)
+    const writePlain = (text: string): string => {
       if (segment.link !== null && !result.protectBackslashes) result.raw(escapeMarkdownBracketText(text))
       else result.text(text, segment.link !== null ? SAVE_BRACKET_ESCAPES : undefined, segment.link !== null)
       return ''

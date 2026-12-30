@@ -190,6 +190,10 @@ interface Window {
           | 'canceled'
         errorMessage?: string
       }>
+      actOnExportedFile: (request: {
+        action: import('../src/ui/utils/exportedFileKinds').ExportedFileAction
+        filePath: string
+      }) => Promise<import('../src/ui/utils/exportedFileKinds').ExportedFileActionResult>
       exportAozoraText: (
         payload: import('./singleDocumentTextExportPayload').SingleDocumentTextExportPayload<
           import('../src/editor-core/export/singleDocumentTextExport').SingleDocumentAozoraOptions
@@ -271,6 +275,8 @@ interface Window {
     settings: {
       read: () => Promise<Record<string, unknown> | null>
       write: (data: Record<string, unknown>) => Promise<boolean>
+      /** SETTINGS-PATCH1: 変えた項目だけを送る（最新の全体は main が持つ）。 */
+      patch: (data: Record<string, unknown>) => Promise<boolean>
     }
     /** DIAG-LOG1: 診断ログ（main が許可の一覧で確かめる。編集の窓からだけ受ける）。 */
     recovery: {
@@ -311,6 +317,8 @@ interface Window {
        * Application menu → renderer command.
        * P2-G1b で追加した Edit 系は `menu:edit-undo` / `menu:edit-redo` /
        * `menu:edit-select-all` の固定 3 channel のみ（汎用 command IPC は設けない）。
+       * LINE-END-SPACES1 の `menu:add-line-end-spaces` / `menu:remove-line-end-spaces` は `useLineEndSpacesCommand` が受ける。
+       * EDIT-MARKS1 の `menu:toggle-edit-marks` は `useEditMarks` が受ける。
        * 受信側は `isEditMenuChannel` / `editMenuChannelToOperation` で絞り込む。
        */
       onMenuCommand: (callback: (command: string) => void) => () => void

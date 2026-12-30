@@ -1,5 +1,5 @@
 {
-  "version": "0.6.0-beta.1",
-  "releaseUrl": "https://github.com/cat-left-paw/nyoze/releases/tag/v0.6.0-beta.1",
-  "notes": "Export to PDF and EPUB with a page preview; recovery copies of unsaved text; optional automatic saving; manuscript page count; macOS 13 or later is required"
+  "version": "0.6.1-beta.1",
+  "releaseUrl": "https://github.com/cat-left-paw/nyoze/releases/tag/v0.6.1-beta.1",
+  "notes": "Fixes for saving lists, settings, renaming and text exports; the Microsoft Store version keeps its data in its own location; formatting marks; commands for line-end spaces; formatting without selecting text"
 }

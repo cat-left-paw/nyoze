@@ -91,7 +91,8 @@ export function createBasicCommandsController({
 
   function execute(command: ToggleMarkCommand): void {
     if (getIsComposing()) return
-    if (selectionTouchesNoteAnchor(editor.state)) return
+    // CARET-MARKS1: 範囲が無ければ、次に打つ字の装飾だけを変える（付箋のマーカーには触れない）。
+    if (!editor.state.selection.empty && selectionTouchesNoteAnchor(editor.state)) return
     // Bold/Italic/Strike は TipTap の toggle* を維持する（range で部分 mark があるとき
     // 全体付与）。ProseMirror 標準 toggleMark へ置き換えないこと（P2-D2 レビュー）。
     // slot の collapsed storedMarks 切替は `runEditorMarkToggleCommand` 側。
@@ -105,7 +106,7 @@ export function createBasicCommandsController({
 
   function toggleInlineCode(): void {
     if (getIsComposing()) return
-    if (selectionTouchesNoteAnchor(editor.state)) return
+    if (!editor.state.selection.empty && selectionTouchesNoteAnchor(editor.state)) return
     editor.chain().focus().toggleCode().run()
     pushLog('command', 'toggle-inline-code')
   }

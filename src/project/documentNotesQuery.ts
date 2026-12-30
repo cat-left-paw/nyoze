@@ -10,7 +10,7 @@ const UNTITLED_NOTE_LABEL = '（無題）'
 const DERIVED_TITLE_MAX_CHARS = 48
 
 /** 一覧表示用タイトル。title が無ければ本文先頭行から短く作る。 */
-export function deriveNoteDisplayTitle(note: Pick<NyozeNote, 'title' | 'text'>): string {
+export function deriveNoteDisplayTitle(note: Pick<NyozeNote, 'title' | 'text'>, untitledLabel: string = UNTITLED_NOTE_LABEL): string {
   const trimmedTitle = note.title?.trim() ?? ''
   if (trimmedTitle.length > 0) return trimmedTitle
 
@@ -20,7 +20,7 @@ export function deriveNoteDisplayTitle(note: Pick<NyozeNote, 'title' | 'text'>):
       .map((line) => line.trim())
       .find((line) => line.length > 0) ?? ''
 
-  if (firstLine.length === 0) return UNTITLED_NOTE_LABEL
+  if (firstLine.length === 0) return untitledLabel
   if (firstLine.length <= DERIVED_TITLE_MAX_CHARS) return firstLine
   return `${firstLine.slice(0, DERIVED_TITLE_MAX_CHARS)}…`
 }

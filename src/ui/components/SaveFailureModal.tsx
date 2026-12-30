@@ -1,6 +1,8 @@
 import { useRef } from 'react'
 import type { SaveErrorKind } from '../utils/externalEditConflict'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import type { UiTextKey } from '../i18n/uiText'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 /**
  * R3.5-2: Save 失敗時にユーザーへ対処方法を問うモーダル。
@@ -23,31 +25,23 @@ type SaveFailureModalProps = {
   onAction: (action: SaveFailureAction) => void
 }
 
-function defaultMessageForKind(kind: SaveErrorKind): string {
-  switch (kind) {
-    case 'disk-full':
-      return 'ディスクの空き容量が不足しています。'
-    case 'permission':
-      return 'ファイルに書き込む権限がありません。'
-    case 'parent-missing':
-      return '保存先のフォルダが見つかりません。'
-    case 'validation':
-      return '保存先の情報が不正です。'
-    case 'canceled':
-      return '保存がキャンセルされました。'
-    case 'write-failed':
-    default:
-      return 'ファイルの保存に失敗しました。'
-  }
+const DEFAULT_MESSAGE_KEYS: Record<SaveErrorKind, UiTextKey> = {
+  'disk-full': 'saveError.diskFull',
+  permission: 'saveError.permission',
+  'parent-missing': 'saveError.parentMissing',
+  validation: 'saveError.invalidTarget',
+  canceled: 'saveFailure.canceled',
+  'write-failed': 'saveError.writeFailed',
 }
 
 export function SaveFailureModal({ info, onAction }: SaveFailureModalProps) {
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, info !== null)
 
   if (!info) return null
 
-  const message = info.errorMessage?.trim() || defaultMessageForKind(info.errorKind)
+  const message = info.errorMessage?.trim() || t(DEFAULT_MESSAGE_KEYS[info.errorKind] ?? 'saveError.writeFailed', 'helper')
   const pathHint = info.filePath ? info.filePath : info.tabTitle
 
   return (
@@ -56,20 +50,20 @@ export function SaveFailureModal({ info, onAction }: SaveFailureModalProps) {
         className='save-failure-dialog'
         onClick={(event) => event.stopPropagation()}
       >
-        <div className='prompt-title'>保存に失敗しました</div>
+        <div className='prompt-title'>{t('saveFailure.title')}</div>
         <p className='save-failure-message'>{message}</p>
         <p className='save-failure-path' title={pathHint}>
           {pathHint}
         </p>
         <div className='prompt-buttons'>
           <button type='button' onClick={() => onAction('cancel')}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='button' onClick={() => onAction('saveAs')}>
-            名前を付けて保存
+            {t('saveFailure.saveAs')}
           </button>
           <button type='button' className='danger' onClick={() => onAction('retry')}>
-            再試行
+            {t('saveFailure.retry')}
           </button>
         </div>
       </section>

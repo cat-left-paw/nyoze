@@ -8,13 +8,13 @@ import type { PublicationPackageOptions } from "../src/editor-core/export/public
 import type { WebBookAutoTcySnapshot } from "../src/editor-core/export/webBookAutoTcySnapshot";
 import { BUILTIN_BLOCK_STYLE_DEFINITIONS } from "../src/editor-core/style/blockStyleDefinitions";
 import { resolveBoundedDocumentPath, sanitizeBookExportNameSegment } from "./bookExportOperation";
-import type { EpubExportOptions } from "./epubExportOptions";
+import type { EpubExportOptions, EpubOnlyOptionKey } from "./epubExportOptions";
 import type { ProjectIpcBoundary } from "./projectIpc";
 import { resolveProjectRootWithFs } from "./projectStore";
 import type { ResolveWebBookAssetOriginContext } from "./webBookAssetResolution";
 
 /** 出力パッケージへ渡す HTML の設定（EPUB・PDF で共通の項目。組版の設定と、形式だけの項目は除く）。 */
-export type PublicationHtmlOptions = Omit<EpubExportOptions, "blankPageMode" | "hangingPunctuation" | "lineBreak">;
+export type PublicationHtmlOptions = Omit<EpubExportOptions, EpubOnlyOptionKey | "hangingPunctuation" | "lineBreak">;
 
 /** 出力の設定 → 出力パッケージの設定。 */
 export function toPublicationPackageOptions(

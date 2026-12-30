@@ -11,21 +11,13 @@ import {
 } from '../../project/noteTags'
 import type { NyozeNotesStore } from '../../project/noteStore'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
-import {
-  NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE,
-  NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE,
-  NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE,
-  NOTE_ANCHOR_UNSAVED_FILE_MESSAGE,
-} from './noteAnchorInsertController'
 import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * Project 単位の付箋タグスロット編集。
  * notes.json の stickyNoteTags のみ更新し、本文 Markdown / marker には触れない。
  */
-
-export const NOTE_TAG_SLOTS_WRITE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を保存できませんでした。付箋タグは変更していません。'
 
 export type NoteTagSlotsDeps = {
   getActiveFilePath: () => string | null
@@ -56,32 +48,32 @@ export type NoteTagManagerSaveResult =
 export function tagManagerValidationMessage(error: TagManagerError): string {
   switch (error.kind) {
     case 'duplicate-label':
-      return `同じ名前のタグが既にあります: ${error.label}`
+      return currentUiMessage('noteTagError.duplicate', { name: error.label })
     case 'empty-label':
-      return 'タグ名を入力してください。'
+      return currentUiMessage('noteTagError.empty')
     case 'label-too-long':
-      return `タグ名は ${STICKY_NOTE_TAG_LABEL_MAX_LENGTH} 文字以内にしてください。`
+      return currentUiMessage('noteTagError.tooLong', { max: STICKY_NOTE_TAG_LABEL_MAX_LENGTH })
     case 'max-tags':
-      return 'タグは最大6件まで登録できます。'
+      return currentUiMessage('noteTagError.tooMany')
     case 'tag-not-found':
-      return 'タグが見つかりませんでした。'
+      return currentUiMessage('noteTagError.notFound')
     default:
-      return 'タグを保存できませんでした。'
+      return currentUiMessage('noteTagError.saveFailed')
   }
 }
 
 export function tagSlotValidationMessage(error: TagSlotValidationError): string {
   switch (error.kind) {
     case 'duplicate-label':
-      return `同じ名前のタグが既にあります: ${error.label}`
+      return currentUiMessage('noteTagError.duplicate', { name: error.label })
     case 'in-use':
-      return '付箋で使用中のタグは空にできません。'
+      return currentUiMessage('noteTagError.inUse')
     case 'label-too-long':
-      return `タグ名は ${STICKY_NOTE_TAG_LABEL_MAX_LENGTH} 文字以内にしてください。`
+      return currentUiMessage('noteTagError.tooLong', { max: STICKY_NOTE_TAG_LABEL_MAX_LENGTH })
     case 'invalid-slots':
-      return 'タグスロットの数が不正です。'
+      return currentUiMessage('noteTagError.invalidSlots')
     default:
-      return 'タグを保存できませんでした。'
+      return currentUiMessage('noteTagError.saveFailed')
   }
 }
 
@@ -98,7 +90,7 @@ export async function prepareNoteTagSlotsSave(
   deps: NoteTagSlotsDeps,
 ): Promise<NoteTagSlotsPrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -106,21 +98,21 @@ export async function prepareNoteTagSlotsSave(
   }
   const activeFilePath = deps.getActiveFilePath()
   if (!activeFilePath) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_UNSAVED_FILE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unsavedFile') }
   }
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -135,17 +127,17 @@ export async function commitNoteTagSlotsSave(
 ): Promise<NoteTagSlotsCommitResult> {
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(options.activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   const applied = buildTagSlotsStore(notes.store, options.drafts)
@@ -155,7 +147,7 @@ export async function commitNoteTagSlotsSave(
 
   const written = await bridge.writeNotes(options.activeFilePath, applied.store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_TAG_SLOTS_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.tagWriteError') }
   }
 
   return { kind: 'saved' }
@@ -175,17 +167,17 @@ async function commitNoteTagMutation(
 ): Promise<NoteTagManagerCommitResult> {
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(options.activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   const applied = options.apply(notes.store)
@@ -195,7 +187,7 @@ async function commitNoteTagMutation(
 
   const written = await bridge.writeNotes(options.activeFilePath, applied.store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_TAG_SLOTS_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.tagWriteError') }
   }
 
   return { kind: 'saved' }

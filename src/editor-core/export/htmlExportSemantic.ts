@@ -1632,8 +1632,8 @@ export type HtmlSemanticPolicy = {
    */
   autoTcy?: WebBookAutoTcySnapshot | null
   /**
-   * PUBLICATION-EXPORT-S4b: 変換が自分で書く文言。`'publication'` だけが読む（本の言語で決める。EPUB の
-   * `epubLabels.ts`）。`'web-book'`・`'standalone'` は渡されても使わず、出力は変わらない。
+   * PUBLICATION-EXPORT-S4b: 変換が自分で書く文言。`'publication'` が読む（本の言語で決める。EPUB の `epubLabels.ts`）。
+   * `'web-book'` は目次の見出しだけを読む（WEB-BOOK-LANGUAGE1）。`'standalone'` は渡されても使わず、出力は変わらない。
    */
   labels?: HtmlSemanticLabels
   /**
@@ -1759,8 +1759,10 @@ export function buildHtmlSemanticMainContent(
   const tableOfContentsMaxLevel = resolveTableOfContentsMaxLevel(options?.tableOfContentsMaxLevel)
   const syntax = policy.syntax ?? 'html'
   const isPublication = policy.variant === 'publication'
-  // 文言を外から受けるのは 'publication' だけ（Web Book の出力を変えない）。
-  const labels = isPublication ? policy.labels : undefined
+  // 文言を外から受けるのは 'publication' と、Web Book の目次の見出し（WEB-BOOK-LANGUAGE1。日本語でない本の時だけ渡る）。
+  const labels: HtmlSemanticLabels | undefined = isPublication
+    ? policy.labels
+    : policy.variant === 'web-book' ? { tableOfContentsTitle: policy.labels?.tableOfContentsTitle } : undefined
 
   let headingIds: Map<PMNode, string> | null = null
   let tocEntries: TocEntry[] = []

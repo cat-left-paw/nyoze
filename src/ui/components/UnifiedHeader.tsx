@@ -385,7 +385,7 @@ export function UnifiedHeader({
   })
   const plainFormattingBlocked = plainModeKind !== null
   const plainFormattingTooltip = plainModeKind
-    ? getPlainFormattingUnavailableMessage(plainModeKind)
+    ? getPlainFormattingUnavailableMessage(plainModeKind, uiLanguageMode)
     : ''
 
   useEffect(() => {
@@ -756,6 +756,7 @@ export function UnifiedHeader({
         plainModeKind,
         baseDisabled,
         defaultTooltip: tooltip,
+        uiLanguageMode,
       })
       return {
         disabled: state.disabled,
@@ -764,7 +765,7 @@ export function UnifiedHeader({
         title: state.title,
       }
     },
-    [plainModeKind],
+    [plainModeKind, uiLanguageMode],
   )
 
   return (

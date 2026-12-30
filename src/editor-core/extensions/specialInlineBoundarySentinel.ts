@@ -2,6 +2,7 @@ import { Extension } from '@tiptap/core'
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import { heldCaretMarks } from '../features/caretMarks'
 import {
   classifySpecialInlineStoredMarksState,
   emitSpecialInlineSentinelDecisionDiag,
@@ -692,7 +693,9 @@ function transferBoundarySentinelFromEvent(
     const sentinelCanonicalBeforeReset = diagEnabled
       ? isSentinelCanonicalForDiag(sentinel)
       : null
-    const textNode = view.state.schema.text(payload)
+    // CARET-MARKS1: 続けている装飾があれば、ルビ・縦中横の直後に入れる字にも付ける。
+    const heldMarks = heldCaretMarks(view.state)
+    const textNode = view.state.schema.text(payload, heldMarks)
     resetBoundarySentinel(sentinel)
 
     const tr = view.state.tr.replaceWith(insertPos, insertPos, textNode)
@@ -702,7 +705,7 @@ function transferBoundarySentinelFromEvent(
       retained === undefined || (!diagCtx.keepUserCaret && closestBoundarySentinel(target) === sentinel)
     if (movesCaret) {
       tr.setSelection(TextSelection.create(tr.doc, insertedTo))
-        .setStoredMarks([])
+        .setStoredMarks(heldMarks)
         .scrollIntoView()
     }
     view.dispatch(tr)

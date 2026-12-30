@@ -1,3 +1,4 @@
+import { readEditorMarkText } from '../editorMarkText'
 import { Node } from '@tiptap/core'
 
 /** Tabler Icons: message-exclamation (static SVG paths, MIT) */
@@ -83,11 +84,11 @@ export const NoteAnchor = Node.create({
       {
         class: 'note-anchor',
         'data-note-anchor-id': id,
-        // hover preview の足場。今は既定文言「付箋」。将来 notes.json 由来の
+        // hover preview の足場。既定文言「付箋」（表示の言語に合わせる）。将来 notes.json 由来の
         // title/text を NodeView / plugin が差し込めるよう optional attr にする。
-        'data-note-anchor-preview': '付箋',
+        'data-note-anchor-preview': readEditorMarkText().note,
         contenteditable: 'false',
-        'aria-label': '付箋',
+        'aria-label': readEditorMarkText().note,
       },
       // Tabler message-exclamation 相当の静的 SVG marker。テキスト/絵文字は持たない。
       ['span', { class: 'note-anchor-marker', 'aria-hidden': 'true' }, renderNoteAnchorMarkerSvgSpec()],

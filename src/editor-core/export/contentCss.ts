@@ -89,6 +89,11 @@ function buildStrictParagraphCss(
   ].join('\n')
 }
 
+/** EPUB の CSS（`target: 'reflow'`）に、本文か見出しの書体（明朝・ゴシック）が書かれるか。登録したフォントだけなら false。 */
+export function reflowCssSpecifiesFonts({ bodyFont, headingFont }: PublicationTypography = DEFAULT_PUBLICATION_TYPOGRAPHY): boolean {
+  return [bodyFont, headingFont].some((font) => epubGenericFontFamily(font.kind) !== undefined)
+}
+
 /**
  * 本文の共通規則。Web Book 専用の body 属性による上書きと自動縦中横は screen に限る。
  * paged / reflow の書体・方向・自動縦中横の設定は各出力の殻が所有する。

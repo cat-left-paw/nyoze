@@ -4,6 +4,7 @@ import { normalizeForCompare } from "../hooks/useFileExplorer";
 import type { FileExplorerRole } from "../../project/fileExplorerRoles";
 import { ProjectRoleIcon } from "./projectRoleIcons";
 import { useEditorTabDrag } from "../hooks/useEditorTabDrag";
+import { useCurrentUiText } from "../i18n/useCurrentUiText";
 import { resolveDropEdge, type TabReorderRequest } from "../utils/tabReorder";
 
 export type EditorTabStripProps = {
@@ -42,6 +43,7 @@ export function EditorTabStrip({
   tabLimitReached,
   editorTabActionsSlot,
 }: EditorTabStripProps) {
+  const t = useCurrentUiText();
   const drag = useEditorTabDrag(onReorderTab);
   return (
     <div className="editor-tab-strip">
@@ -84,7 +86,7 @@ export function EditorTabStrip({
                     e.stopPropagation();
                     onCloseTab(tab.id);
                   }}
-                  title="タブを閉じる"
+                  title={t("tabs.close")}
                 >
                   ×
                 </span>
@@ -97,7 +99,7 @@ export function EditorTabStrip({
           type="button"
           onClick={onAddTab}
           disabled={tabLimitReached}
-          title={tabLimitReached ? "タブ数の上限に達しています" : "新しいタブ"}
+          title={tabLimitReached ? t("tabs.limitReached") : t("tabs.new")}
         >
           +
         </button>

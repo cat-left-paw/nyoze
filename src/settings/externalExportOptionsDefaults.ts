@@ -13,6 +13,14 @@ import {
 import {
   DEFAULT_EPUB_BLANK_PAGE_MODE, isEpubBlankPageMode, type EpubBlankPageMode,
 } from '../editor-core/export/epubBlankPageMode'
+import {
+  DEFAULT_EPUB_BODY_FONT,
+  DEFAULT_EPUB_HEADING_FONT,
+  isEpubBodyFont,
+  isEpubHeadingFont,
+  type EpubBodyFont,
+  type EpubHeadingFont,
+} from '../editor-core/export/epubFonts'
 import { DEFAULT_WEB_BOOK_OUTPUT_PROFILE, type WebBookOutputProfile } from '../editor-core/export/webBookAssetPlan'
 import {
   DEFAULT_PDF_RUBY_OVERHANG,
@@ -117,6 +125,9 @@ export type ExternalExportOptionsSelection = CommonExternalExportOptionsSelectio
   /** Web Book only. Stored independently in document.webBook / book.webBook slots. */
   webBookOutputProfile: WebBookOutputProfile
   epubBlankPageMode: EpubBlankPageMode
+  /** SMALL-FIXES2: EPUB だけ。本文・見出しの書体（既定は表示設定に合わせる）。 */
+  epubBodyFont: EpubBodyFont
+  epubHeadingFont: EpubHeadingFont
   insertPageBreakBetweenChapters: boolean
   includeDocumentInfo: boolean
   includeTableOfContents: boolean
@@ -226,6 +237,8 @@ export type ExternalExportOptionsSelection = CommonExternalExportOptionsSelectio
 export const DEFAULT_EXTERNAL_EXPORT_OPTIONS_SELECTION: ExternalExportOptionsSelection = {
   webBookOutputProfile: DEFAULT_WEB_BOOK_OUTPUT_PROFILE,
   epubBlankPageMode: DEFAULT_EPUB_BLANK_PAGE_MODE,
+  epubBodyFont: DEFAULT_EPUB_BODY_FONT,
+  epubHeadingFont: DEFAULT_EPUB_HEADING_FONT,
   pageBreak: true,
   pageBreakBeforeHeading: false,
   pageBreakBeforeHeadingMaxLevel: 1,
@@ -273,6 +286,8 @@ export const DEFAULT_EXTERNAL_EXPORT_OPTIONS_SELECTION: ExternalExportOptionsSel
   pdfManuscriptRunningHeadOnChapterStart: DEFAULT_PAGED_MANUSCRIPT_FURNITURE.runningHeadOnChapterStart,
 }
 
+/** EPUB だけの項目（ほかの形式の枠には保存しない）。 */
+const EPUB_ONLY_FIELDS = ['epubBlankPageMode', 'epubBodyFont', 'epubHeadingFont'] as const
 /** PDF・EPUB の組版の設定（`pdf` / `epub` の slot にだけ保存する）。 */
 const PUBLICATION_TYPESETTING_FIELDS = ['publicationHangingPunctuation', 'publicationLineBreak'] as const
 /** PDF だけの項目（`pdf` の slot にだけ保存する）。 */
@@ -376,6 +391,8 @@ export function normalizeExternalExportOptionsSelection(
   if (!isPlainObject(raw)) return base
 
   if (isEpubBlankPageMode(raw.epubBlankPageMode)) base.epubBlankPageMode = raw.epubBlankPageMode
+  if (isEpubBodyFont(raw.epubBodyFont)) base.epubBodyFont = raw.epubBodyFont
+  if (isEpubHeadingFont(raw.epubHeadingFont)) base.epubHeadingFont = raw.epubHeadingFont
 
   const pageBreak = readBoolean(raw, 'pageBreak')
   if (pageBreak !== undefined) base.pageBreak = pageBreak
@@ -548,11 +565,9 @@ function normalizeFormatStore(raw: unknown): ExternalExportOptionsDefaultsFormat
     if (format === 'epub') {
       out[format] = omitFields(normalized, PDF_ONLY_FIELDS)
     } else if (format === 'pdf') {
-      out[format] = omitFields(normalized, ['epubBlankPageMode', 'webBookOutputProfile'])
+      out[format] = omitFields(normalized, [...EPUB_ONLY_FIELDS, 'webBookOutputProfile'])
     } else {
-      const { epubBlankPageMode: ignored, ...withoutEpubOnly } = normalized
-      void ignored
-      out[format] = omitFields(withoutEpubOnly, [...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
+      out[format] = omitFields(normalized, [...EPUB_ONLY_FIELDS, ...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
     }
   }
   return Object.keys(out).length > 0 ? out : undefined
@@ -606,14 +621,11 @@ export function setExternalExportOptionsDefault(
   } else if (format === 'pdf') {
     // PUBLICATION-EXPORT-S5b: PDF は EPUB と同じ共通の項目と組版の設定、PDF だけの項目を持つ。出力の形と白紙の
     // ページの出し方は持たない。
-    stored = omitFields(normalized, ['webBookOutputProfile', 'epubBlankPageMode'])
+    stored = omitFields(normalized, ['webBookOutputProfile', ...EPUB_ONLY_FIELDS])
   } else if (format === 'webBook') {
-    const { epubBlankPageMode: ignored, ...withoutEpubOnly } = normalized
-    void ignored
-    stored = omitFields(withoutEpubOnly, [...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
+    stored = omitFields(normalized, [...EPUB_ONLY_FIELDS, ...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
   } else {
     const {
-      epubBlankPageMode: _ignoredEpubBlankPageMode,
       breakAfterDocumentInfo: _ignoredBreakAfterDocumentInfo,
       documentInfoTitlePage: _ignoredDocumentInfoTitlePage,
       documentInfoTitlePageWritingMode: _ignoredDocumentInfoTitlePageWritingMode,
@@ -621,13 +633,12 @@ export function setExternalExportOptionsDefault(
       webBookOutputProfile: _ignoredWebBookOutputProfile,
       ...withoutWebBookOnly
     } = normalized
-    void _ignoredEpubBlankPageMode
     void _ignoredBreakAfterDocumentInfo
     void _ignoredDocumentInfoTitlePage
     void _ignoredDocumentInfoTitlePageWritingMode
     void _ignoredDocumentInfoTitlePageLayout
     void _ignoredWebBookOutputProfile
-    stored = omitFields(withoutWebBookOnly, [...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
+    stored = omitFields(withoutWebBookOnly, [...EPUB_ONLY_FIELDS, ...PUBLICATION_TYPESETTING_FIELDS, ...PDF_ONLY_FIELDS])
   }
   return {
     ...store,

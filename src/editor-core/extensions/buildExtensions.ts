@@ -10,6 +10,7 @@ import { keepInlineTextInCodeBlockRule } from './codeBlockTextGuard'
 import { HtmlInlineAtom } from '../schema/htmlInlineAtom'
 import { HtmlBlockAtom } from '../schema/htmlBlockAtom'
 import { NoteAnchor } from '../schema/noteAnchor'
+import { withHardBreakSource } from '../schema/hardBreakSource'
 import { NyozeDirectiveBlock } from '../schema/nyozeDirectiveBlock'
 import { NyozePageBreak } from '../schema/nyozePageBreak'
 import { NyozeBlankPage } from '../schema/nyozeBlankPage'
@@ -20,6 +21,7 @@ import { Underline } from '../schema/underline'
 import { SourceSpelling } from '../schema/sourceSpelling'
 import { NyozeImage } from '../schema/nyozeImage'
 import { AutoTcyDecoration } from './autoTcyDecoration'
+import { CaretMarks } from './caretMarks'
 import { HeadingFold } from './headingFold'
 import { SearchHighlight } from './searchHighlight'
 import { ReferenceDefinitionDecoration } from './referenceDefinitionDecoration'
@@ -53,6 +55,8 @@ export type BuildExtensionsOptions = {
   paragraphReparse?: ParagraphReparsePluginOptions
   /** EDITOR-SELECTION-CHARCOUNT1: 渡したときだけ、view の state の変化を知らせる plugin を editor の生成時に登録する。 */
   onViewStateUpdate?: () => void
+  /** CARET-MARKS1: 範囲を選ばずに入れた装飾が、始まった・変わった・終わった。同期で呼ぶので、受け手は state を読むだけにする。 */
+  onCaretMarksChange?: () => void
 }
 
 export function buildExtensions(options?: BuildExtensionsOptions) {
@@ -64,7 +68,7 @@ export function buildExtensions(options?: BuildExtensionsOptions) {
     // PUBLICATION-EXPORT-S1-DEPS: Tiptap の更新で子の既定に加わった、文書を変えるキー・貼り付けの動きを止める。
     StarterKit.extend({
       addExtensions() {
-        return (this.parent?.() ?? []).map(withSourceSpellingInputRuleGuard).map(keepPreUpdateTiptapBehavior)
+        return (this.parent?.() ?? []).map(withSourceSpellingInputRuleGuard).map(keepPreUpdateTiptapBehavior).map(withHardBreakSource)
       },
     }).configure({
       bold: false,
@@ -112,9 +116,14 @@ export function buildExtensions(options?: BuildExtensionsOptions) {
       addInputRules() {
         return []
       },
+      // SAVE-AS-SHORTCUT1: 既定の Mod-Shift-s は「名前を付けて保存」。取り消し線は Mod+Shift+X（useGlobalShortcuts）。
+      addKeyboardShortcuts() {
+        return {}
+      },
     }),
     // EDITOR-INPUT-RULE-INLINE-NODE1: mark の入力規則（共有の run を使う plugin）。
     InlineMarkInputRulesHost,
+    CaretMarks.configure({ onChange: options?.onCaretMarksChange ?? (() => {}) }),
     ListItem.extend({
       addAttributes() {
         return {

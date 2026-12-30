@@ -7,7 +7,7 @@ Official website: [Nyoze](https://cat-left-paw.github.io/nyoze/)
 Nyoze is an editor that lets you **write vertically as-is**.
 Published by Left Paw Studio.
 
-The current GitHub Latest release and Microsoft Store version are both `0.6.0-beta.1` (the Microsoft Store version is updated after review).
+The current GitHub Latest release and Microsoft Store version are both `0.6.1-beta.1` (the Microsoft Store version is updated after review).
 
 The renderer CPU issue found in `0.3.0-beta.1` while chapter-boundary navigation was unavailable was fixed in `0.3.0-beta.2`. Later versions include the same fix.
 
@@ -60,6 +60,7 @@ For detailed usage, see [MANUAL.md](./MANUAL.md).
 - WYSIWYG editing
 - Input method (the default dedicated input field, or the previous input method; not guaranteed on Linux)
 - Writing aids such as Typewriter scroll, edit-block highlight, current-line highlight, and a pseudo caret
+- Formatting marks (spaces, tabs, and line breaks), and commands that add or remove line-end spaces in the whole document
 - Project-based sticky notes attached to text positions, with titles, multi-line Markdown notes, resolved status, and a Notes pane
 - A Project pane with Books, Materials, multi-role filters, Markdown preview, and lightweight in-pane material editing (textarea with explicit save)
 - Book / Materials management backed by `.nyoze/books.json` (create / rename / unregister Books; register, reorder, and edit body/material `title` / `authors` / `translators`)
@@ -185,7 +186,7 @@ For supported keys, source-of-truth boundaries (standalone vs Project files), YA
 
 ## Supported Environments
 
-The official distribution targets for `0.6.0-beta.1` are listed below.
+The official distribution targets for `0.6.1-beta.1` are listed below.
 
 - macOS 13 or later:
   - DMG for Apple Silicon (`arm64`)
@@ -196,7 +197,7 @@ The official distribution targets for `0.6.0-beta.1` are listed below.
 - Linux: no official package in the current beta
 
 Windows is 64-bit (`x64`) only. 32-bit Windows is not supported in the current beta.
-On Windows, `0.6.0-beta.1` is available through Microsoft Store and as a GitHub x64 zip. Prefer the Store for normal installation; the GitHub zip remains an alternative when the Store cannot be used.
+On Windows, `0.6.1-beta.1` is available through Microsoft Store and as a GitHub x64 zip. Prefer the Store for normal installation; the GitHub zip remains an alternative when the Store cannot be used.
 
 macOS has two variants:
 
@@ -236,7 +237,7 @@ The Microsoft Store version is already available on Windows and should be the de
 - Store releases go through review, so smaller low-urgency fixes may not be published immediately and may be bundled into a larger update
 - The GitHub zip remains both as an alternative for environments where the Store cannot be used and as a path that may receive smaller beta fixes earlier than the Store version
 - The Store version can be updated from the Library screen in the Microsoft Store app
-- The Store version and the GitHub zip can coexist, but normal use should stick to one path when possible because they share the same settings
+- The Store version and the GitHub zip can coexist, but normal use should stick to one path when possible. Their settings, recovery copies, and backups are separate (up to `0.6.0-beta.1`, the Store version may keep some of them in the same folder as the zip)
 - Microsoft Store deep link: `ms-windows-store://pdp/?productid=9N52TD18DBCR`
 - Web Store URL: [Nyoze on Microsoft Store](https://apps.microsoft.com/detail/9N52TD18DBCR)
 
@@ -252,12 +253,14 @@ Notes:
 - On macOS, remove `Nyoze.app` from `Applications`
 - On Windows zip builds, deleting the extracted folder removes the app itself
 - Old installer builds (`0.1.0-beta.1` / `0.1.0-beta.2`) should be uninstalled from Windows Settings > Apps
-- In every case, settings, backups, and recovery copies are not deleted automatically
+- With the GitHub zip, the old installer builds, and macOS, settings, backups, and recovery copies are not deleted automatically
+- **Uninstalling the Microsoft Store version also deletes the settings, backups, and recovery copies in its own location.** Copy anything you want to keep first
 
 Locations for settings and backups:
 
 - macOS: `~/Library/Application Support/Nyoze/`
-- Windows: `%APPDATA%\Nyoze\`
+- Windows (zip): `%APPDATA%\Nyoze\`
+- Windows (Microsoft Store): `%LOCALAPPDATA%\Packages\LeftPawStudio.Nyoze_bsv2yhp2m4k3w\LocalCache\Roaming\Nyoze\` (up to `0.6.0-beta.1`, some files may be in `%APPDATA%\Nyoze\`)
 
 Typical contents:
 
@@ -315,7 +318,7 @@ To build the Windows `x64` zip explicitly:
 npm run package:win:x64
 ```
 
-Packages are written to `release/<version>/`. The official scope for `0.6.0-beta.1` includes macOS DMGs, the Windows zip, and Microsoft Store; no official Linux package is provided. DMGs and the zip are GitHub Release assets, while the Store AppX is submitted separately through Partner Center. `npm run package` normally builds the package for the current environment. macOS DMGs include the architecture in the file name. Windows zip output includes a folder like `Nyoze-Windows-<version>-x64/` so extracted files stay organized.
+Packages are written to `release/<version>/`. The official scope for `0.6.1-beta.1` includes macOS DMGs, the Windows zip, and Microsoft Store; no official Linux package is provided. DMGs and the zip are GitHub Release assets, while the Store AppX is submitted separately through Partner Center. `npm run package` normally builds the package for the current environment. macOS DMGs include the architecture in the file name. Windows zip output includes a folder like `Nyoze-Windows-<version>-x64/` so extracted files stay organized.
 
 - `Nyoze-Mac-<version>-arm64-Installer.dmg`
 - `Nyoze-Mac-<version>-x64-Installer.dmg`
@@ -345,7 +348,7 @@ Packages are written to `release/<version>/`. The official scope for `0.6.0-beta
 - With very large documents containing extensive ruby or similar rich inline content, the app may feel slow for a while immediately after you switch documents. How easily this occurs depends on the computer's performance and the document's content and structure
 - If performance feels heavy, first try turning ruby display OFF, using `Paragraph Plain`, or splitting the manuscript into separate files by chapter
 - In the default line-break mode, blocks you have not edited are saved with their original Markdown spelling. Edited blocks, and documents in the compatible line-break mode (`commonmark-strict`; for example, when the Document Type is `Article / Document`), may be normalized to Nyoze’s Markdown representation
-- Typical examples not fully preserved when a block is rewritten include GFM tables, reference-style links / link definitions, footnotes, definition lists, complex lists / blockquotes, code fence marker details / blank lines, and softbreak / hardbreak spelling differences
+- Typical examples not fully preserved when a block is rewritten include GFM tables, reference-style links / link definitions, footnotes, definition lists, complex lists / blockquotes, and code fence marker details / blank lines
 - `Source Mode` is not a raw-save-only path; Apply / Save still pass through Nyoze’s parser. In documents using the compatible line-break mode, unsupported constructs or spelling differences may be normalized
 - In practical beta use, UTF-8 is the only supported encoding; files that cannot be read as UTF-8 are not opened for normal editing. LF / CRLF are preserved where possible, but full mixed-EOL / BOM / multi-encoding round-trip is post-beta scope
 - This beta prioritizes stability and manuscript safety, so some flows and polish are still rough
@@ -367,7 +370,7 @@ Windows distribution policy:
 - Prefer the Microsoft Store version for normal use
 - Keep the GitHub Releases zip as an alternative distribution path when the Store is unavailable
 - Smaller beta fixes may appear in the GitHub zip earlier, while Store updates may be bundled into larger reviewed releases
-- The Store version and the GitHub zip can coexist, but they share settings. Current builds also prevent simultaneous multi-launch across them
+- The Store version and the GitHub zip can coexist, and their settings are separate (up to `0.6.0-beta.1`, the Store version may keep some of them in the same folder as the zip). Current builds also prevent simultaneous multi-launch across them
 
 ## License
 

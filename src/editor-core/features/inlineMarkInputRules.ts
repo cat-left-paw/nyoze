@@ -15,6 +15,7 @@ import {
   type Transaction,
 } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { carryCaretMarks } from './caretMarks'
 import {
   buildSourceSpellingInputTransaction,
   expandSpelledCharsToRaw,
@@ -520,7 +521,8 @@ function buildTypedSequenceTransaction(
         transaction = work.tr.insertText(character, position, end)
       }
       attempts.push(transaction)
-      work = work.apply(transaction)
+      // CARET-MARKS1: 続けている装飾は、1 文字ずつ打った時と同じく、2 文字目からも付く。
+      work = carryCaretMarks(state, work.apply(transaction))
       position = work.selection.head
       end = position
     }

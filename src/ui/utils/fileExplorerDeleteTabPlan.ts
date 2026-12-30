@@ -1,3 +1,4 @@
+import type { UiTextKey } from '../i18n/uiText'
 import { isSameOrDescendantPath } from './path'
 
 /**
@@ -77,14 +78,13 @@ export type FileExplorerDeleteTabPreflight =
   | {
       readonly ok: false
       readonly reason: FileExplorerDeleteTabBlockReason
-      readonly message: string
+      readonly messageKey: UiTextKey
     }
 
-export const DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE =
-  '開いている文書に未保存の変更があります。保存するかタブを閉じてから削除してください。'
+/** 案内の文言の key（文そのものは `uiTextRegistry.ts`。表示の言語は出す側が決める）。 */
+export const DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE_KEY: UiTextKey = 'explorer.deleteBlockedDirty'
 
-export const DELETE_BLOCKED_BY_PENDING_DOCUMENT_ACTION_MESSAGE =
-  '文書の切り替え処理が完了していないため削除できません。少し待ってからもう一度お試しください。'
+export const DELETE_BLOCKED_BY_PENDING_DOCUMENT_ACTION_MESSAGE_KEY: UiTextKey = 'explorer.deleteBlockedPending'
 
 /**
  * 削除対象 path に一致する open tab を、現在の並び順のまま返す。
@@ -138,7 +138,7 @@ export function resolveFileExplorerDeleteTabPreflight(
     return {
       ok: false,
       reason: 'document-action-pending',
-      message: DELETE_BLOCKED_BY_PENDING_DOCUMENT_ACTION_MESSAGE,
+      messageKey: DELETE_BLOCKED_BY_PENDING_DOCUMENT_ACTION_MESSAGE_KEY,
     }
   }
 
@@ -154,7 +154,7 @@ export function resolveFileExplorerDeleteTabPreflight(
       return {
         ok: false,
         reason: 'local-window-dirty',
-        message: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE,
+        messageKey: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE_KEY,
       }
     }
   }
@@ -163,7 +163,7 @@ export function resolveFileExplorerDeleteTabPreflight(
     return {
       ok: false,
       reason: 'dirty-tab',
-      message: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE,
+      messageKey: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE_KEY,
     }
   }
 
@@ -173,7 +173,7 @@ export function resolveFileExplorerDeleteTabPreflight(
     return {
       ok: false,
       reason: 'active-document-draft',
-      message: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE,
+      messageKey: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE_KEY,
     }
   }
 
@@ -220,7 +220,7 @@ export function gateFileExplorerDeleteTabPreflight(
   return {
     ok: false,
     reason: 'input-surface-pending',
-    message: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE,
+    messageKey: DELETE_BLOCKED_BY_DIRTY_TAB_MESSAGE_KEY,
   }
 }
 

@@ -30,7 +30,8 @@ export type UseSingleDocumentTextExportInput = {
   fullPlainEditActive: boolean
   paragraphPlainModeActive: boolean
   uiLanguageMode: UiLanguageMode
-  showGlobalNotice: (message: string) => void
+  /** 書き出せた知らせ（「開く」「フォルダで表示」が付く）。 */
+  showExportedFile: (message: string, filePath: string) => void
   showEditorInlineHint: (message: string) => void
   showBackupWarningIfPresent: (warning: string | undefined | null) => void
   requestSaveFailureAction: (info: SaveFailureInfo) => Promise<SaveFailureAction>
@@ -71,7 +72,7 @@ export function useSingleDocumentTextExport(format: SingleDocumentTextFormat, {
   onRecoveryOutput,
   coreRef, readTabs, readActiveTabId, readEditorDocument, flushDeferredUiSync, writingMode,
   internalDocActive, fullPlainEditActive, paragraphPlainModeActive, uiLanguageMode,
-  showGlobalNotice, showEditorInlineHint, showBackupWarningIfPresent, requestSaveFailureAction, requestExportOptions,
+  showExportedFile, showEditorInlineHint, showBackupWarningIfPresent, requestSaveFailureAction, requestExportOptions,
 }: UseSingleDocumentTextExportInput) {
   const latestWritingMode = useRef(writingMode)
   latestWritingMode.current = writingMode
@@ -138,7 +139,7 @@ export function useSingleDocumentTextExport(format: SingleDocumentTextFormat, {
       const result = await send()
       if (result.saved) {
         showBackupWarningIfPresent(result.backupWarning)
-        showGlobalNotice(getUiText(uiLanguageMode, result.warningCount > 0 ? formatSettings.successWithWarnings : formatSettings.success))
+        showExportedFile(getUiText(uiLanguageMode, result.warningCount > 0 ? formatSettings.successWithWarnings : formatSettings.success), result.filePath)
         return
       }
       if (result.errorKind === 'canceled') return
@@ -162,7 +163,7 @@ export function useSingleDocumentTextExport(format: SingleDocumentTextFormat, {
     onRecoveryOutput,
     checkExportGate, coreRef, flushDeferredUiSync, format, formatSettings, readActiveTabId, readEditorDocument,
     readTabs, requestExportOptions, requestSaveFailureAction, showBackupWarningIfPresent, showEditorInlineHint,
-    showGlobalNotice, uiLanguageMode,
+    showExportedFile, uiLanguageMode,
   ])
 
   return useMemo(() => ({ exportActiveDocument }), [exportActiveDocument])

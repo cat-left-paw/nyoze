@@ -2,7 +2,7 @@ import { Editor } from '@tiptap/core'
 import { createMarkdownVersion } from './io/markdownVersion'
 import { EditorState, Selection, type Transaction } from '@tiptap/pm/state'
 import { parseMarkdown } from './io/parseMarkdown'
-import { serializeMarkdown } from './io/serializeMarkdown'
+import { serializeMarkdown, serializeStrictForLineReading } from './io/serializeMarkdown'
 import { resolveEffectiveDocumentMarkdownOptionsForLoad } from './io/emptyParagraphPreservation'
 import {
   joinWithFrontmatter,
@@ -111,8 +111,8 @@ import { searchHighlightPluginKey } from './extensions/searchHighlight'
 import { notifyEditorAction, registerEditorActionNoticeSink, registerHeadingUnfoldSink, replaceMatchInDoc, replaceAllMatchesInDoc } from './features'
 import { serializeClipboardSliceToPlainText } from './io/clipboardSlicePlainText'
 import { AOZORA_TCY_BODY_PATTERN } from './schema/aozoraTcy'
-import { createInputSurfaceIntegration, isInputSurfacePathActive, connectLazyInputSurface, getInputSurfaceFocusPort, selectSinglePseudoCaretExternalGeometrySource, createInputSurfaceDisplayCallbacks, createParagraphReparsePort, runParagraphReparseCommand, getInputSurfaceNoticeSnapshot } from './features'
-import { createDocumentStateController, createSourcePreservationController, attachRubyOverlay } from './features'
+import { createInputSurfaceIntegration, isInputSurfacePathActive, connectLazyInputSurface, getInputSurfaceFocusPort, selectSinglePseudoCaretExternalGeometrySource, createInputSurfaceDisplayCallbacks, createParagraphReparsePort, runParagraphReparseCommand, runLineEndSpacesCommand, getInputSurfaceNoticeSnapshot } from './features'
+import { createDocumentStateController, createSourcePreservationController, attachRubyOverlay, attachEditMarks } from './features'
 
 const TCY_VALID_PATTERN = AOZORA_TCY_BODY_PATTERN
 
@@ -305,6 +305,8 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       onViewStateUpdate: () => {
         for (const listener of viewStateListeners) listener()
       },
+      // CARET-MARKS1: 選択も文書も変わらない切り替えなので、ツールバーの点灯をここで知らせる。
+      onCaretMarksChange: () => { if (editorHolder.current) baseOnSelectionUpdate({ editor: editorHolder.current }) },
       autoTcy: autoTcyRuntimeController.getExtensionOptions(() => editorInstrumentation.beginFlushPerfSpan('auto-tcy')),
       visualFocus: {
         getBlockHighlightEnabled: () => options.getVisualFocusBlockHighlightEnabled?.() ?? false,
@@ -330,6 +332,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
 
   editorHolder.current = editor
   const rubyOverlay = attachRubyOverlay(editor, options.element) // EDITOR-RUBY-OVERLAY-P0: flag OFF は null
+  const detachEditMarks = attachEditMarks(editor)
   /** アプリcommand・表示用composition判定。Host DOMの入力経路はHost専用判定を保つ。 */
   function isCompositionActive(): boolean {
     const view = editorHolder.current?.view; return isComposing || view?.composing === true || (view ? getInputSurfaceFocusPort(view.dom)?.isComposing() === true : false)
@@ -796,6 +799,14 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       return runParagraphReparseCommand(editor.view, paragraphReparsePort)
     },
 
+    convertLineEndSpaces(mode) {
+      return runLineEndSpacesCommand(editor.view, mode, {
+        canRunNow: () => paragraphReparsePort.canReparseNow(), // 読み直しと同じ「文書を置き換えてよい場面」
+        serialize: (doc) => sourcePreservation.serializeQuietly(doc, readLineBreakPolicy(), documentMarkdownOptions),
+        load: (markdown) => sourcePreservation.loadDoc(editor.schema, markdown, readLineBreakPolicy(), documentMarkdownOptions),
+      })
+    },
+
     getCustomBlockDirectiveToken(): string | null {
       return customBlockDirectiveController.getToken()
     },
@@ -963,6 +974,8 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
     peekMarkdown(): string {
       return markdownIoController.peekMarkdown()
     },
+    peekMarkdownForPageViewer: () => readLineBreakPolicy() !== 'commonmark-strict' ? markdownIoController.peekMarkdown()
+      : joinWithFrontmatter(markdownIoController.getFrontmatterPrefix(), serializeStrictForLineReading(editor.state.doc, documentMarkdownOptions)),
 
     runWithEditorPerfSpan(span, run) {
       return editorInstrumentation.runWithFlushPerfSpan(span, run)
@@ -1253,7 +1266,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
      * `commands.focus()`（PIS では入力面）だけで行う。本文 / selection / dirty は変えない。
      * 既に誰かが focus を持っていれば奪わない。
      */
-    focusCurrentEditingOwner(handoffFrom) {
+    focusCurrentEditingOwner(handoffFrom, options) {
       const ownerDocument = editor.view.dom.ownerDocument
       const decision = resolveEditingFocusRestore({
         focusVacant: isEditingFocusHandoffAllowed(
@@ -1268,7 +1281,8 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
         hostComposing: editor.view.composing === true,
       })
       if (decision.target === 'skip') return 'skipped'
-      editor.commands.focus()
+      if (!options?.keepScroll) editor.commands.focus()
+      else if ((getInputSurfaceFocusPort(editor.view.dom)?.restoreEditorFocus() ?? 'none') === 'none') editor.view.focus()
       return 'host-editor'
     },
 
@@ -1370,6 +1384,7 @@ export function createEditorCore(options: CreateEditorCoreOptions): EditorCoreHa
       listenerSubscriptions.clearAll()
       viewStateListeners.clear()
       rubyOverlay?.destroy()
+      detachEditMarks()
       editor.destroy()
       return true
     },

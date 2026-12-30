@@ -11,6 +11,7 @@
 import type { PublicationExportStage } from '../../../electron/publicationExportJobs'
 import type { ExportWritingMode } from '../../editor-core/export/singleDocumentExportRequest'
 import type { WritingMode } from '../../settings/types'
+import type { ExportedFile } from '../utils/exportedFileKinds'
 
 // PV-1b: 選択 → PDF の設定の関数は、プレビューの main と共有する純粋な module へ移した（今の import 先を保つ）。
 export { toPdfExportOptions } from '../utils/pdfExportSelection'
@@ -30,6 +31,8 @@ export type PublicationExportPanelState =
       tone: 'success' | 'warning' | 'error' | 'info'
       message: string
       hasDetails: boolean
+      /** EXPORT-OPEN-FILE1: 保存できたときの、書き出したファイル（「開く」「フォルダで表示」）。 */
+      file: ExportedFile | null
     }
 
 /** 画面の表示の書字方向（PDF の書き出しの書字方向の素。`WritingMode` を出力の 2 つへ寄せる。PV-1a のプレビューも使う）。 */

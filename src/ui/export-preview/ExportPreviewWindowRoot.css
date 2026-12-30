@@ -979,12 +979,19 @@
   font-size: 12px;
 }
 
+/* 名前と部品が 1 行に入らないとき（英語など）は、部品を次の行の右へ送る。切り替えの行だけは、名前のほうを折る（SMALL-FIXES2）。 */
 .export-preview-inspector__row {
   position: relative;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
   min-height: 26px;
+}
+
+.export-preview-inspector__row--wrap-label {
+  flex-wrap: nowrap;
 }
 
 .export-preview-inspector__row--indent {
@@ -1012,8 +1019,16 @@
   white-space: nowrap;
 }
 
+/* 語の切れ目（空白）だけで折る。日本語の名前は折らない。 */
+.export-preview-inspector__row--wrap-label > .export-preview-inspector__label {
+  white-space: normal;
+  word-break: keep-all;
+}
+
+/* 幅の無い間隔が gap を 2 つ取らないように、片方を打ち消す。 */
 .export-preview-inspector__spacer {
   flex: 1 1 auto;
+  margin-left: -6px;
 }
 
 .export-preview-inspector__block {
@@ -1045,10 +1060,35 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 利用者のファイルの名前。長ければ、欄を広げずに折り返して、全部を読めるようにする。 */
+.export-preview-inspector__value--name {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 字数と行数の欄は、段の絵のボタンの横に入らなければ、2 つ一緒に次の行へ送る（単位の語が長い英語で、数が隠れないように）。 */
 .export-preview-inspector__composition {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+
+.export-preview-inspector__steppers {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  gap: 6px;
+}
+
+.export-preview .export-preview-inspector__steppers .export-preview-stepper {
+  min-width: max-content;
+}
+
+.export-preview .export-preview-inspector__steppers .export-preview-stepper input {
+  flex: 1 0 2ch;
+  width: 2ch;
+  min-width: 2ch;
 }
 
 .export-preview-inspector__stepper-row {
@@ -1133,6 +1173,11 @@
   cursor: pointer;
 }
 
+/* 計算した値も並ぶ行（文字の大きさの「自動」）は、スクロールバーの分だけ狭くても 1 行に入るように詰める。 */
+.export-preview .export-preview-inspector__row:has(> .export-preview-inspector__value) .export-preview-segmented button {
+  padding: 0 5px;
+}
+
 .export-preview .export-preview-segmented button + button {
   border-left: 1px solid var(--border-main);
 }
@@ -1159,7 +1204,7 @@
 }
 
 .export-preview-select {
-  max-width: 150px;
+  max-width: 190px;
   height: 26px;
   padding: 0 4px;
   border: 1px solid var(--border-main);
@@ -1487,14 +1532,16 @@
   outline: 1px solid var(--pv-paper-accent);
 }
 
-/* PV-2b-2: 組み込みのプリセット（原稿の形のときだけ、印刷の形の絵の直下）。3 つのボタンを欄の幅で等分に並べる。 */
+/* PV-2b-2: 組み込みのプリセット（原稿の形のときだけ、印刷の形の絵の直下）。3 つのボタンを欄の幅で等分に並べる。名前が長い
+   ボタンだけは、名前の幅まで広げる（SMALL-FIXES2。英語の名前が枠の外へ出ないように）。 */
 .export-preview-builtin-presets .export-preview-segmented {
   display: flex;
 }
 
 .export-preview .export-preview-builtin-presets .export-preview-segmented button {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: max-content;
+  padding: 0 6px;
 }
 
 /* 保存したプリセットの開閉行と、その下に重なる一覧。 */

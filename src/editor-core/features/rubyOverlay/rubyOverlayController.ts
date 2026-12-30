@@ -412,8 +412,8 @@ export function attachRubyOverlay(editor: Editor, element: HTMLElement): RubyOve
     const observer = new win.MutationObserver(() => schedule('content'))
     observer.observe(view.dom, { childList: true, subtree: true, characterData: true, attributes: true })
     disposers.push(() => observer.disconnect())
-    // DOM の変更も大きさの変更も伴わず、CSS の transition の間に本文の位置が動くことがある（見出しの折りたたみの印は、
-    // 書字方向の切り替え・文書の読み込みで margin が 150 ms かけて動き、見出しの文字がずれる）。
+    // DOM の変更も大きさの変更も伴わず、CSS の transition の間に本文の位置が動くことがある（見出しの折りたたみの印の余白は、
+    // EDIT-MARKS1 で遷移させなくした。ほかの要素が動いた時のために残す）。
     // 本文の位置に効く property の transition が始まったら（`transitionrun`）、その Animation が終わる（finished）まで、
     // frame ごとに描き直す。続ける条件は Animation 自身の状態（`playState`）で、timer・無条件の polling ではない。
     const tracked = new Set<Animation>()

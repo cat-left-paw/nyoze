@@ -11,6 +11,7 @@
  * - 表紙を選べなかった理由の文言（今の EPUB の対話と同じ文言 `export.epubOptionsCover*`）。
  */
 import type { ExternalExportOptionsScope, ExternalExportOptionsSelection } from '../../settings/externalExportOptionsDefaults'
+import type { EpubBodyFont, EpubHeadingFont } from '../../editor-core/export/epubFonts'
 import type { UiTextKey, UiTextVariant } from '../i18n/uiText'
 import { inspectorSectionSummaries } from './exportPreviewInspectorModel'
 import {
@@ -50,6 +51,22 @@ export const EPUB_COVER_FAILURE_KEYS: Record<ExportPreviewEpubCoverChoiceFailure
   unreadable: 'export.epubOptionsCoverUnreadable',
 }
 
+/** 書体の選択の文言（本文・見出しで共通）。 */
+export const EPUB_FONT_LABEL_KEYS: Record<EpubBodyFont | EpubHeadingFont, UiTextKey> = {
+  display: 'exportPreview.epubFontDisplay',
+  'same-as-body': 'exportPreview.epubFontSameAsBody',
+  mincho: 'exportPreview.epubFontMincho',
+  gothic: 'exportPreview.epubFontGothic',
+}
+
+/** 書体の要約（既定の「表示設定に合わせる」は出さない）。 */
+function epubFontSummaries(selection: ExternalExportOptionsSelection, t: Text): string[] {
+  return ([
+    ['exportPreview.itemEpubBodyFont', selection.epubBodyFont],
+    ['exportPreview.itemEpubHeadingFont', selection.epubHeadingFont],
+  ] as const).flatMap(([label, font]) => (font === 'display' ? [] : [t(label) + ': ' + t(EPUB_FONT_LABEL_KEYS[font])]))
+}
+
 /** 表紙の行の文（「表紙: なし」「表紙: 名前」。今の対話と同じ文言）。 */
 export function epubCoverText(cover: ExportPreviewEpubState['cover'], t: Text): string {
   return cover ? fill(t('export.epubOptionsCoverSelected'), { name: cover.fileName }) : t('export.epubOptionsCoverNone')
@@ -69,7 +86,7 @@ export function epubSectionSummaries(
     section,
     label: t(SECTION_LABEL_KEYS[section]),
     summary: section === 'body'
-      ? webBookAutoTcyText(epub.autoTcy, t)
+      ? [webBookAutoTcyText(epub.autoTcy, t), ...epubFontSummaries(selection, t)].join(t('exportPreview.summarySeparator'))
       : section === 'cover'
         ? epubCoverText(epub.cover, t)
         : section === 'breaks'

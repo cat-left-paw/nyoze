@@ -137,6 +137,19 @@ export function vocabularyValue<T extends string>(list: readonly T[], value: unk
   return typeof value === "string" && (list as readonly string[]).includes(value) ? (value as T) : fallback;
 }
 
+/** STORE-DATA-LOCATION1: 見出しに書く `userData` の場所の種類と、Store 版で専用の場所にしなかった理由。パスは入れない。 */
+export const STORAGE_KINDS = ["default", "dedicated", "fallback"] as const;
+export const STORAGE_FALLBACK_REASONS = ["no-path", "locked", "unusable", "carry-failed"] as const;
+export type StorageFallbackReason = (typeof STORAGE_FALLBACK_REASONS)[number];
+export type StorageLocation =
+  | { storage: "default" | "dedicated" }
+  | { storage: "fallback"; storageReason: StorageFallbackReason };
+
+export function storageHeader(location: StorageLocation): Record<string, string> {
+  if (location.storage !== "fallback") return { storage: vocabularyValue(STORAGE_KINDS, location.storage, "default") };
+  return { storage: "fallback", storageReason: vocabularyValue([...STORAGE_FALLBACK_REASONS, "other"], location.storageReason, "other") };
+}
+
 /** renderer の出来事の項目の型。 */
 export type RendererFieldSpec =
   | { kind: "enum"; values: readonly string[] }

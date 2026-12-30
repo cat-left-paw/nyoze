@@ -19,6 +19,7 @@
  *   `delete-preset`）は、main が開いた編集の窓へ頼み（設定の書き手は編集の窓だけ）、答えの一覧を状態へ写す。状態に 400 字詰めの
  *   換算（`manuscriptSheets`。開いたとき・読み直したときに main が 1 回数える）。
  */
+import type { ExportedFileAction, ExportedFileActionResult } from '../utils/exportedFileKinds'
 import type { PublicationExportProgress } from '../../../electron/publicationExportJobs'
 import type { PdfExportIpcResult } from '../../../electron/publicationPdfExportOperation'
 import type { PublicationTypography } from '../../editor-core/export/publicationTypography'
@@ -240,6 +241,8 @@ export const EXPORT_PREVIEW_CHANNELS = {
    * 答えは名前・大きさ・失敗の理由だけ）。
    */
   chooseEpubCover: 'exportPreview:chooseEpubCover',
+  /** 窓の UI → main（invoke）: EXPORT-OPEN-FILE1。書き出したファイルを開く・フォルダで表示（main が覚えているパスだけ）。 */
+  actOnExportedFile: 'exportPreview:actOnExportedFile',
 } as const
 
 /** main → チップの view（その view の preload だけが受ける）。 */
@@ -564,9 +567,9 @@ export type ExportPreviewExportResult =
   | PdfExportIpcResult
   | { kind: 'unavailable' }
   /** PV-4a: Web Book のタブの「出力」（S7a の書き出しの結果）。 */
-  | { kind: 'web-book'; result: WebBookDocumentExportIpcResult }
+  | { kind: 'web-book'; result: WebBookDocumentExportIpcResult; isPackage: boolean }
   /** PV-4a2: Book の窓の Web Book のタブの「出力」（Book の Web Book の書き出しの結果）。 */
-  | { kind: 'book-web-book'; result: BookExportIpcResult }
+  | { kind: 'book-web-book'; result: BookExportIpcResult; isPackage: boolean }
   /** PV-4b: EPUB のタブの「出力」（単体の文書は今の EPUB の書き出しの結果、Book は Book の EPUB の書き出しの結果）。 */
   | { kind: 'epub-document'; result: DocumentPublicationExportIpcResult }
   | { kind: 'epub-book'; result: BookEpubExportIpcResult }
@@ -592,6 +595,8 @@ export type ExportPreviewBridge = {
   exportEpub: () => Promise<ExportPreviewExportResult>
   /** PV-4b: EPUB の表紙を選ぶ（引数なし）。 */
   chooseEpubCover: () => Promise<ExportPreviewEpubCoverChoice>
+  /** EXPORT-OPEN-FILE1: 書き出したファイルを開く・フォルダで表示（main が覚えているパスだけ）。 */
+  actOnExportedFile: (request: { action: ExportedFileAction; filePath: string }) => Promise<ExportedFileActionResult>
   /** PV-1b: 書き出しのキャンセル。 */
   cancelExport: (jobId: string) => Promise<boolean>
   /** PV-1b: 書き出しの進み具合（この窓が持ち主の job だけ届く）。 */

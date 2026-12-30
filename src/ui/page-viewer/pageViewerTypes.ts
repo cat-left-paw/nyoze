@@ -13,7 +13,8 @@
  */
 
 import { isHeadingFontScaleInRange } from '../../settings/headingFontScale'
-import type { HeadingAlign, HeadingDividerLevels, WritingMode } from '../../settings/types'
+import type { HeadingAlign, HeadingDividerLevels, UiLanguageMode, WritingMode } from '../../settings/types'
+import { normalizeUiLanguageMode } from '../../settings/uiLanguageMode'
 import {
   validatePageViewerUiThemeSnapshot,
   type PageViewerUiThemeSnapshot,
@@ -845,10 +846,14 @@ export function validatePageViewerPayloadId(value: unknown): string | null {
 export const PAGE_VIEWER_WINDOW_QUERY_VALUE = 'page-viewer'
 const PAGE_VIEWER_WINDOW_QUERY_KEY = 'nyozeWindow'
 const PAGE_VIEWER_PAYLOAD_ID_QUERY_KEY = 'payloadId'
+/** 表示の言語（SMALL-FIXES2）。main が窓を開く時に付ける。 */
+const PAGE_VIEWER_UI_LANGUAGE_QUERY_KEY = 'uiLanguage'
 
 export type PageViewerWindowQuery = {
   mode: 'page-viewer'
   payloadId: string
+  /** 無い・知らない値なら日本語（この値を足す前と同じ）。 */
+  uiLanguageMode: UiLanguageMode
 }
 
 /**
@@ -861,13 +866,18 @@ export function parsePageViewerWindowQuery(search: string): PageViewerWindowQuer
   if (params.get(PAGE_VIEWER_WINDOW_QUERY_KEY) !== PAGE_VIEWER_WINDOW_QUERY_VALUE) return null
   const payloadId = params.get(PAGE_VIEWER_PAYLOAD_ID_QUERY_KEY)
   if (!payloadId) return null
-  return { mode: 'page-viewer', payloadId }
+  return {
+    mode: 'page-viewer',
+    payloadId,
+    uiLanguageMode: normalizeUiLanguageMode(params.get(PAGE_VIEWER_UI_LANGUAGE_QUERY_KEY)) ?? 'ja',
+  }
 }
 
 /** main 側で viewer window の loadURL 用 query string を組み立てる。 */
-export function buildPageViewerWindowQueryString(payloadId: string): string {
+export function buildPageViewerWindowQueryString(payloadId: string, uiLanguageMode: UiLanguageMode): string {
   const params = new URLSearchParams()
   params.set(PAGE_VIEWER_WINDOW_QUERY_KEY, PAGE_VIEWER_WINDOW_QUERY_VALUE)
   params.set(PAGE_VIEWER_PAYLOAD_ID_QUERY_KEY, payloadId)
+  params.set(PAGE_VIEWER_UI_LANGUAGE_QUERY_KEY, uiLanguageMode)
   return params.toString()
 }

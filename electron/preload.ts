@@ -341,6 +341,9 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         filePath?: string
         backupWarning?: string
       }>,
+    /** EXPORT-OPEN-FILE1: 書き出したファイルを開く・フォルダで表示（main が覚えているパスだけ）。 */
+    actOnExportedFile: (request: { action: import('../src/ui/utils/exportedFileKinds').ExportedFileAction; filePath: string }) =>
+      ipcRenderer.invoke('fs:actOnExportedFile', request) as Promise<import('../src/ui/utils/exportedFileKinds').ExportedFileActionResult>,
     exportAozoraText: (payload: SingleDocumentTextExportPayload<SingleDocumentAozoraOptions>) =>
       ipcRenderer.invoke('dialog:exportAozoraText', payload) as Promise<SingleDocumentTextExportResult>,
     exportLeMEMarkdown: (payload: SingleDocumentTextExportPayload<SingleDocumentMarkdownTextOptions>) =>
@@ -452,6 +455,11 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
         'menu:edit-undo',
         'menu:edit-redo',
         'menu:edit-select-all',
+        // LINE-END-SPACES1: 行末の半角空白の一括の追加・削除
+        'menu:add-line-end-spaces',
+        'menu:remove-line-end-spaces',
+        // EDIT-MARKS1: 編集記号の表示の切り替え
+        'menu:toggle-edit-marks',
       ] as const
       const handlers = channels.map((channel) => {
         const fn = () => callback(channel)
@@ -483,6 +491,9 @@ contextBridge.exposeInMainWorld('nyozeBridge', {
       ipcRenderer.invoke('settings:read') as Promise<Record<string, unknown> | null>,
     write: (data: Record<string, unknown>) =>
       ipcRenderer.invoke('settings:write', data) as Promise<boolean>,
+    // SETTINGS-PATCH1: 変えた項目だけを送る（最新の全体は main が持つ）。
+    patch: (data: Record<string, unknown>) =>
+      ipcRenderer.invoke('settings:patch', data) as Promise<boolean>,
   },
   // DIAG-LOG1: 診断ログ。出来事を送る口は `record` の 1 つ（main が許可の一覧で確かめ、送り手の窓から `p` を決める）。
   // `clear` は表示設定の「いまある診断情報を消す」だけ。記録の失敗で renderer の動きを変えないよう、送れなくても投げない。

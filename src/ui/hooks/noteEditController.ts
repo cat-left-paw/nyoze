@@ -7,14 +7,8 @@ import type { NyozeNote, NyozeNotesStore } from '../../project/noteStore'
 import { toProjectRelativeFilePath } from '../../project/notePath'
 import { computeNoteEntryFingerprint } from '../../project/provisionalNoteCleanup'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
-import {
-  NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE,
-  NOTE_ANCHOR_EMPTY_MESSAGE,
-  NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE,
-  NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE,
-  NOTE_ANCHOR_UNSAVED_FILE_MESSAGE,
-} from './noteAnchorInsertController'
 import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * 既存付箋の title / text 編集 (Markdown textarea 編集)。
@@ -31,12 +25,6 @@ import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../uti
  * - notes.json の read/write は既存 project bridge を使う。
  * - invalid notes.json は read が ok=false を返すため上書きしない。
  */
-
-export const NOTE_EDIT_NOT_FOUND_MESSAGE =
-  '編集対象の付箋が見つかりません。'
-
-export const NOTE_EDIT_WRITE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を保存できませんでした。付箋データは変更していません。'
 
 export type NoteEditDeps = {
   getActiveFilePath: () => string | null
@@ -124,7 +112,7 @@ export async function prepareNoteEdit(
   deps: NoteEditDeps,
 ): Promise<NoteEditPrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -132,21 +120,21 @@ export async function prepareNoteEdit(
   }
   const activeFilePath = deps.getActiveFilePath()
   if (!activeFilePath) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_UNSAVED_FILE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unsavedFile') }
   }
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -162,30 +150,30 @@ export async function commitNoteEdit(
 ): Promise<NoteEditCommitResult> {
   // title / text がともに空 (空白のみ) なら拒否する (作成 UI と同じ整合)。
   if (options.draft.title.trim().length === 0 && options.draft.text.trim().length === 0) {
-    return { kind: 'failed', message: NOTE_ANCHOR_EMPTY_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.empty') }
   }
 
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   // submit 時点で再解決・再読込し、編集中の外部変更に追従する。
   const resolved = await bridge.resolveForFile(options.activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
   const relativeFile = toProjectRelativeFilePath(
     resolved.project.projectRoot,
     options.activeFilePath,
   )
   if (relativeFile === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   // 現行文書に属する open / resolved note だけ編集できる。
@@ -195,18 +183,18 @@ export async function commitNoteEdit(
     (existing.status !== 'open' && existing.status !== 'resolved') ||
     existing.file !== relativeFile
   ) {
-    return { kind: 'failed', message: NOTE_EDIT_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.editNotFound') }
   }
 
   const now = new Date().toISOString()
   const store = buildEditedNoteStore(notes.store, options.id, options.draft, now)
   if (!store) {
-    return { kind: 'failed', message: NOTE_EDIT_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.editNotFound') }
   }
 
   const written = await bridge.writeNotes(options.activeFilePath, store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_EDIT_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.writeError') }
   }
 
   return { kind: 'edited', id: options.id, fingerprint: computeNoteEntryFingerprint(store.notes[options.id]!) }

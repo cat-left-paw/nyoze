@@ -23,6 +23,7 @@ import {
 } from './externalExportOptions'
 import { applyExportAutoTcyToText } from './exportAutoTcy'
 import type { BookExportBookInfo, BookExportChapterInfo } from './bookExportMetadata'
+import { joinExportListItem } from './exportListItem'
 import { SOURCE_SPELLING_MARK_NAME } from '../io/sourceSpelling'
 
 /**
@@ -623,15 +624,16 @@ const EMPTY_PARAGRAPH_OUTPUT = '<p><br /></p>'
  * list item から共有する。空 paragraph は `<p><br /></p>` に、内容のない block
  * （省略された unsupported block 等）は読み飛ばす。
  */
-function serializeChildBlockLines(ctx: ExportContext, node: PMNode): string[] {
+function serializeChildBlockLines(ctx: ExportContext, node: PMNode, keepEmptyBody = false): string[] {
   const lines: string[] = []
-  node.forEach((child) => {
-    if (child.type.name === 'paragraph' && child.content.size === 0) {
+  node.forEach((child, _offset, index) => {
+    const isBody = keepEmptyBody && index === 0
+    if (!isBody && child.type.name === 'paragraph' && child.content.size === 0) {
       lines.push(EMPTY_PARAGRAPH_OUTPUT)
       return
     }
     const text = serializeBlock(ctx, child)
-    if (text.length > 0) lines.push(text)
+    if (isBody || text.length > 0) lines.push(text)
   })
   return lines
 }
@@ -682,14 +684,9 @@ function serializeListItem(ctx: ExportContext, listItem: PMNode, marker: string)
     warnTaskListItemDowngraded(ctx)
   }
 
-  const lines = serializeChildBlockLines(ctx, listItem)
-  const [first, ...rest] = lines
-  const indent = ' '.repeat(marker.length)
-  let text = `${marker}${first ?? ''}`
-  for (const line of rest) {
-    text += `\n${indent}${line}`
-  }
-  return text
+  // 後ろにかたまりがある項目は、本文が空・付箋のマーカーだけでも、本文の行（印だけ）を残す。省くと後ろのかたまりが印の行へ上がり、
+  // `<p><br /></p>` にすると、空の行が来るまでの後ろのかたまりが HTML として読まれる。
+  return joinExportListItem(marker, serializeChildBlockLines(ctx, listItem, listItem.childCount > 1))
 }
 
 function serializeBulletList(ctx: ExportContext, node: PMNode): string {

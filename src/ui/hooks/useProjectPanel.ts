@@ -17,6 +17,7 @@ import {
   projectPanelContextToIpcRequest,
   type ProjectPanelContext,
 } from '../../project/projectPanelContext'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * Slice B3: Project タブ（右ペイン）の一覧 / preview state hook。
@@ -60,9 +61,6 @@ export type ProjectAssetPreviewState =
   | { kind: 'ready'; absolutePath: string; html: string }
   | { kind: 'error'; absolutePath: string }
 
-export const PROJECT_PANEL_READ_ERROR_MESSAGE =
-  '作品情報を読み込めませんでした。'
-
 /** preview のレンダリング上限。巨大ファイルでも右ペインを重くしない。 */
 const PROJECT_PREVIEW_MAX_CHARS = 20000
 
@@ -93,7 +91,7 @@ export async function loadProjectPanelForFile(
   const result = await bridge.resolveProjectBooks(activeFilePath)
   if (!result.ok) {
     if (result.reason === 'invalid-path') return { kind: 'unavailable' }
-    return { kind: 'error', message: PROJECT_PANEL_READ_ERROR_MESSAGE }
+    return { kind: 'error', message: currentUiMessage('projectPanel.readError') }
   }
   if (result.kind === 'not-in-project') {
     return activeFileNotInProjectState(activeFilePath)
@@ -121,7 +119,7 @@ export async function loadProjectPanelForContext(
     if (result.reason === 'invalid-path' || result.reason === 'invalid-request') {
       return { kind: 'unavailable' }
     }
-    return { kind: 'error', message: PROJECT_PANEL_READ_ERROR_MESSAGE }
+    return { kind: 'error', message: currentUiMessage('projectPanel.readError') }
   }
   if (result.kind === 'unavailable') {
     return { kind: 'unavailable' }

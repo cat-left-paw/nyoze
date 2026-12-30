@@ -13,16 +13,18 @@ import { useId, useState, type ReactNode } from 'react'
 import type { PagedOrientation } from '../../editor-core/export/pagedLayout'
 import { markPictureGeometry, type MiniRect } from './exportPreviewInspectorModel'
 
-export function InspectorRow({ label, labelId, info, children, indent, testId }: {
+export function InspectorRow({ label, labelId, info, children, indent, wrapLabel, testId }: {
   label: string
   labelId?: string
   info?: ReactNode
   children?: ReactNode
   indent?: boolean
+  /** 名前が長いとき、名前を語の切れ目で折る（切り替え）。無ければ、入り切らない部品を次の行の右へ送る（SMALL-FIXES2）。 */
+  wrapLabel?: boolean
   testId?: string
 }) {
   return (
-    <div className={'export-preview-inspector__row' + (indent ? ' export-preview-inspector__row--indent' : '')} data-testid={testId}>
+    <div className={'export-preview-inspector__row' + (indent ? ' export-preview-inspector__row--indent' : '') + (wrapLabel ? ' export-preview-inspector__row--wrap-label' : '')} data-testid={testId}>
       <span className='export-preview-inspector__label' id={labelId}>{label}</span>
       {info}
       <span className='export-preview-inspector__spacer' />
@@ -42,7 +44,7 @@ export function InspectorSwitch({ label, checked, disabled, onChange, testId, in
 }) {
   const labelId = useId()
   return (
-    <InspectorRow label={label} labelId={labelId} indent={indent} info={info}>
+    <InspectorRow label={label} labelId={labelId} indent={indent} info={info} wrapLabel>
       <button
         type='button'
         role='switch'
@@ -112,8 +114,9 @@ export function SegmentedButtons<T extends string | number>({ labelId, options, 
   )
 }
 
-export function InspectorSelect<T extends string | number>({ label, options, value, disabled, onChange, testId, indent }: {
+export function InspectorSelect<T extends string | number>({ label, options, value, disabled, onChange, testId, indent, info }: {
   label: string
+  info?: ReactNode
   options: readonly { value: T; label: string }[]
   value: T
   disabled?: boolean
@@ -123,7 +126,7 @@ export function InspectorSelect<T extends string | number>({ label, options, val
 }) {
   const labelId = useId()
   return (
-    <InspectorRow label={label} labelId={labelId} indent={indent}>
+    <InspectorRow label={label} labelId={labelId} indent={indent} info={info}>
       <select
         className='export-preview-select'
         aria-labelledby={labelId}
@@ -203,14 +206,14 @@ export function InfoTip({ id, label, text, open, onToggle, upward, visibleLabel,
   const popoverId = 'export-preview-info-' + id
   const [hovered, setHovered] = useState(false)
   const [keyboardFocused, setKeyboardFocused] = useState(false)
-  const [suppressed, setSuppressed] = useState(false)
-  // 固定が外れた（押した・Esc・外側のクリック）ときに、載せたまま・focus があるままなら、載せた表示を止める（描く間に合わせる）。
-  const [wasOpen, setWasOpen] = useState(open)
-  if (wasOpen !== open) {
-    setWasOpen(open)
-    if (!open && (hovered || keyboardFocused)) setSuppressed(true)
+  // INFO-TIP-ESC1: 押したら（固定・解除）、載せた・focus の表示はそこで終わりにする。固定している間に載せ直しても数えない。
+  // そのため、固定が外れた後（押した・Esc・外側のクリック）に載せたまま・focus があるままでも出ない。次に出るのは、離れて載せ直した時。
+  // 「固定が外れたら止める」印を描画の途中で付ける形にしない（載せた知らせが処理待ちの間に外れると、印が落ちて吹き出しが戻った）。
+  const endTransient = () => {
+    setHovered(false)
+    setKeyboardFocused(false)
   }
-  const transient = allowTransient && !visibleLabel && !suppressed && (hovered || keyboardFocused)
+  const transient = allowTransient && !visibleLabel && (hovered || keyboardFocused)
   const shown = open || transient
   return (
     <span className='export-preview-info' data-info-id={id}>
@@ -222,21 +225,18 @@ export function InfoTip({ id, label, text, open, onToggle, upward, visibleLabel,
         aria-controls={popoverId}
         data-testid={'export-preview-info-' + id}
         data-pinned={open ? 'true' : 'false'}
-        onMouseEnter={() => setHovered(true)}
-        onMouseLeave={() => {
-          setHovered(false)
-          setSuppressed(false)
-        }}
-        onFocus={(event) => setKeyboardFocused(event.currentTarget.matches(':focus-visible'))}
-        onBlur={() => {
-          setKeyboardFocused(false)
-          setSuppressed(false)
-        }}
+        onMouseEnter={() => setHovered(!open)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={(event) => setKeyboardFocused(!open && event.currentTarget.matches(':focus-visible'))}
+        onBlur={() => setKeyboardFocused(false)}
         onKeyDown={(event) => {
           // focus・載せた表示だけで出ている間の Esc（固定しているときは呼び出し側が消す）。
-          if (event.key === 'Escape' && !open && transient) setSuppressed(true)
+          if (event.key === 'Escape' && !open) endTransient()
         }}
-        onClick={onToggle}
+        onClick={() => {
+          endTransient()
+          onToggle()
+        }}
       >
         <IconInfoCircle size={14} stroke={1.6} aria-hidden='true' />
         {visibleLabel}

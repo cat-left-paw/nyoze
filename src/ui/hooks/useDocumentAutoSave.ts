@@ -155,6 +155,18 @@ export function useDocumentAutoSave(
   useEffect(() => { if (!paragraphPlainModeActive) planner.paragraphPlainExited() }, [planner, paragraphPlainModeActive])
   useEffect(() => { if (!fullPlainEditActive) planner.sourceExited() }, [planner, fullPlainEditActive])
 
+  // SMALL-FIXES1: まだ保存先の無い文書は自動保存の対象にならない。書き始めた時に、文書ごとに 1 回だけ知らせる（表示だけ）。
+  const noticedUntitled = useRef(new Set<string>())
+  // 表示設定の画面で入れた時は、画面を閉じてから出す（知らせが画面の裏に隠れるため）。
+  const { activeTab, displaySettingsOpen, showEditorInlineHint, uiLanguageMode } = ui
+  const untitledDocument = value !== null && value !== 'off' && !displaySettingsOpen && activeTab.dirty && !activeTab.filePath && !activeTab.internalDocId
+    ? activeTab.documentInstanceId : null
+  useEffect(() => {
+    if (untitledDocument === null || noticedUntitled.current.has(untitledDocument)) return
+    noticedUntitled.current.add(untitledDocument)
+    showEditorInlineHint(getUiText(uiLanguageMode, 'autosave.untitledNotSaved'), 7000)
+  }, [showEditorInlineHint, uiLanguageMode, untitledDocument])
+
   const [autoSave] = useState(() => ({
     gate,
     /** 手動の保存と共有する完了の処理の依存を渡す（毎 render。最新のものを使う）。 */

@@ -1,3 +1,4 @@
+import { readEditorMarkText } from '../editorMarkText'
 import { Node } from '@tiptap/core'
 import { NYOZE_PAGE_BREAK_NODE_NAME } from '../io/customBlockDirective'
 
@@ -32,7 +33,7 @@ export const NyozePageBreak = Node.create({
         'data-nyoze-page-break': '',
         contenteditable: 'false',
       },
-      ['span', { class: 'nyoze-page-break__label' }, '改ページ'],
+      ['span', { class: 'nyoze-page-break__label' }, readEditorMarkText().pageBreak],
     ]
   },
 })

@@ -25,6 +25,7 @@ import {
   validatePageViewerUiThemeSnapshot,
   type PageViewerUiThemeSnapshot,
 } from "../src/ui/page-viewer/pageViewerUiTheme";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 export type BookPageViewerAppearanceSnapshot = {
   tableOfContentsMaxLevel?: number;
@@ -288,7 +289,7 @@ export async function runBookPageViewerOperation(
 ): Promise<BookPageViewerPrepareResult> {
   const realPath = resolveBoundedDocumentPath(boundary, rawFilePath);
   if (!realPath) {
-    return { kind: "validation-failed", errorMessage: "表示元のファイルパスが不正です。" };
+    return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidViewerSourcePath") };
   }
 
   const resolved = resolveProjectRootWithFs(realPath, boundary.getWorkspaceRoot());

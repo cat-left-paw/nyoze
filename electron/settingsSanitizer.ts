@@ -578,6 +578,10 @@ export function sanitizeSettingsJson(
     );
   }
 
+  if (typeof raw.editMarksVisible === "boolean") {
+    out.editMarksVisible = raw.editMarksVisible;
+  }
+
   // PIS-DEFAULT-ON1: trueだけが従来の入力。fieldがあるときだけbooleanへ正規化する（不正値は新しい方式）。
   if (Object.prototype.hasOwnProperty.call(raw, "classicInputEnabled")) {
     out.classicInputEnabled = raw.classicInputEnabled === true;

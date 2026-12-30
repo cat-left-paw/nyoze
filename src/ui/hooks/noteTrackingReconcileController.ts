@@ -15,10 +15,7 @@ import {
   type TrackedNoteRecord,
 } from '../../project/noteLifecycleTracking'
 import type { ProjectReconcileTrackedNotesResult } from '../../project/projectIpcTypes'
-
-export const NOTE_TRACKING_RECONCILE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を更新できませんでした。\n' +
-  '本文は保存しました。付箋の追加・削除は、次の保存で改めて確定します。'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 export type NoteTrackingReconcileBridge = {
   reconcileTrackedNotes: (filePath: string, request: TrackedNoteReconciliationRequest) => Promise<ProjectReconcileTrackedNotesResult>
@@ -48,16 +45,16 @@ export async function reconcileTrackedNotesAfterSave(
     return { outcome: { kind: 'reconciled', ...outcome }, apply: settle(outcome) }
   }
   if (!bridge || saved.filePath === null) {
-    return { outcome: { kind: 'failed', message: NOTE_TRACKING_RECONCILE_ERROR_MESSAGE, reason: 'bridge-unavailable' }, apply: keep }
+    return { outcome: { kind: 'failed', message: currentUiMessage('noteMessage.reconcileError'), reason: 'bridge-unavailable' }, apply: keep }
   }
   let result: ProjectReconcileTrackedNotesResult
   try {
     result = await bridge.reconcileTrackedNotes(saved.filePath, { projectRoot: snapshot[0].projectRoot, entries })
   } catch {
-    return { outcome: { kind: 'failed', message: NOTE_TRACKING_RECONCILE_ERROR_MESSAGE, reason: 'bridge-threw' }, apply: keep }
+    return { outcome: { kind: 'failed', message: currentUiMessage('noteMessage.reconcileError'), reason: 'bridge-threw' }, apply: keep }
   }
   if (!result.ok) {
-    return { outcome: { kind: 'failed', message: NOTE_TRACKING_RECONCILE_ERROR_MESSAGE, reason: result.reason }, apply: keep }
+    return { outcome: { kind: 'failed', message: currentUiMessage('noteMessage.reconcileError'), reason: result.reason }, apply: keep }
   }
   const outcome = { deletedIds: result.deletedIds, reopenedIds: result.reopenedIds, skippedIds: result.skipped.map((entry) => entry.id) }
   return { outcome: { kind: 'reconciled', ...outcome }, apply: settle(outcome) }

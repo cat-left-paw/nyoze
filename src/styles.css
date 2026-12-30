@@ -1677,27 +1677,26 @@ body.is-resizing-pane {
 .toolbar-heading-menu-wrap,
 .toolbar-list-menu-wrap,
 .toolbar-block-decoration-menu-wrap,
-.toolbar-page-viewer-menu-wrap {
+.toolbar-target-menu-wrap {
   display: inline-flex;
   align-items: center;
   position: relative;
 }
 
-.toolbar-page-viewer-menu-wrap .toolbar-select-menu {
+.toolbar-target-menu-wrap .toolbar-select-menu {
   min-width: 240px;
   max-width: min(320px, calc(100vw - 16px));
   right: 0;
   left: auto;
 }
 
-.toolbar-btn-scope button.toolbar-btn-icon-only.toolbar-page-viewer-chevron {
-  width: calc(var(--toolbar-btn-size) * 0.72);
-  min-width: calc(var(--toolbar-btn-size) * 0.72);
-  padding: 0;
-  margin-inline-start: -1px;
+.toolbar-btn-scope button.toolbar-btn-icon-only.toolbar-target-menu-trigger {
+  width: auto;
+  padding: 0 5px;
+  gap: 1px;
 }
 
-.toolbar-page-viewer-chevron.open {
+.toolbar-target-menu-trigger.open {
   background: var(--bg-button-hover);
   border-color: var(--border-main);
 }
@@ -2061,6 +2060,23 @@ body.is-resizing-pane {
   transform: translate(-50%, 0);
 }
 
+
+/* SMALL-FIXES1: 右端のボタンの吹き出しは、窓の端で切れないように右端をそろえて左へ伸ばす。メニューを開いている間は出さない。 */
+.editor-tab-actions > .toolbar-target-menu-wrap:last-child .toolbar-btn-icon-only[data-tooltip]::after {
+  left: auto;
+  right: 0;
+  transform: translateY(-4px);
+}
+
+.editor-tab-actions > .toolbar-target-menu-wrap:last-child .toolbar-btn-icon-only[data-tooltip]:hover::after,
+.editor-tab-actions > .toolbar-target-menu-wrap:last-child .toolbar-btn-icon-only[data-tooltip]:focus-visible::after {
+  transform: translateY(0);
+}
+
+.editor-tab-actions .toolbar-target-menu-trigger.open[data-tooltip]::before,
+.editor-tab-actions .toolbar-target-menu-trigger.open[data-tooltip]::after {
+  display: none;
+}
 
 .toolbar-sep {
   display: inline-block;
@@ -2768,6 +2784,10 @@ body.is-resizing-pane {
 }
 
 .file-explorer-error {
+  /* 一覧を下へ送っていても見えるように、一覧の上の端に留める（下の行が透けないように地を塗る）。 */
+  position: sticky;
+  top: 8px;
+  z-index: 2;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2776,7 +2796,7 @@ body.is-resizing-pane {
   padding: 6px 8px;
   border: 1px solid rgba(180, 74, 74, 0.35);
   border-radius: 4px;
-  background: rgba(180, 74, 74, 0.1);
+  background: color-mix(in srgb, rgb(180, 74, 74) 10%, var(--bg-panel));
   color: #9e2b2b;
   font-size: calc(11px * var(--ui-font-scale));
 }
@@ -3615,7 +3635,8 @@ body.is-resizing-pane {
   z-index: 2;
   opacity: 0;
   transform: scale(0.9);
-  transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  /* 余白・大きさは遷移させない（書字方向や文字の大きさが変わった後の 150 ms、見出しの文字とカーソルがずれる）。 */
+  transition: opacity 150ms cubic-bezier(0.4, 0, 0.2, 1), transform 150ms cubic-bezier(0.4, 0, 0.2, 1), color 150ms cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
   user-select: none;
   color: var(--text-muted);
@@ -6878,6 +6899,14 @@ body.is-resizing-pane {
   border-color: var(--accent);
 }
 
+.prompt-problem {
+  margin: 8px 0 0;
+  max-width: 320px;
+  color: var(--text-error, #c0392b);
+  font-size: calc(12px * var(--ui-font-scale));
+  line-height: 1.5;
+}
+
 .prompt-select {
   margin-bottom: 8px;
 }
@@ -10007,6 +10036,17 @@ body.is-resizing-project-preview {
   margin-bottom: 6px;
 }
 
+/* SMALL-FIXES1: 見出し（ブック・資料など）と中の項目の段差。見出しは下線つき、中身は 1 段下げる。 */
+.project-pane-index .project-pane-section-header {
+  margin-bottom: 2px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.project-pane-index .project-pane-section > :not(.project-pane-section-header) {
+  margin-inline-start: 14px;
+}
+
 .project-pane-section-header .project-pane-section-title {
   margin: 0;
   /* 先頭の fold chevron と隣接させ、末尾の操作 chip は右側へ寄せる。 */
@@ -11093,4 +11133,26 @@ body.is-resizing-project-preview {
 [data-nyoze-input-surface="true"][data-nyoze-preedit-context="true"]::after {
   color: transparent;
   -webkit-text-fill-color: transparent;
+}
+
+/* EDIT-MARKS1: 編集記号の層（表示だけ。本文の DOM・文字の位置は変えない）。 */
+.editor-surface > svg[data-nyoze-edit-marks] {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  overflow-anchor: none;
+  pointer-events: none;
+  user-select: none;
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.editor-surface > svg[data-nyoze-edit-marks] path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }

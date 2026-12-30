@@ -86,6 +86,7 @@ import { parseBookPdfExportOptions, type BookPdfExportOptions } from "./pdfExpor
 import type { BookExportChapterInput } from "../src/editor-core/export/bookExportAssembly";
 import type { PublicationEpubCoverFailureReason, PublicationEpubWarning } from "./publicationEpubBuild";
 import type { EpubInvalidCharacterReport } from "./publicationExportOperation";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 /**
  * `'epub'`（PUBLICATION-EXPORT-S4b）は `publicationExportOperation.ts` の `runBookEpubExportOperation`、`'pdf'`（S5b）は
@@ -677,6 +678,7 @@ export function prepareBookWebBookFromChapters(
   const webBookOptions: WebBookExportOptions = {
     ...request.options?.webBook,
     title: book.name,
+    language: book.language,
   };
   const converted = exportBookExportChaptersToWebBook(chapters, schema, {
     ...request.options,
@@ -872,11 +874,11 @@ export async function runBookExportOperation(
 ): Promise<BookExportIpcResult> {
   if (request.format === "epub" || request.format === "pdf") {
     // `dialog:exportBook` の handler が `runBookEpubExportOperation`・`runBookPdfExportOperation` へ分ける。ここへは来ない。
-    return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
+    return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidBookRequest") };
   }
   const realPath = resolveBoundedDocumentPath(boundary, rawFilePath);
   if (!realPath) {
-    return { kind: "validation-failed", errorMessage: "書き出し元のファイルパスが不正です。" };
+    return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidSourcePath") };
   }
 
   const resolved = resolveProjectRootWithFs(realPath, boundary.getWorkspaceRoot());
@@ -921,7 +923,7 @@ export async function runBookExportOperation(
     parentDir,
   );
   if (request.format === "webBook" && request.options?.webBook?.outputProfile === "package") {
-    if (!deps.showOpenDialog) return { kind: "write-failed", errorKind: "write-failed", errorMessage: "Web 公開用パッケージを書き出せませんでした。" };
+    if (!deps.showOpenDialog) return { kind: "write-failed", errorKind: "write-failed", errorMessage: currentUiMessage("exportError.webBookPackageFailed") };
     const directoryResult = await deps.showOpenDialog({
       defaultPath: suggestedPath.replace(/\.html$/i, ""),
       properties: ["openDirectory", "createDirectory"],

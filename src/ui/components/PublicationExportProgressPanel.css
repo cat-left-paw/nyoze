@@ -65,3 +65,19 @@
   opacity: 0.6;
   cursor: default;
 }
+
+/* EXPORT-OPEN-FILE1: 「開く」「フォルダで表示」が付く時は、文とボタンが 1 行に収まらなければ、ボタンを次の行の右へ。 */
+.publication-export-progress[data-file='true'] {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.publication-export-progress[data-file='true'] .publication-export-progress-message {
+  flex: 1 1 auto;
+}
+
+.publication-export-progress[data-file='true'] .publication-export-progress-buttons {
+  flex-wrap: wrap;
+  align-items: center;
+  margin-left: auto;
+}

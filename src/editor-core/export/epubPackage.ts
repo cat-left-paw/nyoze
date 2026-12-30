@@ -11,6 +11,7 @@
  * - EPUB の中に書く文言（目次・表紙など）は固定で持たず、入力で受け取る（本の言語で決める。`epubLabels.ts`）。
  * - ここでは XML 1.0 で使えない文字を消さない・置き換えない（`epubSelfCheck.ts` が見つけて書き出しを止める）。
  */
+import { reflowCssSpecifiesFonts } from './contentCss'
 import type { PublicationTypesetting } from './publicationTypesetting'
 import type { PublicationTypography } from './publicationTypography'
 import type { ExportWritingMode } from './singleDocumentExportRequest'
@@ -612,10 +613,14 @@ export function buildEpubPackage(input: EpubPackageInput): EpubPackageFiles {
     ...metadata.translators.map((name) => ({ name, role: 'trl' })),
   ].filter((creator) => creator.name.trim().length > 0)
   const spineIds = [...(coverPageFile ? ['cover-page'] : []), ...sectionItems.map((item) => item.id)]
+  // EPUB-APPLE-BOOKS-FONTS1: Apple の「ブック」は、この印がないと、CSS に書いた本文の書体を使わない（いつも明朝になる）。
+  // 書体を書かない EPUB（登録したフォントを使っているとき）には付けない。
+  const specifiesFonts = reflowCssSpecifiesFonts(input.typography)
   const opf = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="publication-id" xml:lang="' +
-      escapeXmlAttribute(language) + '">',
+      escapeXmlAttribute(language) + '"' +
+      (specifiesFonts ? ' prefix="ibooks: http://vocabulary.itunes.apple.com/rdf/ibooks/vocabulary-extensions-1.0/"' : '') + '>',
     '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">',
     '<dc:identifier id="publication-id">' + escapeXmlText(input.identifier) + '</dc:identifier>',
     '<dc:title>' + escapeXmlText(bookTitle) + '</dc:title>',
@@ -630,6 +635,7 @@ export function buildEpubPackage(input: EpubPackageInput): EpubPackageFiles {
     '<meta property="dcterms:modified">' + formatEpubModified(input.modified) + '</meta>',
     // EPUB 2 の読み方をするリーダー（表紙の画像を name="cover" で探す）のための指定。
     ...(cover ? ['<meta name="cover" content="cover-image" />'] : []),
+    ...(specifiesFonts ? ['<meta property="ibooks:specified-fonts">true</meta>'] : []),
     '</metadata>',
     '<manifest>',
     ...manifestItems.map(renderManifestItem),

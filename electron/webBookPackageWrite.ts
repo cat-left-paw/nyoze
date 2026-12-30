@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import type { ResolvedWebBookAssetRegistry } from "./webBookAssetResolution";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 export type WebBookPackageManifest = {
   formatVersion: 1;
@@ -26,16 +27,16 @@ export function webBookPackageWriteErrorMessage(error: unknown): string {
   if (error instanceof WebBookPackageWriteError) {
     switch (error.kind) {
       case "target-not-empty":
-        return "選択したフォルダには既存のファイルがあるため、Web 公開用パッケージを書き出せません。空のフォルダを選択してください。";
+        return currentUiMessage("exportError.packageTargetNotEmpty");
       case "target-symlink":
-        return "シンボリックリンクのフォルダには、Web 公開用パッケージを書き出せません。";
+        return currentUiMessage("exportError.packageTargetSymlink");
       case "target-invalid":
-        return "選択したフォルダは、Web 公開用パッケージの出力先として使用できません。";
+        return currentUiMessage("exportError.packageTargetInvalid");
       case "write-failed":
-        return "Web 公開用パッケージの書き込みに失敗しました。";
+        return currentUiMessage("exportError.packageWriteFailed");
     }
   }
-  return "Web 公開用パッケージの書き込みに失敗しました。";
+  return currentUiMessage("exportError.packageWriteFailed");
 }
 
 /** Test-only failure injection for the final staging -> target publication. */

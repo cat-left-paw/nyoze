@@ -19,6 +19,9 @@
 import {
   defaultPagedCompositions,
   isPagedFontSizePt,
+  PAGED_FONT_SIZE_MAX_PT,
+  PAGED_FONT_SIZE_MIN_PT,
+  PAGED_FONT_SIZE_STEP_PT,
   PAGED_CHARS_PER_LINE_MAX,
   PAGED_CHARS_PER_LINE_MIN,
   PAGED_LINES_PER_COLUMN_MAX,
@@ -245,6 +248,23 @@ export function parsePdfFontSizeDraft(text: string): number | null {
   if (!/^\d{1,2}(\.\d{1,2})?$/.test(trimmed)) return null
   const value = Number(trimmed)
   return isPagedFontSizePt(value) ? value : null
+}
+
+/** 文字の大きさを「指定する」にしたときの、計算の結果が無いときの値（pt）。 */
+const FALLBACK_CUSTOM_FONT_SIZE_PT = 9
+
+/**
+ * SMALL-FIXES3: 文字の大きさを「自動」から「指定する」へ切り替えたときの、最初の値（pt）。今の計算の結果から始める。
+ * 自動の計算は下限より小さい値も出す（字数・行数を詰めた組。例: A4 横長・2 段・48 字 × 39 行は 4.75pt）ので、数字で
+ * 指定できる範囲（5〜40pt・0.25pt 単位）へ寄せる。寄せた大きさで紙に収まらないときは、「収まらない」の知らせになる。
+ */
+export function pdfCustomFontSizeStart(preview: PagedLayoutResult | null): number {
+  const computed = preview?.kind === 'ok'
+    ? preview.layout.fontSizePt
+    : preview?.kind === 'layout-does-not-fit' ? preview.fontSizePt : null
+  if (computed === null || !Number.isFinite(computed)) return FALLBACK_CUSTOM_FONT_SIZE_PT
+  const stepped = Math.round(computed / PAGED_FONT_SIZE_STEP_PT) * PAGED_FONT_SIZE_STEP_PT
+  return Math.min(PAGED_FONT_SIZE_MAX_PT, Math.max(PAGED_FONT_SIZE_MIN_PT, stepped))
 }
 
 // ─── 表示の値 ─────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { ConflictKind } from '../utils/externalEditConflict'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 export type ExternalEditConflictAction = 'overwrite' | 'saveAs' | 'cancel'
 
@@ -13,6 +14,7 @@ export function ExternalEditConflictModal({
   conflictKind,
   onAction,
 }: ExternalEditConflictModalProps) {
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, conflictKind !== null)
 
@@ -20,8 +22,8 @@ export function ExternalEditConflictModal({
 
   const message =
     conflictKind === 'deleted'
-      ? 'ファイルが外部で削除または移動されています。保存を続行しますか？'
-      : 'ファイルが外部で変更されています。上書きすると外部の変更が失われます。'
+      ? t('editConflict.deleted', 'helper')
+      : t('editConflict.modified', 'helper')
 
   return (
     <div ref={overlayRef} className='prompt-overlay' onClick={() => onAction('cancel')}>
@@ -29,17 +31,17 @@ export function ExternalEditConflictModal({
         className='external-edit-conflict-dialog'
         onClick={(event) => event.stopPropagation()}
       >
-        <div className='prompt-title'>外部変更の検出</div>
+        <div className='prompt-title'>{t('editConflict.title')}</div>
         <p className='external-edit-conflict-message'>{message}</p>
         <div className='prompt-buttons'>
           <button type='button' onClick={() => onAction('cancel')}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='button' onClick={() => onAction('saveAs')}>
-            別名で保存
+            {t('editConflict.saveAs')}
           </button>
           <button type='button' className='danger' onClick={() => onAction('overwrite')}>
-            上書き保存
+            {t('editConflict.overwrite')}
           </button>
         </div>
       </section>

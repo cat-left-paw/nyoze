@@ -1,6 +1,7 @@
 import type { Editor } from '@tiptap/core'
 import type { EditorState } from '@tiptap/pm/state'
 import type { Node as PMNode } from '@tiptap/pm/model'
+import { keepCaretMarks } from './caretMarks'
 
 const NON_STICKY_MARKS = ['bold', 'italic', 'strike', 'link'] as const
 
@@ -30,6 +31,8 @@ function isBoundaryOutsideCursor(state: EditorState): boolean {
 }
 
 export function clearStoredMarksAtBoundary(editor: Editor): boolean {
+  // CARET-MARKS1: 範囲を選ばずに入れた太字などを続けている間は、外さない。
+  if (keepCaretMarks(editor.view)) return false
   if (!isBoundaryOutsideCursor(editor.state)) return false
   editor.view.dispatch(editor.state.tr.setStoredMarks([]))
   return true

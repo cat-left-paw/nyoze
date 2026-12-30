@@ -8,6 +8,7 @@
 import path from "node:path";
 import fs from "node:fs";
 import { randomBytes } from "node:crypto";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 export async function openAtomicTempFile(
   targetPath: string,
@@ -221,7 +222,7 @@ function sleepSync(delayMs: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
 }
 
-function renameTempOverTargetSync(tempPath: string, targetPath: string): void {
+export function renameTempOverTargetSync(tempPath: string, targetPath: string): void {
   let lastError: unknown = null;
   const attemptLimit = resolveAtomicReplaceAttemptLimit();
   for (let attempt = 0; attempt < attemptLimit; attempt += 1) {
@@ -396,25 +397,25 @@ export function classifySaveError(error: unknown): {
     case "EFBIG":
       return {
         errorKind: "disk-full",
-        errorMessage: "ディスクの空き容量が不足しています。",
+        errorMessage: currentUiMessage("saveError.diskFull"),
       };
     case "EACCES":
     case "EPERM":
     case "EROFS":
       return {
         errorKind: "permission",
-        errorMessage: "ファイルに書き込む権限がありません。",
+        errorMessage: currentUiMessage("saveError.permission"),
       };
     case "ENOENT":
     case "ENOTDIR":
       return {
         errorKind: "parent-missing",
-        errorMessage: "保存先のフォルダが見つかりません。",
+        errorMessage: currentUiMessage("saveError.parentMissing"),
       };
     default:
       return {
         errorKind: "write-failed",
-        errorMessage: "ファイルの保存に失敗しました。",
+        errorMessage: currentUiMessage("saveError.writeFailed"),
       };
   }
 }

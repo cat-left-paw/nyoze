@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import type { EditorCoreHandle } from '../../editor-core/types'
 import { buildNoteAnchorColorMap, type NoteColorId } from '../../project/noteColor'
 import { buildNoteAnchorPreviewMap } from '../../project/notePreview'
+import { currentUiMessage, subscribeCurrentUiLanguageMode } from '../i18n/currentUiText'
 import { toProjectRelativeFilePath } from '../../project/notePath'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
 
@@ -38,7 +39,7 @@ export async function loadNoteAnchorPreviewsForFile(
   if (!notes.ok) {
     return {}
   }
-  return buildNoteAnchorPreviewMap(notes.store, relativeFile)
+  return buildNoteAnchorPreviewMap(notes.store, relativeFile, currentUiMessage('editorMark.note'))
 }
 
 export async function loadNoteAnchorColorsForFile(
@@ -119,6 +120,12 @@ export function useNoteAnchorPreviews({
   useEffect(() => {
     void refreshNoteAnchorPreviews()
   }, [activeFilePath, refreshNoteAnchorPreviews])
+
+  // 題も本文も無い付箋の吹き出しは「付箋」と出る。表示の言語を変えたら、その文字だけのために読み直す（App は描き直さない）。
+  useEffect(
+    () => subscribeCurrentUiLanguageMode(() => { void refreshNoteAnchorPreviews() }),
+    [refreshNoteAnchorPreviews],
+  )
 
   return { refreshNoteAnchorPreviews }
 }

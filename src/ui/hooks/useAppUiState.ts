@@ -206,6 +206,7 @@ import {
   nextUiActivePresetIdForChange,
 } from "../themePresetPolicy";
 import { formatDocumentTypeNoticeMessage } from "../utils/documentTypePresentation";
+import { currentUiLabel, currentUiMessage } from "../i18n/currentUiText";
 import { detectRuntimePlatform } from "../utils/platform";
 import { applyTabReorderRequest, type TabReorderRequest } from "../utils/tabReorder";
 import {
@@ -2150,7 +2151,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
         entry.detail === "blocked Shift+Enter in regular paragraph/heading"
       ) {
         showEditorInlineHint(
-          "現在の文書タイプでは通常段落の Shift+Enter は無効です",
+          currentUiMessage("editorHint.shiftEnterDisabled"),
           1600,
         );
       }
@@ -2556,7 +2557,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   /** Save as new custom UI preset (existing presets are immutable). */
   const saveUiThemePreset = useCallback(
     (updated: UiThemePreset) => {
-      const fallback = `カスタムUIテーマ ${uiThemePresets.length + 1}`;
+      const fallback = currentUiMessage("themeStudio.newUiThemeName", { number: uiThemePresets.length + 1 });
       const baseName = normalizePresetName(updated.name, fallback);
       const uniqueName = ensureUniqueName(
         baseName,
@@ -2589,7 +2590,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
   /** Save as new custom doc preset (existing presets are immutable). */
   const saveDocThemePreset = useCallback(
     (updated: DocThemePreset) => {
-      const fallback = `カスタム文書テーマ ${docThemePresets.length + 1}`;
+      const fallback = currentUiMessage("themeStudio.newDocThemeName", { number: docThemePresets.length + 1 });
       const baseName = normalizePresetName(updated.name, fallback);
       const uniqueName = ensureUniqueName(
         baseName,
@@ -2712,7 +2713,7 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
       const source = uiThemePresets.find((p) => p.id === id);
       if (!source) return;
       const duplicatedName = ensureUniqueName(
-        `${source.name} コピー`,
+        currentUiMessage("themeStudio.copyName", { name: source.name }),
         uiThemePresets.map((p) => p.name),
       );
       const clone: UiThemePreset = {
@@ -2743,8 +2744,13 @@ export function useAppUiState({ coreRef, flushDeferredCoreUiSync, invalidateDefe
     (id: string) => {
       const source = docThemePresets.find((p) => p.id === id);
       if (!source) return;
+      // 標準の「UIテーマに追従」は、画面では訳した名前で出る。写しの名前も、見えている名前から作る。
+      const sourceName =
+        source.id === "preset-doc-ui-linked"
+          ? currentUiLabel("displaySettings.documentTheme.uiLinked")
+          : source.name;
       const duplicatedName = ensureUniqueName(
-        `${source.name} コピー`,
+        currentUiMessage("themeStudio.copyName", { name: sourceName }),
         docThemePresets.map((p) => p.name),
       );
       const clone: DocThemePreset = {

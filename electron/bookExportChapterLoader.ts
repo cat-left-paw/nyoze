@@ -65,6 +65,7 @@ export type BookExportBookSummary = {
 /**
  * chapter 単位の読み込み警告。読み込みは継続するが、`markdown: null` になった
  * 理由を呼び出し側（将来の UI / 事前警告表示）が判別できるようにする。
+ * `chapter-read-error` の `detail` は、UTF-8 でない章なら `decode-failed`、ほかは OS の失敗の番号（`EACCES` など）。
  */
 export type BookExportChapterLoadWarning =
   | { kind: "chapter-missing"; path: string; title: string }
@@ -175,22 +176,29 @@ function loadChapter(
     };
   }
 
-  const absolutePath = resolver.resolveAbsolutePath(item.path);
+  const unreadable = (detail: string): ReturnType<typeof loadChapter> => ({
+    chapter: {
+      path: item.path,
+      title: item.title,
+      authors: item.authors,
+      translators: item.translators,
+      markdown: null,
+    },
+    warning: { kind: "chapter-read-error", path: item.path, title: item.title, detail },
+  });
+  let bytes: Buffer;
+  try {
+    bytes = fs.readFileSync(resolver.resolveAbsolutePath(item.path));
+  } catch (error) {
+    return unreadable((error as NodeJS.ErrnoException).code ?? "read-failed");
+  }
+  // UTF-8 でない章は、エディタで開く時（`readUtf8FileWithinLimitDetailed`）と同じく読まない。`readFileSync(path, "utf-8")` は、
+  // 読めない所を U+FFFD に替えて成功するので、文字化けした章が知らせなしで本に入る。先頭の BOM は、エディタと同じく除く。
   let raw: string;
   try {
-    raw = fs.readFileSync(absolutePath, "utf-8");
-  } catch (error) {
-    const detail = (error as NodeJS.ErrnoException).code ?? "read-failed";
-    return {
-      chapter: {
-        path: item.path,
-        title: item.title,
-        authors: item.authors,
-        translators: item.translators,
-        markdown: null,
-      },
-      warning: { kind: "chapter-read-error", path: item.path, title: item.title, detail },
-    };
+    raw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return unreadable("decode-failed");
   }
 
   // frontmatter は読むだけで書き換えない。`parseMarkdown` に渡す前提の本文

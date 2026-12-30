@@ -1,3 +1,4 @@
+import { readEditorMarkText } from '../editorMarkText'
 import { indexDocumentHeadings } from '../features/documentNodeIndex'
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
@@ -16,6 +17,8 @@ export type HeadingFoldPluginState = {
 
 type FoldMeta =
   | { type: 'toggle'; pos: number }
+  /** LINE-END-SPACES1: 文書全体の置き換えの後の、折りたたんだ見出し（`keepFoldedHeadings`）。 */
+  | { type: 'keep'; folded: number[] }
   /** RELEASE-FIX1-C: 指定した見出しだけを開く（開いているものは変えない）。 */
   | { type: 'unfold'; positions: number[] }
   | { type: 'unfoldAll' }
@@ -108,6 +111,28 @@ export function buildUnfoldTransaction(state: EditorState, positions: readonly n
     .setMeta('addToHistory', false)
 }
 
+/**
+ * LINE-END-SPACES1: 見出しの並びが変わらない文書全体の置き換えで、折りたたみをそのまま引き継ぐ（何番目の見出しかで対応づける）。
+ * 下の「隠れた所へ新しい中身が入ったら開く」の対象にしない。見出しの数が変わったときは何もしない。
+ */
+export function keepFoldedHeadings(state: EditorState, tr: Transaction): Transaction {
+  const folded = headingFoldPluginKey.getState(state)?.folded ?? []
+  if (folded.length === 0) return tr
+  const before = headingPositions(state.doc)
+  const after = headingPositions(tr.doc)
+  if (before.length !== after.length) return tr
+  const kept = before.flatMap((pos, i) => (folded.includes(pos) ? [after[i]] : []))
+  return tr.setMeta(headingFoldPluginKey, { type: 'keep', folded: kept } satisfies FoldMeta)
+}
+
+function headingPositions(doc: PMNode): number[] {
+  const positions: number[] = []
+  indexDocumentHeadings(doc).forEach(({ node, pos }) => {
+    if (node.type.name === 'heading') positions.push(pos)
+  })
+  return positions
+}
+
 // ---------------------------------------------------------------------------
 // Position mapping
 // ---------------------------------------------------------------------------
@@ -193,7 +218,7 @@ function createToggleWidget(headingPos: number, isFolded: boolean): HTMLSpanElem
   span.dataset.headingPos = String(headingPos)
   span.dataset.folded = isFolded ? '1' : '0'
   span.setAttribute('role', 'button')
-  span.setAttribute('aria-label', isFolded ? '展開' : '折りたたみ')
+  span.setAttribute('aria-label', isFolded ? readEditorMarkText().expandHeading : readEditorMarkText().collapseHeading)
   span.setAttribute('contenteditable', 'false')
 
   // 4 chevron icons for different writing modes and fold states
@@ -224,7 +249,7 @@ function createEllipsisWidget(headingPos: number, preview: string): HTMLSpanElem
   span.dataset.headingPos = String(headingPos)
   span.dataset.preview = preview
   span.setAttribute('contenteditable', 'false')
-  span.setAttribute('aria-label', '折りたたまれた内容')
+  span.setAttribute('aria-label', readEditorMarkText().foldedContent)
   // Tabler Icons: message
   span.innerHTML =
     `<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24"` +
@@ -417,6 +442,8 @@ export const HeadingFold = Extension.create({
 
             if (meta) {
               switch (meta.type) {
+                case 'keep':
+                  return { folded: meta.folded }
                 case 'toggle': {
                   const existing = value.folded.includes(meta.pos)
                   const folded = existing

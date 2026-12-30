@@ -214,7 +214,7 @@ export function createEditorRendererLossMain(deps: EditorRendererLossDeps): Edit
     }
 
     function showDirtyDialog(dialog: number, open: OpenDialog, intent: DirtyCloseIntent): void {
-      const copy = buildDirtyCloseDialogCopy(intent, deps.platform);
+      const copy = buildDirtyCloseDialogCopy(intent, deps.platform, deps.uiLanguageMode());
       deps.diagnostics.recordDirtyDialogShown(intent);
       open.shown = true;
       deps

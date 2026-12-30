@@ -32,6 +32,15 @@ export class MarkdownSaveInlineWriter {
     this.append(text)
   }
 
+  /**
+   * LINEBREAK-SOURCE1: 段落の中の改行（`text` = 元の書き方＋`\n`）。`readsBackslash` は、`\` ＋改行を「改行の印」と
+   * 読まれる場所か。そこでは、見える `\` の直後の改行も句読点と同じく `\\` と書く（`\` が消えて改行の印になるため）。
+   */
+  lineBreak(text: string, readsBackslash: boolean): void {
+    if (this.protectBackslashes && readsBackslash && text === '\n') this.flushPending('\\')
+    this.raw(text)
+  }
+
   private flushPending(next: string): void {
     if (this.pendingBackslash) {
       const double = ASCII_PUNCTUATION_CHAR.test(next)

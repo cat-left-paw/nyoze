@@ -7,20 +7,24 @@ import type {
   PageViewerReadingSimpleCoverWritingMode,
 } from '../../settings/pageViewerReadingSurfaceSettings'
 import type { WritingMode } from '../../settings/types'
+import { renderPageViewerPlainText, type PageViewerAutoTcyRenderOptions } from './pageViewerNodeRenderer'
+import { usePageViewerText } from './pageViewerText'
 
 function effectiveWritingMode(value: PageViewerReadingSimpleCoverWritingMode, viewer: WritingMode): WritingMode {
   return value === 'inherit' ? viewer : value
 }
 
-export function PageViewerSimpleCoverFrame({ item, itemIndex, isActive, viewerWritingMode, coverWritingMode, layout, showRoleLabels }: {
+export function PageViewerSimpleCoverFrame({ item, itemIndex, isActive, viewerWritingMode, coverWritingMode, layout, autoTcy, showRoleLabels }: {
   item: PageViewFixedSyntheticPageItem
   itemIndex: number
   isActive: boolean
   viewerWritingMode: WritingMode
   coverWritingMode: PageViewerReadingSimpleCoverWritingMode
   layout: PageViewerReadingSimpleCoverLayout
+  autoTcy?: PageViewerAutoTcyRenderOptions
   showRoleLabels: boolean
 }) {
+  const t = usePageViewerText()
   const frameRef = useRef<HTMLDivElement | null>(null)
   const groupRef = useRef<HTMLDivElement | null>(null)
   const titleProbeRef = useRef<HTMLDivElement | null>(null)
@@ -68,7 +72,13 @@ export function PageViewerSimpleCoverFrame({ item, itemIndex, isActive, viewerWr
     : mode === 'vertical-rl'
       ? 'vertical-flow'
       : 'horizontal-flow'
-  const authorText = `${showRoleLabels ? '著　' : ''}${item.entry.author ?? ''}`
+  // 縦中横は、本文ではなく表紙の書字方向で決める（測る見えない要素にも同じものを出し、長さを合わせる）。
+  const coverTcy = autoTcy && { ...autoTcy, enabled: autoTcy.requested === true && mode === 'vertical-rl' }
+  const titleText = item.entry.title ? renderPageViewerPlainText(item.entry.title, coverTcy) : null
+  const authorTcy = coverTcy && { ...coverTcy, enabled: coverTcy.enabled && !useHorizontalAuthorFallback }
+  const authorLabel = showRoleLabels ? t('pageViewer.authorPrefix', 'body') : ''
+  const authorText = <>{authorLabel}{renderPageViewerPlainText(item.entry.author ?? '', authorTcy)}</>
+  const authorProbeText = <>{authorLabel}{renderPageViewerPlainText(item.entry.author ?? '', coverTcy)}</>
 
   return (
     <div ref={frameRef} className="page-viewer-window__page-frame page-viewer-window__page-frame--fixed-synthetic" data-page-sequence-active={isActive ? 'true' : 'false'} data-page-sequence-kind="fixedSyntheticPage" data-page-sequence-item-index={itemIndex} data-section-id={item.sectionId} aria-hidden={!isActive}>
@@ -77,16 +87,16 @@ export function PageViewerSimpleCoverFrame({ item, itemIndex, isActive, viewerWr
         data-simple-cover-layout={layout}
         data-simple-cover-writing-mode={mode}
         data-simple-cover-author-layout={authorLayout}
-        aria-label="簡易表紙"
+        aria-label={t('pageViewer.simpleCover')}
       >
         <div ref={groupRef} className="page-viewer-window__simple-cover-group">
-          {item.entry.title ? <div className="page-viewer-window__simple-cover-title-group" data-simple-cover-region="title"><h1 className="page-viewer-window__simple-cover-title">{item.entry.title}</h1></div> : null}
+          {item.entry.title ? <div className="page-viewer-window__simple-cover-title-group" data-simple-cover-region="title"><h1 className="page-viewer-window__simple-cover-title">{titleText}</h1></div> : null}
           {item.entry.author ? <div className="page-viewer-window__simple-cover-credit-group" data-simple-cover-region="author"><p className="page-viewer-window__simple-cover-credit">{authorText}</p></div> : null}
         </div>
         {shouldProbeCenterAuthor ? (
           <div className="page-viewer-window__simple-cover-probes" aria-hidden="true">
-            <div ref={titleProbeRef} className="page-viewer-window__simple-cover-probe page-viewer-window__simple-cover-probe--title">{item.entry.title}</div>
-            <div ref={authorProbeRef} className="page-viewer-window__simple-cover-probe page-viewer-window__simple-cover-probe--author">{authorText}</div>
+            <div ref={titleProbeRef} className="page-viewer-window__simple-cover-probe page-viewer-window__simple-cover-probe--title">{titleText}</div>
+            <div ref={authorProbeRef} className="page-viewer-window__simple-cover-probe page-viewer-window__simple-cover-probe--author">{authorProbeText}</div>
           </div>
         ) : null}
       </section>

@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import type { PageViewerImageScope } from './pageViewerTypes'
 import { buildPageViewerImageDisplayUrl } from './pageViewerImageUrl'
+import { usePageViewerText } from './pageViewerText'
 
 function PageViewerImagePlaceholder({ alt }: { alt: string }) {
-  const label = alt.trim() ? `画像を表示できません: ${alt}` : '画像を表示できません'
+  const t = usePageViewerText()
+  const label = t('pageViewer.imageUnavailable') + (alt.trim() ? `: ${alt}` : '')
   return (
     <span className="page-viewer-window__image-placeholder" data-page-viewer-image-placeholder="true" role="img" aria-label={label}>
       {label}

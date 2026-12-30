@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EditorCoreHandle } from '../../editor-core/types'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 export function useParagraphPlainCloseGuard(
   coreRef: { current: EditorCoreHandle | null },
@@ -18,7 +19,7 @@ export function useParagraphPlainCloseGuard(
       event.preventDefault()
       event.returnValue = ''
       void window.nyozeBridge?.appState?.setDocumentDirty(true).catch(() => {})
-      current.current.showNotice('段落プレーン編集に未確定の文字があります。もう一度閉じて保存または破棄を選んでください。')
+      current.current.showNotice(currentUiMessage('paragraphPlain.closeBlocked'))
     }
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)

@@ -15,7 +15,13 @@ import {
   type ResolvedExternalExportOptions,
 } from './externalExportOptions'
 import type { BookExportBookInfo, BookExportChapterInfo } from './bookExportMetadata'
+import { joinExportListItem } from './exportListItem'
 import { SOURCE_SPELLING_MARK_NAME } from '../io/sourceSpelling'
+
+/** 変換の知らせの文（画面では、表示の言語の文へ替える。`mapBookExportWarningsToDisplayItems.ts`）。 */
+export const AOZORA_ALIGN_CENTER_WARNING =
+  'align-center は青空文庫の「ページの左右中央」注記（ページ単位配置）とは意味が異なるため、５字下げとして近似出力'
+export const AOZORA_ALIGN_END_WARNING = 'align-end は青空文庫の地付き注記として近似出力'
 
 export type AozoraTextExportWarningCode =
   | 'unsupported-node'
@@ -412,8 +418,7 @@ function serializeDirectiveBlock(ctx: ExportContext, node: PMNode, level: number
   if (attrs.kind === 'align' && attrs.name === 'center') {
     pushWarning(ctx, {
       code: 'approximate-directive',
-      message:
-        'align-center は青空文庫の「ページの左右中央」注記（ページ単位配置）とは意味が異なるため、５字下げとして近似出力',
+      message: AOZORA_ALIGN_CENTER_WARNING,
       directive: token || 'align-center',
     })
     // indent-N と同じ字下げ状態遷移 helper に乗せる。現在の ambient level に
@@ -429,7 +434,7 @@ function serializeDirectiveBlock(ctx: ExportContext, node: PMNode, level: number
   if (attrs.kind === 'align' && attrs.name === 'end') {
     pushWarning(ctx, {
       code: 'approximate-directive',
-      message: 'align-end は青空文庫の地付き注記として近似出力',
+      message: AOZORA_ALIGN_END_WARNING,
       directive: token || 'align-end',
     })
     // `［＃地付き］` / `［＃ここから地付き］…［＃ここで地付き終わり］` は align-end
@@ -567,19 +572,14 @@ function serializeAozoraListItem(
   listItem.forEach((child) => {
     lines.push(serializeBlock(ctx, child, level))
   })
-  const [first, ...rest] = lines
-  const indent = ' '.repeat(marker.length)
-  let text = `${marker}${first ?? ''}`
-  for (const line of rest) {
-    text += `\n${indent}${line}`
-  }
-  return text
+  return joinExportListItem(marker, lines)
 }
 
 function serializeAozoraBulletList(ctx: ExportContext, node: PMNode, level: number): string {
   const items: string[] = []
   node.forEach((listItem) => {
-    items.push(serializeAozoraListItem(ctx, listItem, '・', level))
+    // 前の項目の中の引用の「字下げ終わり」は、次の項目の印（・ / N.）より前に出す。
+    items.push(serializeWithIndentTransition(ctx, level, () => serializeAozoraListItem(ctx, listItem, '・', level)))
   })
   return items.join('\n')
 }
@@ -588,7 +588,7 @@ function serializeAozoraOrderedList(ctx: ExportContext, node: PMNode, level: num
   let counter = (node.attrs.start as number) ?? 1
   const items: string[] = []
   node.forEach((listItem) => {
-    items.push(serializeAozoraListItem(ctx, listItem, `${counter}. `, level))
+    items.push(serializeWithIndentTransition(ctx, level, () => serializeAozoraListItem(ctx, listItem, `${counter}. `, level)))
     counter++
   })
   return items.join('\n')

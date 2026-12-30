@@ -53,6 +53,8 @@ import {
 } from "../src/ui/export-preview/exportPreviewProtocol";
 import { loadBookExportChaptersForProject, type BookExportChapterLoadFailure } from "./bookExportChapterLoader";
 import { resolveBoundedDocumentPath, runBookExportOperation, type BookExportOperationDeps } from "./bookExportOperation";
+import type { ExportedFiles } from "./exportedFiles";
+import type { ExportedFileActionResult } from "../src/ui/utils/exportedFileKinds";
 import {
   createExportPreviewController,
   type ExportPreviewController,
@@ -135,6 +137,8 @@ export type ExportPreviewMainDeps = {
     /** PV-4a2: Book の窓の Web Book のタブの「出力」（Book の書き出しの本体の deps）。 */
     book: BookExportOperationDeps;
   };
+  /** EXPORT-OPEN-FILE1: 書き出したファイルの「開く」「フォルダで表示」（編集の窓と同じ、main が覚えているパスの表）。 */
+  exportedFiles: ExportedFiles;
   /** PV-1b: 書き出しのキャンセル（job の id と持ち主の窓が一致したときだけ。今の `export:cancel` と同じ job の表）。 */
   cancelExportJob: (senderId: number, jobId: unknown) => boolean;
   /**
@@ -487,7 +491,8 @@ export function installExportPreview(deps: ExportPreviewMainDeps): ExportPreview
     const exportDeps = deps.createExportDeps(window, event.sender);
     return {
       kind: "book-web-book",
-      result: await runBookExportOperation(exportDeps.book, deps.boundary, event, payload.filePath, payload.request),
+      result: deps.exportedFiles.remember(await runBookExportOperation(exportDeps.book, deps.boundary, event, payload.filePath, payload.request)),
+      isPackage: payload.request.options?.webBook?.outputProfile === "package",
     };
   };
 
@@ -500,7 +505,11 @@ export function installExportPreview(deps: ExportPreviewMainDeps): ExportPreview
     const payload = controller.webBookExportPayload(args);
     if (!payload || window.isDestroyed()) return { kind: "unavailable" };
     const exportDeps = deps.createExportDeps(window, event.sender);
-    return { kind: "web-book", result: await runWebBookDocumentExportOperation(exportDeps.webBook, deps.boundary, payload) };
+    return {
+      kind: "web-book",
+      result: deps.exportedFiles.remember(await runWebBookDocumentExportOperation(exportDeps.webBook, deps.boundary, payload)),
+      isPackage: payload.outputProfile === "package",
+    };
   };
 
   /**
@@ -516,11 +525,11 @@ export function installExportPreview(deps: ExportPreviewMainDeps): ExportPreview
     if (request.kind === "document") {
       const result = await runDocumentPublicationExportOperation(exportDeps.epub, deps.boundary, request.payload) as DocumentPublicationExportIpcResult;
       if (!result.saved && (result.errorKind === "cover-invalid" || result.errorKind === "cover-unavailable")) controller.epubCoverFailed();
-      return { kind: "epub-document", result };
+      return { kind: "epub-document", result: deps.exportedFiles.remember(result) };
     }
     const result = await runBookEpubExportOperation(exportDeps.epub, deps.boundary, request.filePath, request.request);
     if (result.kind === "cover-invalid" || result.kind === "cover-unavailable") controller.epubCoverFailed();
-    return { kind: "epub-book", result };
+    return { kind: "epub-book", result: deps.exportedFiles.remember(result) };
   };
 
   // プレビューの窓 → main: 「書き出す…」（今の設定の欄の値で、今の書き出しの経路を呼ぶ）。PV-4a: Web Book のタブは引数を持つ。
@@ -538,9 +547,9 @@ export function installExportPreview(deps: ExportPreviewMainDeps): ExportPreview
     if (!request || window.isDestroyed()) return { kind: "unavailable" };
     const exportDeps = deps.createExportDeps(window, event.sender);
     if (request.kind === "document") {
-      return await runDocumentPublicationExportOperation(exportDeps.epub, deps.boundary, request.payload, exportDeps.pdf) as PdfExportIpcResult;
+      return deps.exportedFiles.remember(await runDocumentPublicationExportOperation(exportDeps.epub, deps.boundary, request.payload, exportDeps.pdf) as PdfExportIpcResult);
     }
-    return runBookPdfExportOperation(exportDeps.pdf, deps.boundary, request.filePath, {
+    return deps.exportedFiles.remember(await runBookPdfExportOperation(exportDeps.pdf, deps.boundary, request.filePath, {
       selector: { bookId: request.bookId },
       options: {
         pdf: request.options.pdf,
@@ -548,8 +557,12 @@ export function installExportPreview(deps: ExportPreviewMainDeps): ExportPreview
         boundary: { insertPageBreakBetweenChapters: request.options.insertPageBreakBetweenChapters },
         lineBreakPolicy: request.options.lineBreakPolicy,
       },
-    });
+    }));
   });
+
+  // EXPORT-OPEN-FILE1: 保存できたファイルのパスは main が覚える（「開く」「フォルダで表示」は、そのパスだけを受ける）。
+  deps.ipcMain.handle(EXPORT_PREVIEW_CHANNELS.actOnExportedFile, async (event, raw): Promise<ExportedFileActionResult> =>
+    fromPreviewWindow(event) ? deps.exportedFiles.act(raw) : "failed");
 
   // PV-4b: プレビューの窓 → main: EPUB の表紙を選ぶ（プレビューの窓の main frame からだけ。引数は受けない）。答えは名前・大きさ・
   // 失敗の理由だけ（bytes・token は窓の UI へ渡さない）。

@@ -56,6 +56,7 @@ import {
   type PublicationPdfWarning,
 } from "./publicationPdfBuild";
 import type { ResolveWebBookAssetOriginContext } from "./webBookAssetResolution";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 // ─── 結果 ────────────────────────────────────────────────────────────────────────
 
@@ -420,7 +421,7 @@ export async function runBookPdfExportOperation(
   request: BookPdfExportRequest,
 ): Promise<PdfExportIpcResult> {
   const realPath = resolveBoundedDocumentPath(boundary, rawFilePath);
-  if (!realPath) return { kind: "validation-failed", errorMessage: "書き出し元のファイルパスが不正です。" };
+  if (!realPath) return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidSourcePath") };
   const project = resolveProjectRootWithFs(realPath, boundary.getWorkspaceRoot());
   if (!project) return { kind: "not-in-project" };
 

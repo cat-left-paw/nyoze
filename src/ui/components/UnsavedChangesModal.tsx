@@ -1,5 +1,6 @@
 import { useRef } from 'react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 type UnsavedChangesModalProps = {
   open: boolean
@@ -14,6 +15,7 @@ export function UnsavedChangesModal({
   onSaveAndContinue,
   onDiscardAndContinue,
 }: UnsavedChangesModalProps) {
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, open)
 
@@ -22,19 +24,19 @@ export function UnsavedChangesModal({
   return (
     <div ref={overlayRef} className='prompt-overlay' onClick={onCancel}>
       <section className='unsaved-changes-dialog' onClick={(event) => event.stopPropagation()}>
-        <div className='prompt-title'>未保存の変更があります</div>
+        <div className='prompt-title'>{t('unsavedChanges.title')}</div>
         <p className='unsaved-changes-message'>
-          保存していない内容があります。続行する前にどうしますか？
+          {t('unsavedChanges.message', 'helper')}
         </p>
         <div className='prompt-buttons'>
           <button type='button' onClick={onCancel}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='button' onClick={onSaveAndContinue}>
-            保存して続行
+            {t('unsavedChanges.save')}
           </button>
           <button type='button' className='danger' onClick={onDiscardAndContinue}>
-            破棄して続行
+            {t('unsavedChanges.discard')}
           </button>
         </div>
       </section>

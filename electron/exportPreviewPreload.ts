@@ -34,6 +34,7 @@ const bridge: ExportPreviewBridge = {
   // PV-4b: EPUB のタブの「出力」（同じ channel。引数なし）と、表紙を選ぶ（引数なし。答えは名前・大きさ・失敗の理由だけ）。
   exportEpub: () => ipcRenderer.invoke(EXPORT_PREVIEW_CHANNELS.exportPdf),
   chooseEpubCover: () => ipcRenderer.invoke(EXPORT_PREVIEW_CHANNELS.chooseEpubCover),
+  actOnExportedFile: (request) => ipcRenderer.invoke(EXPORT_PREVIEW_CHANNELS.actOnExportedFile, request),
   cancelExport: (jobId) => ipcRenderer.invoke(EXPORT_PREVIEW_CHANNELS.cancelExport, jobId),
   onExportProgress: (listener) => {
     const handler = (_event: Electron.IpcRendererEvent, progress: ExportPreviewExportProgress) => listener(progress)

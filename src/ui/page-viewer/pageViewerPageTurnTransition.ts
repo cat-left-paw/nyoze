@@ -77,6 +77,8 @@ export const PAGE_VIEWER_PAGE_TURN_ZOOM_CLASS = 'is-page-turning-zoom'
  */
 export const PAGE_VIEWER_PAGE_TURN_DIRECTION_ATTR = 'data-page-turn-direction'
 
+import type { UiTextKey } from '../i18n/uiText'
+
 /** ページ遷移アニメーションの選択肢。 */
 export type PageViewerPageTurnTransition = 'none' | 'fade' | 'slide' | 'zoom'
 
@@ -91,12 +93,12 @@ export const PAGE_VIEWER_PAGE_TURN_TRANSITION_OPTIONS: readonly PageViewerPageTu
 /** 既定はこれまでと同じ意味・見た目の `fade` (PV-COL-14 互換)。 */
 export const DEFAULT_PAGE_VIEWER_PAGE_TURN_TRANSITION: PageViewerPageTurnTransition = 'fade'
 
-/** menu に出す日本語ラベル。 */
-export const PAGE_VIEWER_PAGE_TURN_TRANSITION_LABELS: Record<PageViewerPageTurnTransition, string> = {
-  none: 'なし',
-  fade: 'フェード',
-  slide: 'スライド',
-  zoom: 'ズーム',
+/** menu に出す文言の key。 */
+export const PAGE_VIEWER_PAGE_TURN_TRANSITION_LABEL_KEYS: Record<PageViewerPageTurnTransition, UiTextKey> = {
+  none: 'pageViewer.turnNone',
+  fade: 'pageViewer.turnFade',
+  slide: 'pageViewer.turnSlide',
+  zoom: 'pageViewer.turnZoom',
 }
 
 // --- speed (第2次 follow-up: mode ごとの固定 duration を廃止し、

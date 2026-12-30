@@ -1,3 +1,5 @@
+import { UI_TEXT_MESSAGES } from './uiTextRegistryMessages'
+
 export type UiTextLocale = 'ja' | 'en'
 export type UiTextVariant = 'label' | 'tooltip' | 'helper' | 'body'
 
@@ -16,6 +18,7 @@ export type UiTextEntry = {
 }
 
 export const UI_TEXT_REGISTRY = {
+  ...UI_TEXT_MESSAGES,
   'common.menu': {
     label: { ja: 'メニュー', en: 'Menu' },
   },
@@ -1117,6 +1120,22 @@ export const UI_TEXT_REGISTRY = {
   'menu.openFileBackupFolder': {
     label: { ja: 'このファイルのバックアップを開く', en: 'Open Backup for This File' },
   },
+  // STORE-USERDATA-FOLDER1: フォルダを開けなかった時の警告の画面（`electron/userDataFolderOpen.ts`）。
+  'userDataFolder.openFailed.recovery': {
+    label: { ja: '控えのフォルダを開けませんでした。', en: 'Could not open the recovery folder.' },
+  },
+  'userDataFolder.openFailed.diagnostics': {
+    label: { ja: '診断情報のフォルダを開けませんでした。', en: 'Could not open the diagnostics folder.' },
+  },
+  'userDataFolder.openFailed.backups': {
+    label: { ja: 'バックアップフォルダを開けませんでした。', en: 'Could not open the backup folder.' },
+  },
+  'userDataFolder.openFailed.fileBackup': {
+    label: { ja: 'このファイルのバックアップフォルダを開けませんでした。', en: 'Could not open the backup folder for this file.' },
+  },
+  'userDataFolder.openFailed.location': {
+    label: { ja: '場所', en: 'Location' },
+  },
   'menu.export': {
     label: { ja: '書き出し', en: 'Export' },
   },
@@ -1717,6 +1736,30 @@ export const UI_TEXT_REGISTRY = {
   'exportPreview.itemRubyOverhang': {
     label: { ja: 'ルビを前後の字にかける', en: 'Let ruby overhang nearby characters' },
   },
+  'exportPreview.itemEpubBodyFont': {
+    label: { ja: '本文の書体', en: 'Body font' },
+  },
+  'exportPreview.itemEpubHeadingFont': {
+    label: { ja: '見出しの書体', en: 'Heading font' },
+  },
+  'exportPreview.epubFontDisplay': {
+    label: { ja: '表示設定に合わせる', en: 'Follow Display Settings' },
+  },
+  'exportPreview.epubFontSameAsBody': {
+    label: { ja: '本文と同じ', en: 'Same as body' },
+  },
+  'exportPreview.epubFontMincho': {
+    label: { ja: '明朝', en: 'Mincho' },
+  },
+  'exportPreview.epubFontGothic': {
+    label: { ja: 'ゴシック', en: 'Gothic' },
+  },
+  'exportPreview.infoEpubFont': {
+    label: {
+      ja: '「表示設定に合わせる」では、表示設定で登録した書体を使っていると、書体を指定しません（読むアプリの書体になります）。明朝・ゴシックを選ぶと、その種類を指定します。実際の書体は、読むアプリとその設定で決まります。',
+      en: 'With “Follow Display Settings”, no font is specified when Display Settings uses a registered font (the reading app decides). Choose Mincho or Gothic to specify the kind. The actual typeface depends on the reading app and its settings.',
+    },
+  },
   'exportPreview.itemHanging': {
     label: { ja: 'ぶら下げ', en: 'Hanging punctuation' },
   },
@@ -1779,7 +1822,7 @@ export const UI_TEXT_REGISTRY = {
     label: { ja: '簡易表紙にする', en: 'Make a simple cover' },
   },
   'exportPreview.itemTitlePageWritingMode': {
-    label: { ja: '書字方向', en: 'Writing direction' },
+    label: { ja: '書字方向', en: 'Direction' },
   },
   'exportPreview.itemTitlePageLayout': {
     label: { ja: 'レイアウト', en: 'Layout' },
@@ -2726,6 +2769,174 @@ export const UI_TEXT_REGISTRY = {
   'menu.bookPageViewer': {
     label: { ja: 'Book 全体をページビューアで開く', en: 'Open Book in Page Viewer' },
   },
+  'pageViewer.alignStart': {
+    label: { ja: '左', en: 'Left' },
+  },
+  'pageViewer.alignCenter': {
+    label: { ja: '中央', en: 'Center' },
+  },
+  'pageViewer.alignEnd': {
+    label: { ja: '右', en: 'Right' },
+  },
+  'pageViewer.coverWritingModeInherit': {
+    label: { ja: '本文に従う', en: 'Same as body' },
+  },
+  'pageViewer.coverWritingModeVerticalRl': {
+    label: { ja: '縦書き', en: 'Vertical' },
+  },
+  'pageViewer.coverWritingModeHorizontalTb': {
+    label: { ja: '横書き', en: 'Horizontal' },
+  },
+  'pageViewer.coverLayoutNormal': {
+    label: { ja: '標準', en: 'Standard' },
+  },
+  'pageViewer.coverLayoutCenter': {
+    label: { ja: '中央', en: 'Centered' },
+  },
+  'pageViewer.headerContentTitle': {
+    label: { ja: 'タイトル', en: 'Title' },
+  },
+  'pageViewer.headerContentTitleAuthor': {
+    label: { ja: 'タイトルと著者', en: 'Title and author' },
+  },
+  'pageViewer.loading': {
+    label: { ja: '読み込み中…', en: 'Loading…' },
+  },
+  'pageViewer.openFailed': {
+    label: { ja: 'ページビューアを開けませんでした。', en: 'Could not open the Page Viewer.' },
+  },
+  'pageViewer.pageContent': {
+    label: { ja: 'ページ内容', en: 'Page content' },
+  },
+  'pageViewer.readingPosition': {
+    label: { ja: '読書位置', en: 'Reading position' },
+  },
+  'pageViewer.chooseTheme': {
+    label: { ja: 'テーマを選ぶ', en: 'Choose a theme' },
+  },
+  'pageViewer.theme': {
+    label: { ja: 'テーマ', en: 'Theme' },
+  },
+  'pageViewer.pageTurnAnimation': {
+    label: { ja: 'ページ遷移アニメーション', en: 'Page turn animation' },
+  },
+  'pageViewer.outline': {
+    label: { ja: 'アウトライン', en: 'Outline' },
+  },
+  'pageViewer.unpinHeader': {
+    label: { ja: 'ヘッダーの固定を解除', en: 'Unpin header' },
+  },
+  'pageViewer.pinHeader': {
+    label: { ja: 'ヘッダーを固定', en: 'Pin header' },
+  },
+  'pageViewer.switchHorizontal': {
+    label: { ja: '横書きに切り替え', en: 'Switch to horizontal writing' },
+  },
+  'pageViewer.switchVertical': {
+    label: { ja: '縦書きに切り替え', en: 'Switch to vertical writing' },
+  },
+  'pageViewer.closeOutline': {
+    label: { ja: 'アウトラインを閉じる', en: 'Close outline' },
+  },
+  'pageViewer.openOutline': {
+    label: { ja: 'アウトラインを開く', en: 'Open outline' },
+  },
+  'pageViewer.pageTurnSpeed': {
+    label: { ja: '速度', en: 'Speed' },
+  },
+  'pageViewer.sectionBody': {
+    label: { ja: '本文・ページ', en: 'Body and page' },
+  },
+  'pageViewer.sectionHeader': {
+    label: { ja: 'ヘッダー', en: 'Header' },
+  },
+  'pageViewer.sectionFooter': {
+    label: { ja: 'フッター', en: 'Footer' },
+  },
+  'pageViewer.simpleCover': {
+    label: { ja: '簡易表紙', en: 'Simple cover' },
+  },
+  'pageViewer.sectionPages': {
+    label: { ja: 'ページ構成', en: 'Page breaks' },
+  },
+  'pageViewer.marginTop': {
+    label: { ja: '上余白', en: 'Top margin' },
+  },
+  'pageViewer.marginBottom': {
+    label: { ja: '下余白', en: 'Bottom margin' },
+  },
+  'pageViewer.marginInline': {
+    label: { ja: '左右余白', en: 'Side margins' },
+  },
+  'pageViewer.paperFrame': {
+    label: { ja: '用紙枠', en: 'Paper frame' },
+  },
+  'pageViewer.showHeader': {
+    label: { ja: 'ヘッダーを表示', en: 'Show header' },
+  },
+  'pageViewer.position': {
+    label: { ja: '位置', en: 'Position' },
+  },
+  'pageViewer.content': {
+    label: { ja: '内容', en: 'Content' },
+  },
+  'pageViewer.showFooter': {
+    label: { ja: 'フッターを表示', en: 'Show footer' },
+  },
+  'pageViewer.showSimpleCover': {
+    label: { ja: '簡易表紙を表示', en: 'Show simple cover' },
+  },
+  'pageViewer.writingDirection': {
+    label: { ja: '書字方向', en: 'Direction' },
+  },
+  'pageViewer.layout': {
+    label: { ja: '配置', en: 'Layout' },
+  },
+  'pageViewer.breakBeforeHeading': {
+    label: { ja: '見出しの前で改ページ', en: 'Page break before headings' },
+  },
+  'pageViewer.headingLevels': {
+    label: { ja: '対象見出し', en: 'Heading levels' },
+  },
+  'pageViewer.noHeadings': {
+    label: { ja: '見出しがありません', en: 'No headings' },
+  },
+  'pageViewer.authorPrefix': {
+    label: { ja: '著　', en: 'By ' },
+  },
+  'pageViewer.translatorPrefix': {
+    label: { ja: '訳　', en: 'Trans. ' },
+  },
+  'pageViewer.contents': {
+    label: { ja: '目次', en: 'Contents' },
+  },
+  'pageViewer.turnNone': {
+    label: { ja: 'なし', en: 'None' },
+  },
+  'pageViewer.turnFade': {
+    label: { ja: 'フェード', en: 'Fade' },
+  },
+  'pageViewer.turnSlide': {
+    label: { ja: 'スライド', en: 'Slide' },
+  },
+  'pageViewer.turnZoom': {
+    label: { ja: 'ズーム', en: 'Zoom' },
+  },
+  'pageViewer.themeDocument': {
+    label: { ja: '文書テーマ追従', en: 'Follow document theme' },
+  },
+  'pageViewer.themeLight': {
+    label: { ja: 'ライト', en: 'Light' },
+  },
+  'pageViewer.themeDark': {
+    label: { ja: 'ダーク', en: 'Dark' },
+  },
+  'pageViewer.themePaper': {
+    label: { ja: 'ペーパー', en: 'Paper' },
+  },
+  'pageViewer.imageUnavailable': {
+    label: { ja: '画像を表示できません', en: 'Image unavailable' },
+  },
   'pageViewer.bookDirtyNotice': {
     label: {
       ja: '未保存の編集は反映されません。ディスク上の保存済みファイルから Book 全体をページビューアで開きます。',
@@ -3120,6 +3331,39 @@ export const UI_TEXT_REGISTRY = {
   },
   'menu.pageViewer': {
     label: { ja: 'ページビューア', en: 'Page Viewer' },
+  },
+  'menu.showEditMarks': {
+    label: { ja: '編集記号を表示', en: 'Show Formatting Marks' },
+  },
+  'menu.addLineEndSpaces': {
+    label: { ja: '行末に半角空白2個を追加', en: 'Add Two Spaces at Line Ends' },
+  },
+  'menu.removeLineEndSpaces': {
+    label: { ja: '行末の半角空白を削除', en: 'Remove Spaces at Line Ends' },
+  },
+  'lineEndSpaces.added': {
+    label: { ja: '行末に半角空白を追加しました（{count} 行）。', en: 'Added spaces at the end of {count} line(s).' },
+  },
+  'lineEndSpaces.removed': {
+    label: { ja: '行末の半角空白を削除しました（{count} 行）。', en: 'Removed spaces at the end of {count} line(s).' },
+  },
+  'lineEndSpaces.nothingToAdd': {
+    label: { ja: '半角空白を追加する行はありません。', en: 'There are no lines to add spaces to.' },
+  },
+  'lineEndSpaces.nothingToRemove': {
+    label: { ja: '半角空白を削除する行はありません。', en: 'There are no line-end spaces to remove.' },
+  },
+  'lineEndSpaces.refused': {
+    label: {
+      ja: '行末の空白だけを変えられない書き方があるため、文書を変えませんでした。保存して開き直してから、もう一度試してください。',
+      en: 'The document was not changed because more than the line-end spaces would change. Save and reopen it, then try again.',
+    },
+  },
+  'lineEndSpaces.plainModeBlocked': {
+    label: {
+      ja: '行末の空白の追加・削除は、ソースモードと段落プレーン編集を閉じてから使えます。',
+      en: 'Close Source Mode and Paragraph Plain to add or remove line-end spaces.',
+    },
   },
   'menu.resetZoom': {
     label: { ja: 'ズームをリセット', en: 'Actual Size' },
@@ -3715,6 +3959,207 @@ export const UI_TEXT_REGISTRY = {
       ja: '「両方とも残す」を選ぶと、移動中のファイルを新しい名前で移動先に置きます。移動先にあった同名ファイルはそのまま残り、元の場所からはこのファイルがなくなります。',
       en: 'If you choose Keep Both, the item you are moving is placed at the destination under a new name. The file that was already there stays unchanged, and the item is removed from its original location.',
     },
+  },
+  'explorer.deleteBlockedDirty': {
+    label: {
+      ja: '開いている文書に未保存の変更があります。保存するかタブを閉じてから削除してください。',
+      en: 'An open document has unsaved changes. Save it or close its tab before deleting.',
+    },
+  },
+  'explorer.deleteBlockedPending': {
+    label: {
+      ja: '文書の切り替え処理が完了していないため削除できません。少し待ってからもう一度お試しください。',
+      en: 'Cannot delete while the document is still being switched. Wait a moment and try again.',
+    },
+  },
+  'explorer.transferBlockedDirty': {
+    label: {
+      ja: '編集中（未保存）のファイルは移動 / 改名できません。先に保存してください。',
+      en: 'Files with unsaved changes cannot be moved or renamed. Save them first.',
+    },
+  },
+  'explorer.deleteConfirm': {
+    label: { ja: '「{name}」をゴミ箱に移動しますか？', en: 'Move “{name}” to the Trash?' },
+  },
+  'explorer.createdTabLimit': {
+    label: {
+      ja: '文書を作成しました。開いているタブが上限のため、新しいタブでは開けませんでした。不要なタブを閉じてから開いてください。',
+      en: 'The document was created, but it could not be opened in a new tab because the tab limit was reached. Close a tab you do not need, then open it.',
+    },
+  },
+  'explorer.createdCancelled': {
+    label: {
+      ja: '文書を作成しました。編集中の文書から移動できなかったため、新しいタブでは開けませんでした。保存または未保存の変更を解決してから開いてください。',
+      en: 'The document was created, but it could not be opened in a new tab because the current document could not be left. Save or resolve the unsaved changes, then open it.',
+    },
+  },
+  'explorer.createdFailed': {
+    label: {
+      ja: '文書を作成しました。新しいタブで開けませんでした。ファイル一覧から開いてください。',
+      en: 'The document was created, but it could not be opened in a new tab. Open it from the file list.',
+    },
+  },
+  'explorer.renameTitle': {
+    label: { ja: '名前を変更', en: 'Rename' },
+  },
+  'explorer.renameTitleWithExtension': {
+    label: { ja: '名前を変更（{extension}）', en: 'Rename ({extension})' },
+  },
+  'explorer.deleteDetachedTab': {
+    label: {
+      ja: '削除しました。編集中だったタブはファイルとの関連付けを解除しました。内容は残っているので、必要なら別名で保存してください。',
+      en: 'Deleted. The tab you were editing is no longer linked to the file. Its content is still there; use Save As if you need it.',
+    },
+  },
+  'explorer.transferManifestInvalid': {
+    label: {
+      ja: '作品登録 (books.json) に問題があるため、ファイルを移動しませんでした。作品タブで内容を確認してください。',
+      en: 'The file was not moved because the project registration (books.json) has a problem. Check it in the Project tab.',
+    },
+  },
+  'explorer.transferPathConflict': {
+    label: {
+      ja: '移動先の path が作品登録内で衝突するため、ファイルを移動しませんでした。',
+      en: 'The file was not moved because the destination path conflicts with another entry in the project registration.',
+    },
+  },
+  'explorer.transferCrossProject': {
+    label: {
+      ja: '登録済みファイルや付箋付きファイルを別の作品へ移動することはできません。',
+      en: 'Registered files and files with sticky notes cannot be moved to another project.',
+    },
+  },
+  'explorer.transferOverwrite': {
+    label: {
+      ja: '作品登録 / 付箋データを伴うファイルを既存ファイルへ上書き移動することはできません。別名で移動してください。',
+      en: 'A file with project registration or sticky note data cannot replace an existing file. Move it under a different name.',
+    },
+  },
+  'explorer.transferNotesInvalid': {
+    label: {
+      ja: '付箋データ (notes.json) に問題があるため、ファイルを移動しませんでした。',
+      en: 'The file was not moved because the sticky note data (notes.json) has a problem.',
+    },
+  },
+  'explorer.transferRolledBack': {
+    label: {
+      ja: 'ファイルを元に戻しました。作品登録 / 付箋データの更新に失敗したため、移動を中止しました。',
+      en: 'The file was put back. The move was stopped because the project registration or sticky note data could not be updated.',
+    },
+  },
+  'explorer.transferRollbackFailed': {
+    label: {
+      ja: '移動に失敗し、元に戻すこともできませんでした。Finder / Explorer でファイルの状態を確認してください。',
+      en: 'The move failed and the file could not be put back. Check the file in Finder / Explorer.',
+    },
+  },
+  'explorer.transferInvalidPath': {
+    label: { ja: '移動元 / 移動先のパスが不正です。', en: 'The source or destination path is not valid.' },
+  },
+  'explorer.operationFailed': {
+    label: {
+      ja: 'ファイル操作に失敗しました。パスと権限を確認してください。',
+      en: 'The file operation failed. Check the path and permissions.',
+    },
+  },
+  'explorer.reopenFailed': {
+    label: {
+      ja: '前回のフォルダを開けませんでした。ツールバーの「Load」で開き直してください。',
+      en: 'The previous folder could not be opened. Open it again with “Load” in the toolbar.',
+    },
+  },
+  'explorer.invalidDocumentName': {
+    label: {
+      ja: '無効なノート名です。空文字・スラッシュ・先頭ピリオドは使えません。',
+      en: 'This name cannot be used. It cannot be empty, contain a slash, or start with a period.',
+    },
+  },
+  'explorer.documentExists': {
+    label: {
+      ja: '同名のファイルが既に存在します。別名を指定してください。',
+      en: 'A file with this name already exists. Choose another name.',
+    },
+  },
+  'explorer.newDocumentName': {
+    label: { ja: '新規ドキュメント名', en: 'New document name' },
+  },
+  'explorer.create': {
+    label: { ja: '作成', en: 'Create' },
+  },
+  'explorer.createDocumentFailed': {
+    label: {
+      ja: 'ノート作成に失敗しました。パスと権限を確認してください。',
+      en: 'The document could not be created. Check the path and permissions.',
+    },
+  },
+  'explorer.invalidFolderName': {
+    label: {
+      ja: '無効なフォルダ名です。空文字・スラッシュ・先頭ピリオドは使えません。',
+      en: 'This folder name cannot be used. It cannot be empty, contain a slash, or start with a period.',
+    },
+  },
+  'explorer.folderExists': {
+    label: {
+      ja: '同名のフォルダが既に存在します。別名を指定してください。',
+      en: 'A folder with this name already exists. Choose another name.',
+    },
+  },
+  'explorer.newFolderName': {
+    label: { ja: '新規フォルダ名', en: 'New folder name' },
+  },
+  'explorer.createFolderFailed': {
+    label: {
+      ja: 'フォルダ作成に失敗しました。パスと権限を確認してください。',
+      en: 'The folder could not be created. Check the path and permissions.',
+    },
+  },
+  'explorer.renameRootBlocked': {
+    label: { ja: 'ルートディレクトリは改名できません。', en: 'The root folder cannot be renamed.' },
+  },
+  'explorer.invalidEntryName': {
+    label: {
+      ja: '無効な名前です。空文字・スラッシュ・先頭ピリオドは使えません。',
+      en: 'This name cannot be used. It cannot be empty, contain a slash, or start with a period.',
+    },
+  },
+  'explorer.entryExists': {
+    label: {
+      ja: '同名の項目が既に存在します。別名を指定してください。',
+      en: 'An item with this name already exists. Choose another name.',
+    },
+  },
+  'explorer.renameConfirm': {
+    label: { ja: '変更', en: 'Rename' },
+  },
+  'explorer.renameRegisteredFolderBlocked': {
+    label: {
+      ja: '登録済みの本文 / 資料、または付箋を含むフォルダの名前変更は現在対応していません。先にフォルダ内ファイルの登録を解除してからお試しください。',
+      en: 'Folders that contain registered chapters or materials, or sticky notes, cannot be renamed yet. Unregister the files in the folder first, then try again.',
+    },
+  },
+  'explorer.renameFailed': {
+    label: {
+      ja: '改名に失敗しました。パスと権限を確認してください。',
+      en: 'The item could not be renamed. Check the path and permissions.',
+    },
+  },
+  'explorer.revealFailed': {
+    label: { ja: 'Finder/Explorerの表示に失敗しました。', en: 'Could not show the item in Finder / Explorer.' },
+  },
+  'explorer.deleteTabsChanged': {
+    label: {
+      ja: '削除対象のタブの状態が変わりました。もう一度お試しください。',
+      en: 'The tabs for the item to delete have changed. Try again.',
+    },
+  },
+  'explorer.trashFailed': {
+    label: {
+      ja: 'ゴミ箱への移動に失敗しました。パスと権限を確認してください。',
+      en: 'Could not move the item to the Trash. Check the path and permissions.',
+    },
+  },
+  'explorer.dismissError': {
+    label: { ja: 'エラーを閉じる', en: 'Dismiss error' },
   },
   'explorer.transferConflict.keepBoth': {
     label: { ja: '両方とも残す', en: 'Keep Both' },
@@ -4690,12 +5135,6 @@ export const UI_TEXT_REGISTRY = {
       en: 'Edit details in Display Settings…',
     },
   },
-  'toolbar.pageViewerTargetMenu.chevron': {
-    label: {
-      ja: 'ページビューアの対象を選ぶ',
-      en: 'Choose Page Viewer target',
-    },
-  },
   'toolbar.pageViewerTargetMenu.menuAriaLabel': {
     label: {
       ja: 'ページビューアの対象',
@@ -4713,6 +5152,15 @@ export const UI_TEXT_REGISTRY = {
       ja: 'Book 全体をページビューアで開く',
       en: 'Open whole Book in Page Viewer',
     },
+  },
+  'toolbar.exportPreviewTargetMenu.menuAriaLabel': {
+    label: { ja: '書き出す対象', en: 'What to export' },
+  },
+  'toolbar.exportPreviewTargetMenu.openDocument': {
+    label: { ja: '現在の文書を書き出す', en: 'Export current document' },
+  },
+  'toolbar.exportPreviewTargetMenu.openBook': {
+    label: { ja: 'Book 全体を書き出す', en: 'Export whole Book' },
   },
   'displaySettings.support.bugReport': {
     label: { ja: '不具合報告', en: 'Bug Report' },
@@ -4758,6 +5206,12 @@ export const UI_TEXT_REGISTRY = {
   },
   'displaySettings.autosave.option.every10m': {
     label: { ja: '10 分ごと', en: 'Every 10 minutes' },
+  },
+  'autosave.untitledNotSaved': {
+    label: {
+      ja: 'この文書はまだ保存先がないため、自動保存されません。一度保存すると、自動保存が始まります。',
+      en: 'This document has not been saved to a file yet, so it is not autosaved. Save it once to start autosaving.',
+    },
   },
   'autosave.pausedConflict': {
     label: {
@@ -4825,7 +5279,7 @@ export const UI_TEXT_REGISTRY = {
     label: { ja: '開く', en: 'Open' },
   },
   'recoveryRestore.trash': {
-    label: { ja: 'ごみ箱へ', en: 'Move to Trash' },
+    label: { ja: 'ゴミ箱へ', en: 'Move to Trash' },
   },
   'recoveryRestore.openFolder': {
     label: { ja: '控えのフォルダを開く', en: 'Open Recovery Folder' },
@@ -4846,7 +5300,7 @@ export const UI_TEXT_REGISTRY = {
     label: { ja: '控えを開けませんでした。', en: 'Could not open the snapshot.' },
   },
   'recoveryRestore.notice.trashFailed': {
-    label: { ja: 'ごみ箱へ送れませんでした。', en: 'Could not move it to the Trash.' },
+    label: { ja: 'ゴミ箱へ送れませんでした。', en: 'Could not move it to the Trash.' },
   },
   // RECOVERY-RENDERER-GONE1: 編集画面が落ちた・止まった時の確認（main の dialog）。文言は設計 §4（作者が確かめる）。英語は同じ意味で書いた。
   'rendererLoss.gone.title': {
@@ -4975,7 +5429,7 @@ export const UI_TEXT_REGISTRY = {
     label: { ja: '複製', en: 'Duplicate' },
   },
   'themeStudio.searchCustom': {
-    label: { ja: 'カスタムを検索', en: 'Search custom presets' },
+    label: { ja: 'カスタムを検索', en: 'Search presets' },
   },
   'themeStudio.sort.newest': {
     label: { ja: '新しい順', en: 'Newest' },

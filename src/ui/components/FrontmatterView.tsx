@@ -1,4 +1,5 @@
 import type { FrontmatterFields } from '../../editor-core/io/frontmatter'
+import { DocumentInfoText } from './DocumentInfoText'
 
 type FrontmatterViewProps = {
   fields: FrontmatterFields
@@ -27,7 +28,7 @@ function PersonLine({
       <span className='frontmatter-person-label'>
         {showRoleLabels ? label : '\u00A0'}
       </span>
-      <span className='frontmatter-person-name'>{name}</span>
+      <span className='frontmatter-person-name'><DocumentInfoText text={name} /></span>
     </p>
   )
 }
@@ -52,7 +53,7 @@ function PersonListLines({
             </span>
           )}
           {i > 0 && <span className='frontmatter-person-label' aria-hidden='true'>{'\u00A0'}</span>}
-          <span className='frontmatter-person-name'>{name}</span>
+          <span className='frontmatter-person-name'><DocumentInfoText text={name} /></span>
         </p>
       ))}
     </>
@@ -88,13 +89,13 @@ export function FrontmatterView({
       {hasTitle && (
         <div className='frontmatter-top'>
           {fields.title && (
-            <h1 className='frontmatter-title'>{fields.title}</h1>
+            <h1 className='frontmatter-title'><DocumentInfoText text={fields.title} /></h1>
           )}
           {fields.original_title && (
-            <p className='frontmatter-original-title'>{fields.original_title}</p>
+            <p className='frontmatter-original-title'><DocumentInfoText text={fields.original_title} /></p>
           )}
           {fields.subtitle && (
-            <p className='frontmatter-subtitle'>{fields.subtitle}</p>
+            <p className='frontmatter-subtitle'><DocumentInfoText text={fields.subtitle} /></p>
           )}
         </div>
       )}

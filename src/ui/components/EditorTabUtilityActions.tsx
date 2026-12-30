@@ -1,8 +1,8 @@
 import {
-  IconChevronDown,
   IconEye,
   IconEyeOff,
   IconFileCode,
+  IconFileExport,
   IconPilcrow,
   IconPresentation,
   IconSearch,
@@ -10,10 +10,10 @@ import {
   IconSwitchHorizontal,
   IconSwitchVertical,
 } from '@tabler/icons-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
 import type { UiLanguageMode, WritingMode } from '../../settings/types'
 import { createUiTextGetter } from '../i18n/uiText'
 import type { BookPageViewerToolbarAvailability } from '../hooks/useBookExportMenuAvailability'
+import { ToolbarDocumentBookButton } from './ToolbarDocumentBookButton'
 import { TypewriterVisualFocusMenu } from './TypewriterVisualFocusMenu'
 
 const ICON_SIZE = 18
@@ -22,7 +22,7 @@ const ICON_STROKE = 1.1
 /**
  * 中央エディタのタブ列右端に固定表示する、非装飾系のエディタアクション群
  * （書字方向 / 検索 / ルビ表示 / Paragraph Plain / Source Mode /
- * Typewriter・Visual Focus / Display Settings / Page Viewer）。
+ * Typewriter・Visual Focus / Display Settings / Page Viewer / 書き出しのプレビュー）。
  *
  * 装飾・本文挿入・ファイル操作は `UnifiedHeader` 側に残り、ここには重複させない。
  * `UnifiedHeader` と同じ callback / disabled / active / aria を再利用するだけで、
@@ -33,7 +33,7 @@ export type EditorTabUtilityActionsProps = {
   uiLanguageMode: UiLanguageMode
   writingMode: WritingMode
   onToggleWritingMode: () => void
-  /** Built-in read-only internal doc (shortcut reference): 書字方向 / Page Viewer を無効化。 */
+  /** Built-in read-only internal doc (shortcut reference): 書字方向 / Page Viewer / 書き出しのプレビューを無効化。 */
   internalDocActive?: boolean
   searchOpen: boolean
   onOpenSearch: () => void
@@ -60,7 +60,11 @@ export type EditorTabUtilityActionsProps = {
   onOpenPageViewer: () => void
   /** Book 全体をページビューアで開く (File menu と同じ `openBookPageViewer` 経路)。 */
   onOpenBookPageViewer: () => void
-  /** Book body 章のときだけ split button 化する availability（checking/unavailable では単独 button）。 */
+  /** この文書の書き出しのプレビューを開く（File menu と同じ経路）。 */
+  onOpenExportPreview: () => void
+  /** Book 全体の書き出しのプレビューを開く（File menu と同じ経路）。 */
+  onOpenBookExportPreview: () => void
+  /** Book body 章のときだけ、対象を選ぶメニューを出す availability（checking/unavailable では押すとすぐに開く）。 */
   bookPageViewerToolbarAvailability: BookPageViewerToolbarAvailability
 }
 
@@ -91,56 +95,13 @@ export function EditorTabUtilityActions({
   onVisualFocusCurrentLineHighlightEnabledChange,
   onOpenPageViewer,
   onOpenBookPageViewer,
+  onOpenExportPreview,
+  onOpenBookExportPreview,
   bookPageViewerToolbarAvailability,
 }: EditorTabUtilityActionsProps) {
   const t = createUiTextGetter(uiLanguageMode)
   const isVertical = writingMode === 'vertical-rl'
-  const bookPageViewerSplitAvailable = bookPageViewerToolbarAvailability.kind === 'available'
-
-  const [pageViewerTargetMenuOpen, setPageViewerTargetMenuOpen] = useState(false)
-  const pageViewerTargetMenuRef = useRef<HTMLDivElement | null>(null)
-  const pageViewerPrimaryButtonRef = useRef<HTMLButtonElement | null>(null)
-
-  useEffect(() => {
-    if (!pageViewerTargetMenuOpen) return
-
-    const onMouseDown = (event: MouseEvent) => {
-      const target = event.target as Node
-      if (pageViewerTargetMenuRef.current?.contains(target)) return
-      setPageViewerTargetMenuOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setPageViewerTargetMenuOpen(false)
-    }
-
-    document.addEventListener('mousedown', onMouseDown, true)
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown, true)
-      document.removeEventListener('keydown', onKeyDown, true)
-    }
-  }, [pageViewerTargetMenuOpen])
-
-  useEffect(() => {
-    if (bookPageViewerSplitAvailable) return
-    setPageViewerTargetMenuOpen(false)
-  }, [bookPageViewerSplitAvailable])
-
-  const closePageViewerTargetMenuAndFocusPrimary = useCallback(() => {
-    setPageViewerTargetMenuOpen(false)
-    pageViewerPrimaryButtonRef.current?.focus()
-  }, [])
-
-  const runPageViewerDocumentAction = useCallback(() => {
-    onOpenPageViewer()
-    closePageViewerTargetMenuAndFocusPrimary()
-  }, [onOpenPageViewer, closePageViewerTargetMenuAndFocusPrimary])
-
-  const runPageViewerBookAction = useCallback(() => {
-    onOpenBookPageViewer()
-    closePageViewerTargetMenuAndFocusPrimary()
-  }, [onOpenBookPageViewer, closePageViewerTargetMenuAndFocusPrimary])
+  const bookAvailable = bookPageViewerToolbarAvailability.kind === 'available'
 
   return (
     <>
@@ -240,80 +201,30 @@ export function EditorTabUtilityActions({
       >
         <IconSettings size={ICON_SIZE} stroke={ICON_STROKE} />
       </button>
-      {bookPageViewerSplitAvailable ? (
-        <div className='toolbar-page-viewer-menu-wrap' ref={pageViewerTargetMenuRef}>
-          <button
-            ref={pageViewerPrimaryButtonRef}
-            className='toolbar-btn-icon-only toolbar-page-viewer-primary'
-            onClick={onOpenPageViewer}
-            disabled={internalDocActive}
-            type='button'
-            data-toolbar-action='open-page-viewer'
-            data-tooltip={t('menu.pageViewer')}
-            aria-label={t('menu.pageViewer')}
-          >
-            <IconPresentation size={ICON_SIZE} stroke={ICON_STROKE} />
-          </button>
-          <button
-            className={`toolbar-btn-icon-only toolbar-page-viewer-chevron${pageViewerTargetMenuOpen ? ' open' : ''}`}
-            onClick={() => setPageViewerTargetMenuOpen((open) => !open)}
-            disabled={internalDocActive}
-            type='button'
-            data-toolbar-action='open-page-viewer-menu'
-            data-tooltip={t('toolbar.pageViewerTargetMenu.chevron')}
-            aria-label={t('toolbar.pageViewerTargetMenu.chevron')}
-            aria-haspopup='menu'
-            aria-expanded={pageViewerTargetMenuOpen}
-          >
-            <IconChevronDown size={12} stroke={ICON_STROKE} />
-          </button>
-          {pageViewerTargetMenuOpen && (
-            <div
-              className='toolbar-select-menu'
-              role='menu'
-              aria-label={t('toolbar.pageViewerTargetMenu.menuAriaLabel')}
-            >
-              <button
-                type='button'
-                role='menuitem'
-                className='toolbar-select-menu-item'
-                data-toolbar-action='open-page-viewer-document'
-                onClick={runPageViewerDocumentAction}
-              >
-                <span className='toolbar-select-menu-label'>
-                  {t('toolbar.pageViewerTargetMenu.openDocument')}
-                </span>
-                <span className='toolbar-select-menu-check-slot' aria-hidden />
-              </button>
-              <button
-                type='button'
-                role='menuitem'
-                className='toolbar-select-menu-item'
-                data-toolbar-action='open-page-viewer-book'
-                onClick={runPageViewerBookAction}
-              >
-                <span className='toolbar-select-menu-label'>
-                  {t('toolbar.pageViewerTargetMenu.openBook')}
-                </span>
-                <span className='toolbar-select-menu-check-slot' aria-hidden />
-              </button>
-            </div>
-          )}
-        </div>
-      ) : (
-        <button
-          ref={pageViewerPrimaryButtonRef}
-          className='toolbar-btn-icon-only'
-          onClick={onOpenPageViewer}
-          disabled={internalDocActive}
-          type='button'
-          data-toolbar-action='open-page-viewer'
-          data-tooltip={t('menu.pageViewer')}
-          aria-label={t('menu.pageViewer')}
-        >
-          <IconPresentation size={ICON_SIZE} stroke={ICON_STROKE} />
-        </button>
-      )}
+      <ToolbarDocumentBookButton
+        action='open-page-viewer'
+        icon={<IconPresentation size={ICON_SIZE} stroke={ICON_STROKE} />}
+        label={t('menu.pageViewer')}
+        disabled={internalDocActive}
+        bookAvailable={bookAvailable}
+        menuLabel={t('toolbar.pageViewerTargetMenu.menuAriaLabel')}
+        documentLabel={t('toolbar.pageViewerTargetMenu.openDocument')}
+        bookLabel={t('toolbar.pageViewerTargetMenu.openBook')}
+        onOpenDocument={onOpenPageViewer}
+        onOpenBook={onOpenBookPageViewer}
+      />
+      <ToolbarDocumentBookButton
+        action='open-export-preview'
+        icon={<IconFileExport size={ICON_SIZE} stroke={ICON_STROKE} />}
+        label={t('menu.exportToPublication')}
+        disabled={internalDocActive}
+        bookAvailable={bookAvailable}
+        menuLabel={t('toolbar.exportPreviewTargetMenu.menuAriaLabel')}
+        documentLabel={t('toolbar.exportPreviewTargetMenu.openDocument')}
+        bookLabel={t('toolbar.exportPreviewTargetMenu.openBook')}
+        onOpenDocument={onOpenExportPreview}
+        onOpenBook={onOpenBookExportPreview}
+      />
     </>
   )
 }

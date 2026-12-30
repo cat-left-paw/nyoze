@@ -1,6 +1,7 @@
 import type { UiLanguageMode } from '../../settings/types'
 import { createUiTextGetter } from '../i18n/uiText'
 import type { PublicationExportPanelState } from '../hooks/usePublicationPdfExport'
+import { ExportedFileButtons } from './ExportedFileButtons'
 import './PublicationExportProgressPanel.css'
 
 type PublicationExportProgressPanelProps = {
@@ -49,9 +50,10 @@ export function PublicationExportProgressPanel({ controls, uiLanguageMode }: Pub
     )
   }
   return (
-    <div className='publication-export-progress' role='status' aria-live='polite' data-testid='publication-export-progress' data-state='finished' data-tone={state.tone}>
+    <div className='publication-export-progress' role='status' aria-live='polite' data-testid='publication-export-progress' data-state='finished' data-tone={state.tone} data-file={state.file !== null}>
       <span className='publication-export-progress-message' data-testid='publication-export-progress-message'>{state.message}</span>
       <span className='publication-export-progress-buttons'>
+        {state.file && <ExportedFileButtons key={state.file.filePath} file={state.file} uiLanguageMode={uiLanguageMode} />}
         {state.hasDetails && (
           <button type='button' data-testid='publication-export-progress-details' onClick={onShowDetails}>
             {t('export.pdfProgressDetails')}

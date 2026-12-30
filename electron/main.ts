@@ -10,6 +10,7 @@ import { createFileExplorerDeleteConfirmation } from './fileExplorerDeleteConfir
 import { installPdfPrintE2eEntry } from './pdfPrintE2eEntry';
 import { installExportPreview } from './exportPreviewMain';
 import { buildExportSubmenu, EXPORT_BOOK_MENU_ITEM_IDS } from './exportMenuTemplate';
+import { createEditMarksMenu } from './editMarksMenu';
 import { installExportPreviewE2eEntry, type ExportPreviewE2eRecorder } from './exportPreviewE2eEntry';
 import { createPdfPrintJobRunner } from './pdfPrintJob';
 import {
@@ -28,7 +29,6 @@ import {
   validateExternalUrl,
   validateUpdateReleaseUrl,
   isAllowedNavigationUrl,
-  hasPreservedFileExtension,
   realpathExisting,
   resolvePathForCheck,
   isWithinDirectory,
@@ -49,6 +49,9 @@ import {
 import { atomicWriteFile, atomicWriteFileSync, classifySaveError } from "./atomicSave";
 import { backupBeforeOverwrite } from "./backupSpacing";
 import { createLatestWinsWriter } from "./latestWinsWriter";
+import { createSettingsJsonStore } from "./settingsJsonStore";
+import { migrateExperimentalLocalImeSettingForWrite } from "../src/settings/localImeExperimentalPreviewSettings";
+import type { SettingsJson } from "../src/settings/types";
 import type { SaveResult, SaveAsResult } from "./atomicSave";
 import {
   EDITOR_SESSION_FILE_NAME,
@@ -86,6 +89,9 @@ import { createPublicationExportJobs, webContentsExportJobDeps } from "./publica
 import { createExportCloseGuard } from "./exportCloseGuard";
 import { createEditorRendererLossMain } from "./editorRendererLossMain";
 import { resolveLicenseFolder } from "./licenseFolder";
+import { createUserDataFolderOpener, resolveStoreBackingPath } from "./userDataFolderOpen";
+import { prepareStoreUserData } from "./storeUserData";
+import { BACKUPS_DIR_NAME, getBackupTimestampFromFileName, SETTINGS_FILE_NAME, WORKSPACE_STATE_FILE_NAME } from "./userDataNames";
 import {
   parseBookPageViewerRequest,
   runBookPageViewerOperation,
@@ -100,6 +106,8 @@ import {
   runExplorerTransferOperation,
   checkExplorerFolderTransferGuard,
 } from "./explorerTransferOperation";
+import { renameWorkspaceEntry } from "./workspaceEntryRename";
+import { createExportedFiles } from "./exportedFiles";
 import {
   createProjectIpc,
   detectProjectRootsIpc,
@@ -127,6 +135,7 @@ import {
   type ConflictKind,
   type SavedFileStat,
 } from "../src/ui/utils/externalEditConflict";
+import { currentUiLabel, currentUiMessage, setCurrentUiLanguageMode } from "../src/ui/i18n/currentUiText";
 import { getUiText } from "../src/ui/i18n/uiText";
 import type { UiLanguageMode } from "../src/settings/types";
 import {
@@ -336,6 +345,9 @@ const _userDataSpec = resolveUserDataPathSpec({
   e2eUserDataDir: process.env.NYOZE_E2E_USER_DATA_DIR,
   appDataPath: app.getPath("appData"),
   appDisplayName: APP_DISPLAY_NAME,
+  platform: process.platform,
+  windowsStore: process.windowsStore === true,
+  userDataDirSwitch: app.commandLine.hasSwitch("user-data-dir"),
 });
 if (_userDataSpec.kind === "e2e") {
   const resolvedPath = path.resolve(_userDataSpec.rawPath);
@@ -344,9 +356,20 @@ if (_userDataSpec.kind === "e2e") {
 } else if (_userDataSpec.kind === "dev") {
   app.setPath("userData", _userDataSpec.resolvedPath);
 }
+// STORE-DATA-LOCATION1: Store 版だけ。既定の場所で多重起動の錠を取り、設定・控えを引き継いでから、専用の場所に切り替える。
+// `userData` を読むより前に置く。判断と写す処理は module が持つ。
+const storeUserData = _userDataSpec.kind === "store" ? prepareStoreUserData({
+  defaultDir: app.getPath("userData"),
+  dedicatedDir: resolveStoreBackingPath({
+    platform: process.platform, windowsStore: true, execPath: process.execPath, localAppData: process.env.LOCALAPPDATA,
+    roamingAppData: app.getPath("appData"), logicalPath: app.getPath("userData"),
+  }),
+  requestLock: () => app.requestSingleInstanceLock(),
+  setUserData: (dir) => app.setPath("userData", dir),
+}) : null;
 
 const userDataPath = app.getPath("userData");
-const settingsJsonPath = path.join(userDataPath, "settings.json");
+const settingsJsonPath = path.join(userDataPath, SETTINGS_FILE_NAME);
 // SETTINGS-WRITE-ATOMIC1: 書く中身がファイルの今の中身と同じなら書かない（起動のたびに、renderer が同じ設定を
 // 書き直していた）。比べるのは、書く直前に読んだディスクの中身（外で書き換えられていれば、違うので書く）。
 const writeSettingsJsonIfChanged = async (content: string): Promise<void> => {
@@ -355,6 +378,15 @@ const writeSettingsJsonIfChanged = async (content: string): Promise<void> => {
   await atomicWriteFile(settingsJsonPath, content);
 };
 const settingsJsonWriter = createLatestWinsWriter(writeSettingsJsonIfChanged);
+// SEC-2 / SEC-6: 大きさ・形の確かめ（重ねた後の全体にも効く）と、項目ごとの検査。
+const settingsJsonStore = createSettingsJsonStore<SettingsJson>({
+  read: () => readSettingsJson(),
+  sanitize: (value) => {
+    const valid = validateSettingsDataArg(value);
+    const sanitized = valid && sanitizeSettingsJson(valid);
+    return sanitized && migrateExperimentalLocalImeSettingForWrite(sanitized as SettingsJson);
+  },
+});
 // PIS-DEFAULT-ON1: 起動時の互換設定は、rendererの起動ごと（preloadの同期IPC）に、その時点のsettings.jsonから読む。
 // アプリの起動時に1回だけ読んで固定すると、macOSで窓を閉じてDockから開き直したとき（同じmainで新しい窓を作る）や
 // 再読み込みのときに、使っている間に変えた設定ではなく古い値で始まり、従来の入力の起動で入力面を作ってしまう。
@@ -384,12 +416,29 @@ if (
   app.commandLine.appendSwitch(DISABLE_RENDERER_ACCESSIBILITY_SWITCH);
 }
 
+// STORE-USERDATA-FOLDER1: `userData` の下のフォルダを開く口。場所の選び方（Store 版）と失敗の知らせは module が持つ。
+const userDataFolders = createUserDataFolderOpener({
+  platform: process.platform, windowsStore: process.windowsStore === true, execPath: process.execPath,
+  localAppData: process.env.LOCALAPPDATA, roamingAppData: () => app.getPath("appData"),
+  language: () => currentMenuUiLanguageMode,
+  mkdirp: (dir) => fs.promises.mkdir(dir, { recursive: true }),
+  isDirectory: async (dir) => (await fs.promises.stat(dir)).isDirectory(),
+  readNames: (dir) => fs.promises.readdir(dir),
+  modifiedAt: async (file) => (await fs.promises.stat(file)).mtimeMs,
+  openPath: (dir) => shell.openPath(dir),
+  showWarning: (options, parent) => {
+    const dialogWindow = resolveDialogWindow(parent);
+    return dialogWindow ? dialog.showMessageBox(dialogWindow, options) : dialog.showMessageBox(options);
+  },
+});
+
 // DIAG-LOG1: 診断ログ（手元にだけ置く記録。`<userData>/diagnostics/`）。処理は `electron/diagnostics/` に置き、ここは呼び出しだけ。
 // 記録を始める（`start()`）のは、多重起動の錠を取った後。
 const diagnostics = createDiagnosticsMain({
   electron: require("electron") as typeof import("electron"),
   userDataPath,
   settingsJsonPath,
+  storage: storeUserData?.location ?? { storage: "default" },
   e2e: MAIN_E2E_ENABLED,
   disableRendererAccessibilitySwitch: DISABLE_RENDERER_ACCESSIBILITY_SWITCH,
   classify: {
@@ -401,12 +450,13 @@ const diagnostics = createDiagnosticsMain({
     isPrintWindow: (window) => pdfPrintEnvironment.isPrintWindow(window),
   },
   isEditorSender: (event) => isEditorMainFrame(event),
+  openFolder: (dir) => userDataFolders.open("diagnostics", dir),
 });
 
 const recoveryMain = registerRecoveryMain({
   app,
   ipcMain, userDataPath, appVersion: app.getVersion(), diagnostics, isEditorMainFrame,
-  readPins: id => pinnedOpenDocumentPathsByWindow.get(id), openFolder: openTrustedDirectoryInFileManager,
+  readPins: id => pinnedOpenDocumentPathsByWindow.get(id), openFolder: dir => userDataFolders.open("recovery", dir),
   allowDocumentPath: realPath => { allowedDocumentPaths.add(realPath); }, trashItem: file => shell.trashItem(file),
 });
 
@@ -452,9 +502,8 @@ if (process.platform === "win32") {
 const UPDATE_CHECK_URL =
   "https://raw.githubusercontent.com/cat-left-paw/nyoze/main/latest.json";
 const MAX_BACKUP_GENERATIONS = 20;
-const BACKUP_TIMESTAMP_PATTERN = /^(\d{8}-\d{6}-\d{3})(?:-.+)?$/;
-const backupsRootPath = path.join(userDataPath, "backups");
-const workspaceStatePath = path.join(userDataPath, "workspace-state.json");
+const backupsRootPath = path.join(userDataPath, BACKUPS_DIR_NAME);
+const workspaceStatePath = path.join(userDataPath, WORKSPACE_STATE_FILE_NAME);
 const editorSessionStatePath = path.join(userDataPath, EDITOR_SESSION_FILE_NAME);
 const editorSessionPlatform: EditorSessionPlatform =
   process.platform === "win32" || process.platform === "darwin"
@@ -657,12 +706,13 @@ let activeDocumentDir: string | undefined;
 // Validated absolute path of the currently active file (null when unsaved/untitled).
 // Used to locate the per-file backup directory from the File menu.
 let activeDocumentFilePath: string | null = null;
-// PUBLICATION-EXPORT-E1-DIALOG: dialog の初期のフォルダ（今の文書 → 種類ごとの前回 → 書類）。
+// PUBLICATION-EXPORT-E1-DIALOG: dialog の初期のフォルダ（無題の原稿の保存なら書庫の中 → 今の文書 → 種類ごとの前回 → 書類）。
 // defaultPath は初期の表示だけで、境界・許可の判定は変えない。
 const dialogInitialFolders = createDialogInitialFolders({
   dialog,
   memoryFilePath: path.join(userDataPath, DIALOG_FOLDERS_FILE_NAME),
   getCurrentDocumentDir: () => activeDocumentDir,
+  getLibraryDir: () => activeWorkspaceRoot,
   getDocumentsDir: () => app.getPath("documents"),
   // SETTINGS-WRITE-ATOMIC1: `dialog-folders.json` も一時ファイル経由で書く。
   fs: { readFileSync: fs.readFileSync, statSync: fs.statSync, writeFileSync: (filePath, data) => atomicWriteFileSync(filePath, data) },
@@ -872,16 +922,16 @@ function formatDocumentReadErrorMessage(
 ): string {
   switch (errorKind) {
     case "too-large":
-      return "ファイルが大きすぎるため開けません。";
+      return currentUiMessage("documentRead.tooLarge");
     case "decode-failed":
-      return "このファイルは UTF-8 として読み込めません。";
+      return currentUiMessage("documentRead.decodeFailed");
     case "not-file":
-      return "通常ファイルのみ開けます。";
+      return currentUiMessage("documentRead.notFile");
     case "validation":
-      return "開くファイルの情報が不正です。";
+      return currentUiMessage("documentRead.invalidRequest");
     case "read-failed":
     default:
-      return "ファイルを開けませんでした。";
+      return currentUiMessage("documentRead.failed");
   }
 }
 
@@ -1197,7 +1247,7 @@ function createWindow() {
 
 /** Light Page Viewer: build the loadURL target for a viewer window (dev + prod). */
 function buildPageViewerWindowUrl(payloadId: string): string {
-  const query = buildPageViewerWindowQueryString(payloadId);
+  const query = buildPageViewerWindowQueryString(payloadId, currentMenuUiLanguageMode);
   if (VITE_DEV_SERVER_URL) {
     return `${VITE_DEV_SERVER_URL}?${query}`;
   }
@@ -1377,13 +1427,6 @@ function getBackupDirectoryPathForFile(filePath: string): string {
   return path.join(backupsRootPath, pathHash);
 }
 
-function getBackupTimestampFromFileName(fileName: string): string | null {
-  const parsedName = path.parse(fileName).name;
-  const match = BACKUP_TIMESTAMP_PATTERN.exec(parsedName);
-  if (!match) return null;
-  return match[1];
-}
-
 async function trimOldBackups(backupDirPath: string): Promise<void> {
   const entries = await fs.promises.readdir(backupDirPath, { withFileTypes: true });
   const backupFiles = entries
@@ -1460,43 +1503,6 @@ function resolveDialogWindow(
   return candidate;
 }
 
-async function showBackupFolderOpenFailureDialog(
-  targetWindow: Electron.BaseWindow | null | undefined,
-  detail: string,
-): Promise<void> {
-  const options: Electron.MessageBoxOptions = {
-    type: "warning",
-    title: "バックアップフォルダを開けませんでした",
-    message: "バックアップフォルダを開けませんでした。",
-    detail,
-  };
-  const dialogWindow = resolveDialogWindow(targetWindow);
-  if (dialogWindow) {
-    await dialog.showMessageBox(dialogWindow, options);
-  } else {
-    await dialog.showMessageBox(options);
-  }
-}
-
-async function openBackupFolder(
-  targetWindow?: Electron.BaseWindow | null,
-): Promise<boolean> {
-  try {
-    await fs.promises.mkdir(backupsRootPath, { recursive: true });
-    const opened = await openTrustedDirectoryInFileManager(backupsRootPath);
-    if (opened) return true;
-    await showBackupFolderOpenFailureDialog(targetWindow, "");
-    return false;
-  } catch (error) {
-    const detail =
-      error instanceof Error ? error.message : "原因不明のエラーが発生しました。";
-    // SEC-8: log only the error message, not the full error object.
-    console.warn("[Nyoze] failed to open backup folder:", detail);
-    await showBackupFolderOpenFailureDialog(targetWindow, detail);
-    return false;
-  }
-}
-
 /** Open a trusted directory in the OS file manager (Finder / Explorer 等). */
 async function openTrustedDirectoryInFileManager(dirPath: string): Promise<boolean> {
   const openError = await shell.openPath(dirPath);
@@ -1542,9 +1548,9 @@ async function openFileBackupFolder(
   if (!dirExists) {
     const options: Electron.MessageBoxOptions = {
       type: "info",
-      title: "バックアップなし",
-      message: "このファイルのバックアップはまだありません。",
-      detail: "このファイルへの上書き保存が行われると、バックアップが自動作成されます。",
+      title: currentUiLabel("backupFolder.noneTitle"),
+      message: currentUiMessage("backupFolder.noneMessage"),
+      detail: currentUiMessage("backupFolder.noneDetail"),
     };
     const dialogWindow = resolveDialogWindow(targetWindow);
     if (dialogWindow) {
@@ -1555,22 +1561,7 @@ async function openFileBackupFolder(
     return;
   }
 
-  const openError = await shell.openPath(backupDirPath);
-  if (!openError) return;
-  // SEC-8: openError may contain absolute paths from the OS; log only a generic notice.
-  console.warn("[Nyoze] failed to open file backup folder (shell.openPath returned error)");
-  const errOptions: Electron.MessageBoxOptions = {
-    type: "warning",
-    title: "バックアップフォルダを開けませんでした",
-    message: "このファイルのバックアップフォルダを開けませんでした。",
-    detail: openError,
-  };
-  const dialogWindow = resolveDialogWindow(targetWindow);
-  if (dialogWindow) {
-    await dialog.showMessageBox(dialogWindow, errOptions);
-  } else {
-    await dialog.showMessageBox(errOptions);
-  }
+  await userDataFolders.open("file-backup", backupDirPath, targetWindow);
 }
 
 // WORKSPACE-SWITCH-OPEN-DOCS1: full tab report, verified and replaced synchronously.
@@ -1988,7 +1979,7 @@ ipcMain.handle(
     const targetWindow = resolveTargetWindow(event);
     const opts: Electron.OpenDialogOptions = {
       properties: ["openDirectory", "createDirectory"],
-      title: "書庫を作成する親フォルダを選択",
+      title: currentUiLabel("library.pickCreateParentTitle"),
     };
     const dialogResult = await dialogInitialFolders.showOpen("folder", targetWindow, opts, { selectionIsContainer: true });
     if (dialogResult.canceled || dialogResult.filePaths.length === 0) {
@@ -2152,7 +2143,7 @@ ipcMain.handle(
   async (_event, rawFilePath: unknown, rawRequest: unknown): Promise<BookPageViewerIpcResult> => {
     const request = parseBookPageViewerRequest(rawRequest);
     if (!request) {
-      return { kind: "validation-failed", errorMessage: "Book Page Viewer の入力が不正です。" };
+      return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidViewerRequest") };
     }
 
     const prepared = await runBookPageViewerOperation(projectIpcBoundary, rawFilePath, request);
@@ -2160,7 +2151,7 @@ ipcMain.handle(
 
     const snapshot = validatePageViewerSnapshotRequest(prepared.snapshot);
     if (!snapshot) {
-      return { kind: "validation-failed", errorMessage: "Book Page Viewer の snapshot が不正です。" };
+      return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidViewerSnapshot") };
     }
 
     const payloadId = randomUUID();
@@ -2291,7 +2282,7 @@ ipcMain.handle(
       return {
         ok: false,
         errorKind: "validation",
-        errorMessage: "ワークスペース外のファイルは開けません。",
+        errorMessage: currentUiMessage("documentRead.outsideWorkspace"),
       };
     }
     return await readDocumentForEditor(checkedPath);
@@ -2316,7 +2307,7 @@ ipcMain.handle(
       return {
         ok: false,
         errorKind: "validation",
-        errorMessage: "ワークスペース外のファイルは開けません。",
+        errorMessage: currentUiMessage("documentRead.outsideWorkspace"),
       };
     }
     return await diagnostics.measureDocOpen(checkedPath, () => readDocumentForEditor(checkedPath));
@@ -2635,13 +2626,13 @@ ipcMain.handle(
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "保存先の情報が不正です。",
+        errorMessage: currentUiMessage("saveError.invalidTarget"),
       };
     if (!validOptions)
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "保存オプションが不正です。",
+        errorMessage: currentUiMessage("saveError.invalidOptions"),
       };
     // SEC-1: path must resolve to an allowed document boundary.
     const checkedPath = await checkDocumentPath(validPath);
@@ -2649,7 +2640,7 @@ ipcMain.handle(
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "ワークスペース外への保存は許可されていません。",
+        errorMessage: currentUiMessage("saveError.outsideWorkspace"),
       };
 
     const currentStat = await readSavedFileStatForConflictCheck(checkedPath);
@@ -2751,38 +2742,7 @@ ipcMain.handle(
     const validSource = validatePathArg(sourcePath);
     const validName = validateNameArg(newName);
     if (!validSource || !validName) return false;
-    // SEC-1: source must be within the active workspace.
-    const checkedSource = await checkWorkspacePath(validSource);
-    if (!checkedSource) return false;
-    try {
-      const sourceStat = await fs.promises.stat(checkedSource);
-      if (!sourceStat.isFile() && !sourceStat.isDirectory()) return false;
-
-      // For files, extension must be preserved (prevent rename to invisible
-      // extension that would make the file disappear from Explorer).
-      if (sourceStat.isFile()) {
-        if (!hasPreservedFileExtension(checkedSource, validName)) return false;
-      }
-
-      const destinationPath = path.join(path.dirname(checkedSource), validName);
-      if (isSameFilePath(checkedSource, destinationPath)) return true;
-
-      // Destination must also be within workspace (same parent → guaranteed,
-      // but double-check via checkWorkspacePath for safety).
-      const checkedDest = await checkWorkspacePath(destinationPath);
-      if (!checkedDest) return false;
-
-      const destinationExists = await fs.promises
-        .access(checkedDest, fs.constants.F_OK)
-        .then(() => true)
-        .catch(() => false);
-      if (destinationExists) return false;
-
-      await fs.promises.rename(checkedSource, checkedDest);
-      return true;
-    } catch {
-      return false;
-    }
+    return await renameWorkspaceEntry(checkWorkspacePath, validSource, validName);
   },
 );
 
@@ -2818,6 +2778,7 @@ ipcMain.handle(
 
 ipcMain.handle('fileExplorer:confirmDelete', createFileExplorerDeleteConfirmation({
   platform: process.platform,
+  uiLanguageMode: () => currentMenuUiLanguageMode,
   fromWebContents: (sender) => BrowserWindow.fromWebContents(sender),
   showMessageBox: (parent, options) => dialog.showMessageBox(parent, options),
 }));
@@ -2848,7 +2809,7 @@ ipcMain.handle(
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "保存情報が不正です。",
+        errorMessage: currentUiMessage("saveError.invalidRequest"),
       };
     const payloadObj = payload as Record<string, unknown>;
     const validContent = validateContentArg(payloadObj.content);
@@ -2856,7 +2817,7 @@ ipcMain.handle(
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "保存する内容が不正です。",
+        errorMessage: currentUiMessage("saveError.invalidContent"),
       };
     // defaultPath is optional; validate only if present.
     const rawDefault = payloadObj.defaultPath;
@@ -2866,7 +2827,7 @@ ipcMain.handle(
       return {
         saved: false,
         errorKind: "validation",
-        errorMessage: "保存先の既定パスが不正です。",
+        errorMessage: currentUiMessage("saveError.invalidDefaultPath"),
       };
 
     const targetWindow = resolveTargetWindow(event);
@@ -2907,18 +2868,26 @@ ipcMain.handle(
   },
 );
 
-function handleSingleDocumentTextExport(
+// EXPORT-OPEN-FILE1: 書き出したファイルの「開く」「フォルダで表示」。main が覚えている、書き出し済みのパスだけを受ける。
+const exportedFiles = createExportedFiles({
+  openPath: (filePath) => shell.openPath(filePath),
+  showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
+});
+ipcMain.handle("fs:actOnExportedFile", async (event, raw: unknown) =>
+  isEditorMainFrame(event) ? exportedFiles.act(raw) : "failed");
+
+async function handleSingleDocumentTextExport(
   event: Electron.IpcMainInvokeEvent,
   format: SingleDocumentTextFormat,
   payload: unknown,
 ) {
-  return runSingleDocumentTextExportOperation(isEditorMainFrame(event), format, payload, {
+  return exportedFiles.remember(await runSingleDocumentTextExportOperation(isEditorMainFrame(event), format, payload, {
     createBackupBeforeOverwrite,
     showSaveDialog: (opts) => {
       const targetWindow = resolveTargetWindow(event);
       return dialogInitialFolders.showSave("export", targetWindow, opts);
     },
-  });
+  }));
 }
 
 ipcMain.handle("dialog:exportAozoraText", (event, payload: unknown) =>
@@ -3029,6 +2998,7 @@ const exportPreview = installExportPreview({
   isEditorDirty: (webContentsId) => dirtyStateByWebContentsId.get(webContentsId) === true,
   // PV-1b: 「書き出す…」の deps。保存の dialog の親はプレビューの窓、job の持ち主はプレビューの窓の UI の webContents。
   // PV-4a2: `book` は Book の窓の Web Book のタブの「出力」（Book の書き出しの本体の deps。dialog の親はプレビューの窓）。
+  exportedFiles,
   createExportDeps: (window, owner) => ({ epub: createEpubExportDepsFor(window, owner.id), pdf: createPdfExportDepsFor(window, owner), webBook: createWebBookExportDepsFor(window), book: createBookExportDepsFor(window) }),
   cancelExportJob: (senderId, jobId) => publicationExportJobs.cancel(senderId, jobId),
   // PV-CLOSE1: プレビューの窓の `close`（書き出しの持ち主なら、書き出しの確認）。
@@ -3135,22 +3105,22 @@ ipcMain.handle(
   async (event, payload: unknown): Promise<BookExportIpcResult> => {
     const parsed = parseBookExportIpcPayload(payload);
     if (!parsed) {
-      return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
+      return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidBookRequest") };
     }
 
     // PUBLICATION-EXPORT-PV-4c: 編集の窓から受けるのは、テキストの 3 形式だけ（Web Book・EPUB・PDF はプレビューの窓の
     // 「出力」が、同じ本体を直接呼ぶ。入力の検査 `parseBookExportIpcPayload` はプレビューと共有なので変えない）。
     if (!isEditorTextBookExportFormat(parsed.request.format)) {
-      return { kind: "validation-failed", errorMessage: "Book 書き出し情報が不正です。" };
+      return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidBookRequest") };
     }
 
-    return runBookExportOperation(
+    return exportedFiles.remember(await runBookExportOperation(
       createBookExportDepsFor(resolveTargetWindow(event)),
       projectIpcBoundary,
       event,
       parsed.filePath,
       parsed.request,
-    );
+    ));
   },
 );
 
@@ -3301,32 +3271,29 @@ function configureMacApplicationPresentation(): void {
 ipcMain.handle(
   "settings:read",
   async (): Promise<Record<string, unknown> | null> => {
-    return readSettingsJson();
+    return settingsJsonStore.read();
   },
 );
 
-ipcMain.handle(
-  "settings:write",
-  async (
-    _event,
-    data: unknown,
-  ): Promise<boolean> => {
-    // SEC-2: validate that data is a plain object within size limits.
-    const validData = validateSettingsDataArg(data);
-    if (!validData) return false;
-    // SEC-6: sanitize before persisting — strip unknown keys, clamp values.
-    const sanitized = sanitizeSettingsJson(validData);
-    if (!sanitized) return false;
-    // SETTINGS-WRITE-ATOMIC1: 一時ファイル経由で書き（途中で落ちても壊れない）、書き込みを重ねず、待ちの間に来た依頼は
-    // 最新の 1 つだけを書く。メニューは言語が変わった時だけ作り直す（メニューの中身は言語と main の状態だけで決まる）。
-    const written = await diagnostics.measureSettingsWrite(sanitized, async () => await settingsJsonWriter.write(JSON.stringify(sanitized, null, 2)));
-    if (!written) return false;
-    diagnostics.applySettings(sanitized);
-    const menuUiLanguageMode = resolveEffectiveUiLanguageMode(sanitized.uiLanguageMode);
-    if (menuUiLanguageMode !== currentMenuUiLanguageMode) rebuildApplicationMenu(menuUiLanguageMode);
-    return true;
-  },
-);
+/** 検査を通った設定の全体を書き、書けた設定を main の側（診断・メニュー）へ渡す。 */
+async function persistSettingsJson(sanitized: SettingsJson | null): Promise<boolean> {
+  if (!sanitized) return false;
+  // SETTINGS-WRITE-ATOMIC1: 一時ファイル経由で書き（途中で落ちても壊れない）、書き込みを重ねず、待ちの間に来た依頼は
+  // 最新の 1 つだけを書く。メニューは言語が変わった時だけ作り直す（メニューの中身は言語と main の状態だけで決まる）。
+  const written = await diagnostics.measureSettingsWrite(sanitized, async () => await settingsJsonWriter.write(JSON.stringify(sanitized, null, 2)));
+  if (!written) return false;
+  settingsJsonStore.markWritten(sanitized);
+  diagnostics.applySettings(sanitized);
+  editMarksMenu.applySetting(sanitized.editMarksVisible);
+  const menuUiLanguageMode = resolveEffectiveUiLanguageMode(sanitized.uiLanguageMode);
+  if (menuUiLanguageMode !== currentMenuUiLanguageMode) rebuildApplicationMenu(menuUiLanguageMode);
+  return true;
+}
+
+ipcMain.handle("settings:write", async (_event, data: unknown): Promise<boolean> => persistSettingsJson(settingsJsonStore.replace(data)));
+
+// SETTINGS-PATCH1: 窓は、変えた項目だけを送る。最新の全体は main が持つ（`settingsJsonStore.ts`）。
+ipcMain.handle("settings:patch", async (_event, data: unknown): Promise<boolean> => persistSettingsJson(await settingsJsonStore.patch(data)));
 
 ipcMain.handle(
   "app:checkForUpdate",
@@ -3593,7 +3560,7 @@ function buildAppMenuTemplate(
     {
       label: t("menu.openBackupFolder"),
       click: (_item, focusedWindow) => {
-        void openBackupFolder(focusedWindow);
+        void userDataFolders.open("backups", backupsRootPath, focusedWindow);
       },
     },
     {
@@ -3691,6 +3658,19 @@ function buildAppMenuTemplate(
             );
           },
         },
+        { type: "separator" },
+        {
+          label: t("menu.addLineEndSpaces"),
+          click: (_item, focusedWindow) => {
+            sendToRenderer(focusedWindow, "menu:add-line-end-spaces");
+          },
+        },
+        {
+          label: t("menu.removeLineEndSpaces"),
+          click: (_item, focusedWindow) => {
+            sendToRenderer(focusedWindow, "menu:remove-line-end-spaces");
+          },
+        },
       ],
     },
     {
@@ -3708,6 +3688,8 @@ function buildAppMenuTemplate(
             sendToRenderer(focusedWindow, "menu:manuscript-count");
           },
         },
+        { type: "separator" },
+        editMarksMenu.item(t("menu.showEditMarks")),
         { type: "separator" },
         { label: t("menu.resetZoom"), role: "resetZoom" },
         { label: t("menu.zoomIn"), role: "zoomIn" },
@@ -3823,6 +3805,8 @@ function resolveSystemDefaultUiLanguageMode(): UiLanguageMode {
 }
 
 let currentMenuUiLanguageMode: UiLanguageMode = resolveSystemDefaultUiLanguageMode();
+// main が作る知らせ・エラーの文（`currentUiMessage`）も、メニューと同じ言語にする（SMALL-FIXES3）。
+setCurrentUiLanguageMode(currentMenuUiLanguageMode);
 
 function resolveEffectiveUiLanguageMode(value: unknown): UiLanguageMode {
   return normalizeUiLanguageMode(value) ?? resolveSystemDefaultUiLanguageMode();
@@ -3833,20 +3817,28 @@ function buildAboutLicenseLines(uiLanguageMode: UiLanguageMode): string {
   return `${getUiText(uiLanguageMode, "help.aboutLicenseName")}\n${getUiText(uiLanguageMode, "help.aboutLicenses")}`;
 }
 
-/** macOS の標準の「このアプリについて」。`credits` は表示の言語で変わるので、メニューを作り直すたびに設定し直す。 */
+/** macOS の標準の「このアプリについて」。ライセンスの行は表示の言語で変わるので、メニューを作り直すたびに設定し直す。 */
 function applyMacAboutPanelOptions(uiLanguageMode: UiLanguageMode): void {
   if (process.platform !== "darwin") return;
   app.setAboutPanelOptions({
     applicationName: APP_DISPLAY_NAME,
     applicationVersion: app.getVersion(),
-    copyright: APP_COPYRIGHT,
-    credits: buildAboutLicenseLines(uiLanguageMode),
+    // SMALL-FIXES1: `credits` の欄は、ほかの行より大きい文字で出る。著作権の行に続けて、同じ小さい文字で出す。
+    copyright: `${APP_COPYRIGHT}\n${buildAboutLicenseLines(uiLanguageMode)}`,
+    credits: "",
   });
 }
+
+/** EDIT-MARKS1: 全部のタブで共通の表示なので、手前の窓がページビューアなどでも、編集の窓へ送る。 */
+const editMarksMenu = createEditMarksMenu({
+  getApplicationMenu: () => Menu.getApplicationMenu(),
+  requestToggle: () => sendToRenderer(win ?? undefined, "menu:toggle-edit-marks"),
+});
 
 function rebuildApplicationMenu(uiLanguageMode: UiLanguageMode): void {
   diagnostics.measureMenuRebuild(() => {
     currentMenuUiLanguageMode = uiLanguageMode;
+    setCurrentUiLanguageMode(uiLanguageMode);
     applyMacAboutPanelOptions(uiLanguageMode);
     const appMenu = Menu.buildFromTemplate(buildAppMenuTemplate(uiLanguageMode));
     Menu.setApplicationMenu(appMenu);
@@ -3855,6 +3847,7 @@ function rebuildApplicationMenu(uiLanguageMode: UiLanguageMode): void {
 
 async function loadMenuUiLanguageModeFromSettings(): Promise<UiLanguageMode> {
   const settings = await readSettingsJson();
+  editMarksMenu.applySetting(settings?.editMarksVisible);
   return resolveEffectiveUiLanguageMode(settings?.uiLanguageMode);
 }
 
@@ -3872,7 +3865,8 @@ ipcMain.handle("menu:openAppMenu", (event, uiLanguageMode: unknown) => {
 // Single-instance lock: if another Nyoze process is already running, bring it
 // to the front and exit this new process. This runs before whenReady() so the
 // second process never creates a window.
-if (!app.requestSingleInstanceLock()) {
+// STORE-DATA-LOCATION1: Store 版で先に取れなかった起動は、ここで取り直せても終える（場所を切り替えていないため）。
+if (storeUserData?.lockDenied || !app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   // DIAG-LOG1: 錠を取った後にだけ、動いている印と記録を始める（錠を取れなかった 2 つ目の起動は、印に触らない）。
@@ -4007,6 +4001,8 @@ app.whenReady().then(async () => {
   rebuildApplicationMenu(initialMenuUiLanguageMode);
 
   createWindow();
+  // STORE-DATA-LOCATION1: Store 版のバックアップの引き継ぎ。窓の読み込みが終わってから、1 件ずつ（残っているときだけ）。
+  if (storeUserData) win?.webContents.once("did-finish-load", () => { void storeUserData.carryBackups(); });
 
   // Register global shortcuts for DevTools in development, or when explicitly
   // enabled in settings.json debug flag.

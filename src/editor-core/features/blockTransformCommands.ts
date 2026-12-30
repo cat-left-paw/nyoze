@@ -1,5 +1,6 @@
 import { Fragment, type Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Selection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { HARD_BREAK_NODE_NAME, hardBreakSource, trailingSpaces } from '../io/hardBreakSource'
 import { textblockToCodeText } from './codeBlockText'
 import { collectNoteAnchorIdsInRange } from './noteAnchorProtection'
 
@@ -127,8 +128,10 @@ function splitInlineContentByHardBreak(content: Fragment): Fragment[] {
   const segments: Fragment[] = []
   let current = Fragment.empty
   content.forEach((child) => {
-    if (child.type.name === 'hardBreak') {
-      segments.push(current)
+    if (child.type.name === HARD_BREAK_NODE_NAME) {
+      // 行末の半角空白（改行の元の書き方）は、分かれた段落の文字として残す。
+      const spaces = trailingSpaces(hardBreakSource(child))
+      segments.push(spaces === '' ? current : current.append(Fragment.from(child.type.schema.text(spaces))))
       current = Fragment.empty
       return
     }

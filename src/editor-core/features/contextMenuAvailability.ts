@@ -1,5 +1,6 @@
 import type { EditorState } from '@tiptap/pm/state'
 import type { CommandAvailability } from '../types'
+import { canToggleCaretMark, isCaretMarkOnAtEdge, type CaretMarkName } from './caretMarks'
 import {
   isNoteAnchorNodeSelection,
   resolveNoteAnchorContextId,
@@ -104,15 +105,22 @@ export function buildCommandAvailability({
   const blockDirectiveToken = directiveDescriptor ? formatDirectiveToken(directiveDescriptor) : null
   const historyBlocked = historyComposing ?? composing
 
+  // CARET-MARKS1: 範囲を選んでいなくても、入力の位置に装飾を置ける所なら押せる（次に打つ字から付く）。付箋のマーカーの隣でも
+  // 押せる（マーカーは変わらない。押せないと、入れた装飾をボタンで切れない）。
+  const canToggleMark = (name: CaretMarkName) =>
+    !composing && (hasSelection ? !blockNoteAnchorEdits : canToggleCaretMark(state, name))
+  // ルビ・縦中横の端の内側（見た目は直後・直前と同じ）では、外側の装飾で点灯する。
+  const isMarkOn = (name: CaretMarkName, measured: boolean) => isCaretMarkOnAtEdge(state, name) ?? measured
+
   return {
     hasSelection,
     hasNonAnchorTextSelection,
-    canBold: hasSelection && !composing && !blockNoteAnchorEdits,
-    canItalic: hasSelection && !composing && !blockNoteAnchorEdits,
-    canStrike: hasSelection && !composing && !blockNoteAnchorEdits,
-    canHighlight: hasSelection && !composing && !blockNoteAnchorEdits,
-    canUnderline: hasSelection && !composing && !blockNoteAnchorEdits,
-    canInlineCode: hasSelection && !composing && !blockNoteAnchorEdits,
+    canBold: canToggleMark('bold'),
+    canItalic: canToggleMark('italic'),
+    canStrike: canToggleMark('strike'),
+    canHighlight: canToggleMark('highlight'),
+    canUnderline: canToggleMark('underline'),
+    canInlineCode: canToggleMark('code'),
     canClearFormat: (hasSelection || hasTcyClearTarget) && !composing && !blockNoteAnchorEdits,
     canBlockTransforms: !composing && !blockNoteAnchorEdits,
     canUndo: !historyBlocked && canUndo,
@@ -127,12 +135,12 @@ export function buildCommandAvailability({
     canMoveListUp: canMoveListUp,
     canMoveListDown: canMoveListDown,
     isHeading: resolveHeadingState(state),
-    isBold: active.isBold,
-    isItalic: active.isItalic,
-    isStrike: active.isStrike,
-    isHighlight: active.isHighlight,
-    isUnderline: active.isUnderline,
-    isInlineCode: active.isInlineCode,
+    isBold: isMarkOn('bold', active.isBold),
+    isItalic: isMarkOn('italic', active.isItalic),
+    isStrike: isMarkOn('strike', active.isStrike),
+    isHighlight: isMarkOn('highlight', active.isHighlight),
+    isUnderline: isMarkOn('underline', active.isUnderline),
+    isInlineCode: isMarkOn('code', active.isInlineCode),
     isBulletList: active.isBulletList,
     isOrderedList: active.isOrderedList,
     isChecklist: resolveChecklistState(state),

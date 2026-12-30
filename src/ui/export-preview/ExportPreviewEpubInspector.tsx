@@ -3,7 +3,7 @@
  *
  * - 上: 要約「EPUB・縦書き」（押すと分類ごとの要約の吹き出し）。
  * - 分類は 4 つ。今の EPUB の書き出しの対話（`ExportOptionsFields.tsx` の EPUB の項目）の項目を、漏れなく次へ入れた。
- *   - 本文: 縦中横（表示設定に従うので読むだけ。Web Book と同じ）・ぶら下げ・禁則（PDF の右の欄と同じ部品・同じ文言）。
+ *   - 本文: 縦中横（表示設定に従うので読むだけ。Web Book と同じ）・本文と見出しの書体（SMALL-FIXES2）・ぶら下げ・禁則（PDF の右の欄と同じ部品・同じ文言）。
  *   - 扉・目次: 文書情報（Book は作品情報）・簡易表紙とその書字方向・配置・目次とその段・章の情報（Book）・役割の表示。
  *   - 改ページ: 改ページ・見出しの前の改ページとその段・情報の後で改ページ・白紙のページの扱い・章と章の間の改ページ（Book）。
  *   - 表紙: 画像の選択・変更・なし（main の dialog で選ぶ。窓の UI は名前と失敗の理由だけを受ける）。
@@ -17,11 +17,13 @@
  */
 import { IconChevronRight, IconList, IconPageBreak, IconPhoto, IconTypography } from '@tabler/icons-react'
 import { useEffect, useId, useState, type ReactNode } from 'react'
+import { EPUB_BODY_FONTS, EPUB_HEADING_FONTS } from '../../editor-core/export/epubFonts'
 import type { UiTextKey, UiTextVariant } from '../i18n/uiText'
 import { InfoTip, InspectorRow, InspectorSegmented, InspectorSelect, InspectorSwitch } from './ExportPreviewControls'
 import type { ExportPreviewCommand, ExportPreviewEpubState, ExportPreviewState } from './exportPreviewProtocol'
 import {
   EPUB_COVER_FAILURE_KEYS,
+  EPUB_FONT_LABEL_KEYS,
   epubCoverText,
   epubOverview,
   epubSectionSummaries,
@@ -236,7 +238,7 @@ function EpubCoverItems({ epub, send, infoTip, t }: {
         info={infoTip('epub-cover', t('export.epubOptionsCover'), t('export.epubOptionsCover', 'helper'))}
         testId='export-preview-epub-cover'
       >
-        <span className='export-preview-inspector__value' data-testid='export-preview-epub-cover-name'>{epubCoverText(epub.cover, t)}</span>
+        <span className='export-preview-inspector__value export-preview-inspector__value--name' data-testid='export-preview-epub-cover-name'>{epubCoverText(epub.cover, t)}</span>
       </InspectorRow>
       <div className='export-preview-presets__save-row' data-testid='export-preview-epub-cover-actions'>
         <button type='button' className='export-preview-presets__action' data-testid='export-preview-epub-cover-choose' disabled={choosing} onClick={choose}>
@@ -282,6 +284,21 @@ function EpubSectionItems({ section, book, epub, settings, infoTip, send, t }: {
             >
               <span className='export-preview-inspector__value'>{webBookAutoTcyText(epub.autoTcy, t)}</span>
             </InspectorRow>
+            <InspectorSelect
+              label={t('exportPreview.itemEpubBodyFont')}
+              info={infoTip('epub-body-font', t('exportPreview.itemEpubBodyFont'), t('exportPreview.infoEpubFont'))}
+              testId='export-preview-epub-body-font'
+              value={selection.epubBodyFont}
+              onChange={(value) => patch({ epubBodyFont: value })}
+              options={EPUB_BODY_FONTS.map((value) => ({ value, label: t(EPUB_FONT_LABEL_KEYS[value]) }))}
+            />
+            <InspectorSelect
+              label={t('exportPreview.itemEpubHeadingFont')}
+              testId='export-preview-epub-heading-font'
+              value={selection.epubHeadingFont}
+              onChange={(value) => patch({ epubHeadingFont: value })}
+              options={EPUB_HEADING_FONTS.map((value) => ({ value, label: t(EPUB_FONT_LABEL_KEYS[value]) }))}
+            />
             <InspectorSegmented
               label={t('exportPreview.itemHanging')}
               info={infoTip('epub-hanging', t('exportPreview.itemHanging'), t('exportPreview.infoHanging'))}

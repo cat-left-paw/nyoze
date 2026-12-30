@@ -170,7 +170,7 @@ export function Toolbar({
   });
   const plainFormattingBlocked = plainModeKind !== null;
   const plainFormattingTooltip = plainModeKind
-    ? getPlainFormattingUnavailableMessage(plainModeKind)
+    ? getPlainFormattingUnavailableMessage(plainModeKind, uiLanguageMode)
     : "";
 
   useEffect(() => {

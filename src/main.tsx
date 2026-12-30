@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App.tsx'
 import { PageViewerWindowRoot } from './ui/page-viewer/PageViewerWindowRoot.tsx'
+import { PageViewerTextProvider } from './ui/page-viewer/PageViewerTextProvider.tsx'
 import { parsePageViewerWindowQuery } from './ui/page-viewer/pageViewerTypes'
 import { ExportPreviewWindowRoot } from './ui/export-preview/ExportPreviewWindowRoot.tsx'
 import { isExportPreviewWindowQuery } from './ui/export-preview/exportPreviewProtocol'
@@ -39,7 +40,9 @@ if (!pageViewerQuery && !exportPreviewWindow) {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     {pageViewerQuery ? (
-      <PageViewerWindowRoot payloadId={pageViewerQuery.payloadId} />
+      <PageViewerTextProvider mode={pageViewerQuery.uiLanguageMode}>
+        <PageViewerWindowRoot payloadId={pageViewerQuery.payloadId} />
+      </PageViewerTextProvider>
     ) : exportPreviewWindow ? (
       <ExportPreviewWindowRoot />
     ) : (

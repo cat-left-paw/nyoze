@@ -49,6 +49,7 @@ import { getPublicationEpubSchema } from "./publicationEpubBuild";
 import { resolveDocumentAssetContext } from "./publicationExportShared";
 import type { WebBookDocumentExportPayload } from "./singleDocumentWebBookExportPayload";
 import { buildSingleDocumentWebBook } from "../src/editor-core/export/singleDocumentWebBook";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 export type WebBookDocumentContentResolutionResult =
   | {
@@ -176,14 +177,14 @@ export async function runWebBookDocumentExportOperation(
     return {
       saved: false,
       errorKind: "source-document-unavailable",
-      errorMessage: "画像を含む文書を書き出すには、先に文書を保存してください。",
+      errorMessage: currentUiMessage("exportError.saveDocumentFirst"),
     };
   }
   if (contentResult.kind === "asset-error") {
     return {
       saved: false,
       errorKind: "asset-error",
-      errorMessage: "一部の画像を埋め込めなかったため、Web Book の書き出しを中止しました。",
+      errorMessage: currentUiMessage("exportError.webBookImagesFailed"),
       assetFailures: contentResult.failures,
     };
   }
@@ -192,21 +193,21 @@ export async function runWebBookDocumentExportOperation(
       saved: false,
       errorKind: "html-too-large",
       errorMessage:
-        "画像を埋め込んだ結果、単一 HTML のサイズが上限（100 MiB）を超えました。Web 公開用パッケージを選んでください。",
+        currentUiMessage("exportError.webBookHtmlTooLarge"),
     };
   }
   if (contentResult.kind === "needs-capacity-confirm") {
     return {
       saved: false,
       errorKind: "needs-capacity-confirm",
-      errorMessage: "書き出し前に容量の確認が必要です。",
+      errorMessage: currentUiMessage("exportError.webBookCapacityConfirm"),
       capacity: contentResult.capacity,
     };
   }
 
   if (payload.outputProfile === "package") {
     if (!deps.showOpenDialog) {
-      return { saved: false, errorKind: "write-failed", errorMessage: "Web 公開用パッケージを書き出せませんでした。" };
+      return { saved: false, errorKind: "write-failed", errorMessage: currentUiMessage("exportError.webBookPackageFailed") };
     }
     const directoryResult = await deps.showOpenDialog({
       defaultPath: payload.suggestedPath?.replace(/\.html$/i, ""),

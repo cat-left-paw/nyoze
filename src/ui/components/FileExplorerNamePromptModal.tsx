@@ -14,13 +14,18 @@ export function FileExplorerNamePromptModal({
   onSubmit,
 }: FileExplorerNamePromptModalProps) {
   const [value, setValue] = useState('')
+  // 使えない名前の理由（SMALL-FIXES1）。画面を閉じずに出し、打ち直したら消す。
+  const [problem, setProblem] = useState<string | null>(null)
+  const promptRef = useRef(prompt)
+  promptRef.current = prompt
   const inputRef = useRef<HTMLInputElement | null>(null)
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, prompt !== null)
 
   useEffect(() => {
     setValue(prompt?.initialValue ?? '')
-  }, [prompt?.initialValue])
+    setProblem(null)
+  }, [prompt])
 
   useEffect(() => {
     if (!prompt) return
@@ -35,6 +40,19 @@ export function FileExplorerNamePromptModal({
 
   if (!prompt) return null
 
+  const submit = async () => {
+    // 確かめに失敗したら閉じる側へ任せる（閉じた後にも同じ確かめがある）。
+    const found = prompt.validate ? await prompt.validate(value).catch(() => null) : null
+    // 待っている間に閉じた・別の入力に替わった・打ち直した（欄の今の値と違う）ときは、何もしない。
+    if (promptRef.current !== prompt || inputRef.current?.value !== value) return
+    if (found === null) {
+      onSubmit(value)
+      return
+    }
+    setProblem(found)
+    inputRef.current?.focus()
+  }
+
   return (
     <div ref={overlayRef} className='prompt-overlay' onClick={onCancel}>
       <form
@@ -42,7 +60,7 @@ export function FileExplorerNamePromptModal({
         onClick={(event) => event.stopPropagation()}
         onSubmit={(event) => {
           event.preventDefault()
-          onSubmit(value)
+          void submit()
         }}
       >
         <label className='prompt-title'>{prompt.title}</label>
@@ -50,15 +68,25 @@ export function FileExplorerNamePromptModal({
           ref={inputRef}
           className='prompt-input'
           value={value}
-          onChange={(event) => setValue(event.target.value)}
+          aria-invalid={problem !== null}
+          aria-describedby={problem !== null ? 'file-explorer-name-problem' : undefined}
+          onChange={(event) => {
+            setValue(event.target.value)
+            setProblem(null)
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Escape') onCancel()
           }}
           autoFocus
         />
+        {problem !== null && (
+          <p id='file-explorer-name-problem' className='prompt-problem' role='alert'>
+            {problem}
+          </p>
+        )}
         <div className='prompt-buttons'>
           <button type='button' onClick={onCancel}>
-            キャンセル
+            {prompt.cancelLabel}
           </button>
           <button type='submit' disabled={value.trim().length === 0}>
             {prompt.confirmLabel}

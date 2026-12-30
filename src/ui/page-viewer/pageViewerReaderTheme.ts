@@ -28,6 +28,7 @@
 
 import { DEFAULT_DOC_COLOR_SETTINGS, DOCUMENT_THEME_COLOR_PRESETS, UI_THEME_DOC_COLOR_PRESETS } from '../../settings/defaults'
 import type { DocumentColorSettings } from '../../settings/types'
+import type { UiTextKey } from '../i18n/uiText'
 
 export type PageViewerReaderTheme = 'document' | 'light' | 'dark' | 'paper'
 
@@ -41,11 +42,11 @@ export const PAGE_VIEWER_READER_THEME_OPTIONS: readonly PageViewerReaderTheme[] 
 
 export const DEFAULT_PAGE_VIEWER_READER_THEME: PageViewerReaderTheme = 'document'
 
-export const PAGE_VIEWER_READER_THEME_LABELS: Record<PageViewerReaderTheme, string> = {
-  document: '文書テーマ追従',
-  light: 'ライト',
-  dark: 'ダーク',
-  paper: 'ペーパー',
+export const PAGE_VIEWER_READER_THEME_LABEL_KEYS: Record<PageViewerReaderTheme, UiTextKey> = {
+  document: 'pageViewer.themeDocument',
+  light: 'pageViewer.themeLight',
+  dark: 'pageViewer.themeDark',
+  paper: 'pageViewer.themePaper',
 }
 
 export function isPageViewerReaderTheme(value: unknown): value is PageViewerReaderTheme {

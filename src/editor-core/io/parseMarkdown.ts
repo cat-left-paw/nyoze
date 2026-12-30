@@ -20,6 +20,7 @@ import {
   unmaskSourceSpellings,
   type SourceSpellingEnv,
 } from './sourceSpelling'
+import { HARD_BREAK_NODE_NAME, lineBreakTokenMeta, registerHardBreakSource } from './hardBreakSource'
 import {
   NYOZE_BLANK_PAGE_NODE_NAME,
   NYOZE_DIRECTIVE_NODE_NAME,
@@ -67,6 +68,8 @@ export function isMarkdownLinkDestinationAllowed(url: string): boolean {
 // MD-ESCAPE-EXPLICIT1: ファイルの `\*` `\#` `&amp;` などの綴りを、文字＋元の綴り（`sourceSpelling` mark）として
 // 読む。Nyoze の救済の正規表現にも、綴りのある文字を区切りとして見せない（`io/sourceSpelling.ts`）。
 registerSourceSpellingMask(md)
+// LINEBREAK-SOURCE1: 段落の中の改行の token に、元の書き方（行末の半角空白・`\`）を持たせる。
+registerHardBreakSource(md)
 // MD-ESCAPE-EXPLICIT1: リンクの定義の行（`[注]: 説明`）を文書から消さず、元の文字のまま持つ段落にする。
 registerVisibleReferenceDefinition(md)
 
@@ -86,6 +89,11 @@ export function isReferenceDefinitionLineText(text: string): boolean {
 export function htmlBlockContinuesParagraph(raw: string): boolean {
   const tokens = md.parse(`a\n${raw.split('\n', 1)[0]}`, {})
   return tokens[0]?.map?.[1] !== 1
+}
+
+/** HTML block の文字列 `raw` のすぐ下の行を、HTML の続きとして読むか（`<div>` など、次の空行まで続く種類）。 */
+export function htmlBlockTakesNextLine(raw: string): boolean {
+  return md.parse(`${raw.trimEnd()}\na`, {}).length === 1
 }
 
 type MarkAttrs = Record<string, unknown>
@@ -846,14 +854,14 @@ class DocBuilder {
         }
 
         case 'softbreak':
-          // Normalize inline line-break tokens to hardBreak nodes.
+          // Normalize inline line-break tokens to hardBreak nodes (the source spelling is kept in `raw`).
           if (this.shouldSkipChecklistLineBreak()) break
-          this.addHardBreak()
+          this.addHardBreak(tok)
           break
 
         case 'hardbreak':
           if (this.shouldSkipChecklistLineBreak()) break
-          this.addHardBreak()
+          this.addHardBreak(tok)
           break
 
         case 'strong_open':
@@ -970,8 +978,9 @@ class DocBuilder {
     const lineStart = lineToOffset(this.lineStartOffsets, lineIdx, this.source.length)
     const nextLineStart = lineToOffset(this.lineStartOffsets, lineIdx + 1, this.source.length)
     const line = this.source.slice(lineStart, nextLineStart)
-    const match = line.match(/^[ \t\u3000]+/)
-    return match ? match[0] : ''
+    const found = line.match(/^[ \t\u3000]+/)?.[0] ?? ''
+    // 空白だけの行では、行末の半角の空白・Tab は inline content に残らない（足し戻すと、全角の空白が 1 つ増える）。
+    return found.length === line.replace(/\r?\n$/, '').length ? found.replace(/[ \t]+$/, '') : found
   }
 
   /**
@@ -1109,10 +1118,10 @@ class DocBuilder {
     }
   }
 
-  private addHardBreak(): void {
-    const nodeType = this.schema.nodes['hardBreak']
+  private addHardBreak(tok: Token): void {
+    const nodeType = this.schema.nodes[HARD_BREAK_NODE_NAME]
     if (nodeType) {
-      this.currentFrame().children.push(nodeType.create())
+      this.currentFrame().children.push(nodeType.create({ raw: lineBreakTokenMeta(tok)?.raw ?? '' }))
     }
   }
 

@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { fillUiText } from '../i18n/currentUiText'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 /**
  * R3.5-2: 保存は成功したが pre-save backup が失敗した場合に通知するバナー。
@@ -14,6 +16,7 @@ export function BackupWarningNotice({
   message,
   onDismiss,
 }: BackupWarningNoticeProps) {
+  const t = useCurrentUiText()
   const timerRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -38,13 +41,13 @@ export function BackupWarningNotice({
         ⚠
       </span>
       <span className='backup-warning-message'>
-        保存は完了しましたが、バックアップ作成に失敗しました: {message}
+        {fillUiText(t('backupWarning.message', 'helper'), { message })}
       </span>
       <button
         type='button'
         className='backup-warning-dismiss'
         onClick={onDismiss}
-        aria-label='通知を閉じる'
+        aria-label={t('notice.dismiss')}
       >
         ×
       </button>

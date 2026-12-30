@@ -79,8 +79,11 @@ import { pageIndexFromProgressRatio, progressRatioForPageIndex, clampPageIndex }
 import { computeHeadingJumpLocalPageIndex, resolveHeadingJumpTarget } from './pageViewerHeadingJump'
 import {
   renderPageViewerFlowBlock,
+  renderPageViewerPlainText,
   type PageViewerAutoTcyRenderOptions,
 } from './pageViewerNodeRenderer'
+import { usePageViewerText } from './pageViewerText'
+import type { UiTextKey } from '../i18n/uiText'
 import { resolvePageViewerMetadataDisplay } from './pageViewerMetadataDisplay'
 import {
   formatPageViewerReadingFurnitureFooter,
@@ -98,7 +101,7 @@ import {
   PAGE_VIEWER_PAGE_TURN_SPEED_MAX_MS,
   PAGE_VIEWER_PAGE_TURN_SPEED_MIN_MS,
   PAGE_VIEWER_PAGE_TURN_SPEED_STEP_MS,
-  PAGE_VIEWER_PAGE_TURN_TRANSITION_LABELS,
+  PAGE_VIEWER_PAGE_TURN_TRANSITION_LABEL_KEYS,
   PAGE_VIEWER_PAGE_TURN_TRANSITION_OPTIONS,
   prefersReducedMotion,
   resolvePageTurnDirection,
@@ -110,7 +113,7 @@ import {
 } from './pageViewerPageTurnTransition'
 import {
   DEFAULT_PAGE_VIEWER_READER_THEME,
-  PAGE_VIEWER_READER_THEME_LABELS,
+  PAGE_VIEWER_READER_THEME_LABEL_KEYS,
   PAGE_VIEWER_READER_THEME_OPTIONS,
   resolvePageViewerReaderThemeColors,
   type PageViewerReaderTheme,
@@ -163,26 +166,26 @@ type ReadingSurfaceOverride = {
   simpleCoverLayout: PageViewerReadingSimpleCoverLayout
 }
 
-const FURNITURE_ALIGN_LABELS: Record<PageViewerReadingFurnitureAlign, string> = {
-  start: '左',
-  center: '中央',
-  end: '右',
+const FURNITURE_ALIGN_LABEL_KEYS: Record<PageViewerReadingFurnitureAlign, UiTextKey> = {
+  start: 'pageViewer.alignStart',
+  center: 'pageViewer.alignCenter',
+  end: 'pageViewer.alignEnd',
 }
 
-const SIMPLE_COVER_WRITING_MODE_LABELS: Record<PageViewerReadingSimpleCoverWritingMode, string> = {
-  inherit: '本文に従う',
-  'vertical-rl': '縦書き',
-  'horizontal-tb': '横書き',
+const SIMPLE_COVER_WRITING_MODE_LABEL_KEYS: Record<PageViewerReadingSimpleCoverWritingMode, UiTextKey> = {
+  inherit: 'pageViewer.coverWritingModeInherit',
+  'vertical-rl': 'pageViewer.coverWritingModeVerticalRl',
+  'horizontal-tb': 'pageViewer.coverWritingModeHorizontalTb',
 }
 
-const SIMPLE_COVER_LAYOUT_LABELS: Record<PageViewerReadingSimpleCoverLayout, string> = {
-  normal: '標準',
-  center: '中央',
+const SIMPLE_COVER_LAYOUT_LABEL_KEYS: Record<PageViewerReadingSimpleCoverLayout, UiTextKey> = {
+  normal: 'pageViewer.coverLayoutNormal',
+  center: 'pageViewer.coverLayoutCenter',
 }
 
-const FURNITURE_CONTENT_LABELS: Record<PageViewerReadingHeaderContent, string> = {
-  title: 'タイトル',
-  'title-author': 'タイトルと著者',
+const FURNITURE_CONTENT_LABEL_KEYS: Record<PageViewerReadingHeaderContent, UiTextKey> = {
+  title: 'pageViewer.headerContentTitle',
+  'title-author': 'pageViewer.headerContentTitleAuthor',
 }
 
 /**
@@ -274,6 +277,7 @@ function buildPageViewerUiThemeStyleVars(uiTheme: PageViewerUiThemeSnapshot | un
 }
 
 export function PageViewerWindowRoot({ payloadId }: Props) {
+  const t = usePageViewerText()
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
 
   useEffect(() => {
@@ -453,6 +457,8 @@ export function PageViewerWindowRoot({ payloadId }: Props) {
         autoTcyEnabled: payload.autoTcyEnabled ?? DEFAULT_DISPLAY_SETTINGS.autoTcyEnabled,
         writingMode,
       }),
+      // 簡易表紙は自分の書字方向を持つので、設定の値も渡す。
+      requested: payload.autoTcyEnabled ?? DEFAULT_DISPLAY_SETTINGS.autoTcyEnabled,
       numbersOnly: resolveAutoTcyNumbersOnly({
         autoTcyNumbersOnly: payload.autoTcyNumbersOnly ?? DEFAULT_DISPLAY_SETTINGS.autoTcyNumbersOnly,
       }),
@@ -1047,7 +1053,7 @@ export function PageViewerWindowRoot({ payloadId }: Props) {
 
   // 変更は (1) この Viewer の override state を即時更新して PageModel /
   // PageViewModel を再構成し、(2) settings.json へ保存する
-  // (`patchSettingsJson`、既存の安全な whole-object write pattern)。live sync
+  // (`patchSettingsJson`、変えた項目だけを main へ送る)。live sync
   // ではない — 外部から settings.json が変わっても既存 Viewer には反映しない
   // (この Viewer 自身が変更したときだけ即時反映する要件)。
   const handleChangeHeadingPageBreakEnabled = useCallback(
@@ -1630,13 +1636,13 @@ export function PageViewerWindowRoot({ payloadId }: Props) {
 
   if (state.kind === 'loading') {
     return (
-      <div className="page-viewer-window page-viewer-window--status">読み込み中…</div>
+      <div className="page-viewer-window page-viewer-window--status">{t('pageViewer.loading')}</div>
     )
   }
   if (state.kind === 'error' || !viewModel) {
     return (
       <div className="page-viewer-window page-viewer-window--status">
-        ページビューアを開けませんでした。
+        {t('pageViewer.openFailed')}
       </div>
     )
   }
@@ -1759,7 +1765,7 @@ export function PageViewerWindowRoot({ payloadId }: Props) {
           data-paper-frame={readingPaperFrame ? 'on' : 'off'}
           ref={bodyRef}
           tabIndex={0}
-          aria-label="ページ内容"
+          aria-label={t('pageViewer.pageContent')}
         >
           <div className="page-viewer-window__page-surface">
             <div className="page-viewer-window__page-stage" ref={pageStageRef}>
@@ -1855,7 +1861,7 @@ export function PageViewerWindowRoot({ payloadId }: Props) {
             className="page-viewer-window__scrubber-rail"
             role="slider"
             tabIndex={0}
-            aria-label="読書位置"
+            aria-label={t('pageViewer.readingPosition')}
             aria-orientation="horizontal"
             aria-valuemin={aria['aria-valuemin']}
             aria-valuemax={aria['aria-valuemax']}
@@ -2042,6 +2048,7 @@ function PageViewerHeader({
   onChangeReadingSimpleCoverWritingMode: (writingMode: PageViewerReadingSimpleCoverWritingMode) => void
   onChangeReadingSimpleCoverLayout: (layout: PageViewerReadingSimpleCoverLayout) => void
 }) {
+  const t = usePageViewerText()
   const headerElementRef = useRef<HTMLElement | null>(null)
   const dragRegionElementRef = useRef<HTMLDivElement | null>(null)
   // platform は open 時点で 1 度だけ確定させれば十分 (window 生成後に
@@ -2166,8 +2173,8 @@ function PageViewerHeader({
                 : 'page-viewer-window__header-pin-toggle'
             }
             onClick={onToggleHeaderPinned}
-            data-tooltip={headerPinned ? 'ヘッダーの固定を解除' : 'ヘッダーを固定'}
-            aria-label={headerPinned ? 'ヘッダーの固定を解除' : 'ヘッダーを固定'}
+            data-tooltip={headerPinned ? t('pageViewer.unpinHeader') : t('pageViewer.pinHeader')}
+            aria-label={headerPinned ? t('pageViewer.unpinHeader') : t('pageViewer.pinHeader')}
             aria-pressed={headerPinned}
           >
             {headerPinned ? (
@@ -2186,8 +2193,8 @@ function PageViewerHeader({
             type="button"
             className="page-viewer-window__writing-mode-toggle"
             onClick={onToggleWritingMode}
-            data-tooltip={writingMode === 'vertical-rl' ? '横書きに切り替え' : '縦書きに切り替え'}
-            aria-label={writingMode === 'vertical-rl' ? '横書きに切り替え' : '縦書きに切り替え'}
+            data-tooltip={writingMode === 'vertical-rl' ? t('pageViewer.switchHorizontal') : t('pageViewer.switchVertical')}
+            aria-label={writingMode === 'vertical-rl' ? t('pageViewer.switchHorizontal') : t('pageViewer.switchVertical')}
           >
             {writingMode === 'vertical-rl' ? (
               <IconSwitchVertical size={OUTLINE_TOGGLE_ICON_SIZE} stroke={OUTLINE_TOGGLE_ICON_STROKE} />
@@ -2217,8 +2224,8 @@ function PageViewerHeader({
                   : 'page-viewer-window__theme-toggle'
               }
               onClick={onToggleThemeMenu}
-              data-tooltip="テーマを選ぶ"
-              aria-label="テーマを選ぶ"
+              data-tooltip={t('pageViewer.chooseTheme')}
+              aria-label={t('pageViewer.chooseTheme')}
               aria-haspopup="listbox"
               aria-expanded={themeMenuOpen}
               aria-controls={THEME_MENU_LISTBOX_ID}
@@ -2229,7 +2236,7 @@ function PageViewerHeader({
               <ul
                 id={THEME_MENU_LISTBOX_ID}
                 role="listbox"
-                aria-label="テーマ"
+                aria-label={t('pageViewer.theme')}
                 className="page-viewer-window__theme-menu-list"
               >
                 {PAGE_VIEWER_READER_THEME_OPTIONS.map((theme) => {
@@ -2262,7 +2269,7 @@ function PageViewerHeader({
                           />
                         </span>
                         <span className="page-viewer-window__theme-menu-option-label">
-                          {PAGE_VIEWER_READER_THEME_LABELS[theme]}
+                          {t(PAGE_VIEWER_READER_THEME_LABEL_KEYS[theme])}
                         </span>
                         <span className="page-viewer-window__theme-menu-option-check" aria-hidden="true">
                           {isSelected && <IconCheck size={12} stroke={2} />}
@@ -2292,8 +2299,8 @@ function PageViewerHeader({
                   : 'page-viewer-window__transition-toggle'
               }
               onClick={onToggleTransitionMenu}
-              data-tooltip="ページ遷移アニメーション"
-              aria-label="ページ遷移アニメーション"
+              data-tooltip={t('pageViewer.pageTurnAnimation')}
+              aria-label={t('pageViewer.pageTurnAnimation')}
               aria-haspopup="listbox"
               aria-expanded={transitionMenuOpen}
               aria-controls={TRANSITION_MENU_LISTBOX_ID}
@@ -2305,7 +2312,7 @@ function PageViewerHeader({
                 <ul
                   id={TRANSITION_MENU_LISTBOX_ID}
                   role="listbox"
-                  aria-label="ページ遷移アニメーション"
+                  aria-label={t('pageViewer.pageTurnAnimation')}
                   className="page-viewer-window__transition-menu-list"
                 >
                   {PAGE_VIEWER_PAGE_TURN_TRANSITION_OPTIONS.map((transition) => {
@@ -2327,7 +2334,7 @@ function PageViewerHeader({
                           onClick={() => onSelectPageTurnTransition(transition)}
                         >
                           <span className="page-viewer-window__transition-menu-option-label">
-                            {PAGE_VIEWER_PAGE_TURN_TRANSITION_LABELS[transition]}
+                            {t(PAGE_VIEWER_PAGE_TURN_TRANSITION_LABEL_KEYS[transition])}
                           </span>
                           <span className="page-viewer-window__transition-menu-option-check" aria-hidden="true">
                             {isSelected && <IconCheck size={12} stroke={2} />}
@@ -2349,7 +2356,7 @@ function PageViewerHeader({
                     しない (root 側の ref 経由)。 */}
                 <div className="page-viewer-window__transition-speed">
                   <label htmlFor={TRANSITION_SPEED_INPUT_ID}>
-                    速度: {pageTurnSpeedMs} ms
+                    {t('pageViewer.pageTurnSpeed')}: {pageTurnSpeedMs} ms
                   </label>
                   <input
                     id={TRANSITION_SPEED_INPUT_ID}
@@ -2378,8 +2385,8 @@ function PageViewerHeader({
                 : 'page-viewer-window__outline-toggle'
             }
             onClick={onToggleOutline}
-            data-tooltip={outlineOpen ? 'アウトラインを閉じる' : 'アウトラインを開く'}
-            aria-label={outlineOpen ? 'アウトラインを閉じる' : 'アウトラインを開く'}
+            data-tooltip={outlineOpen ? t('pageViewer.closeOutline') : t('pageViewer.openOutline')}
+            aria-label={outlineOpen ? t('pageViewer.closeOutline') : t('pageViewer.openOutline')}
             aria-expanded={outlineOpen}
             aria-controls={OUTLINE_PANEL_ID}
           >
@@ -2419,12 +2426,12 @@ function PageViewerHeader({
                 className="page-viewer-window__settings-popover"
               >
                 <p className="page-viewer-window__settings-popover-title">Page Viewer Settings</p>
-                <p className="page-viewer-window__settings-popover-section-heading">本文・ページ</p>
+                <p className="page-viewer-window__settings-popover-section-heading">{t('pageViewer.sectionBody')}</p>
                 <label
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_MARGIN_TOP_SELECT_ID}
                 >
-                  上余白
+                  {t('pageViewer.marginTop')}
                   <select
                     id={SETTINGS_READING_MARGIN_TOP_SELECT_ID}
                     value={readingMarginTop}
@@ -2442,7 +2449,7 @@ function PageViewerHeader({
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_MARGIN_BOTTOM_SELECT_ID}
                 >
-                  下余白
+                  {t('pageViewer.marginBottom')}
                   <select
                     id={SETTINGS_READING_MARGIN_BOTTOM_SELECT_ID}
                     value={readingMarginBottom}
@@ -2460,7 +2467,7 @@ function PageViewerHeader({
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_MARGIN_INLINE_SELECT_ID}
                 >
-                  左右余白
+                  {t('pageViewer.marginInline')}
                   <select
                     id={SETTINGS_READING_MARGIN_INLINE_SELECT_ID}
                     value={readingMarginInline}
@@ -2481,9 +2488,9 @@ function PageViewerHeader({
                     onChange={(event) => onChangeReadingPaperFrame(event.target.checked)}
                     data-reading-paper-frame
                   />
-                  用紙枠
+                  {t('pageViewer.paperFrame')}
                 </label>
-                <p className="page-viewer-window__settings-popover-section-heading">ヘッダー</p>
+                <p className="page-viewer-window__settings-popover-section-heading">{t('pageViewer.sectionHeader')}</p>
                 <label className="page-viewer-window__settings-popover-toggle-row">
                   <input
                     type="checkbox"
@@ -2491,13 +2498,13 @@ function PageViewerHeader({
                     onChange={(event) => onChangeReadingHeaderEnabled(event.target.checked)}
                     data-reading-header-enabled
                   />
-                  ヘッダーを表示
+                  {t('pageViewer.showHeader')}
                 </label>
                 <label
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_HEADER_ALIGN_SELECT_ID}
                 >
-                  位置
+                  {t('pageViewer.position')}
                   <select
                     id={SETTINGS_READING_HEADER_ALIGN_SELECT_ID}
                     value={readingHeaderAlign}
@@ -2509,7 +2516,7 @@ function PageViewerHeader({
                   >
                     {PAGE_VIEWER_READING_FURNITURE_ALIGN_OPTIONS.map((align) => (
                       <option key={`header-align-${align}`} value={align}>
-                        {FURNITURE_ALIGN_LABELS[align]}
+                        {t(FURNITURE_ALIGN_LABEL_KEYS[align])}
                       </option>
                     ))}
                   </select>
@@ -2518,7 +2525,7 @@ function PageViewerHeader({
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_HEADER_CONTENT_SELECT_ID}
                 >
-                  内容
+                  {t('pageViewer.content')}
                   <select
                     id={SETTINGS_READING_HEADER_CONTENT_SELECT_ID}
                     value={readingHeaderContent}
@@ -2532,12 +2539,12 @@ function PageViewerHeader({
                   >
                     {PAGE_VIEWER_READING_HEADER_CONTENT_OPTIONS.map((content) => (
                       <option key={`header-content-${content}`} value={content}>
-                        {FURNITURE_CONTENT_LABELS[content]}
+                        {t(FURNITURE_CONTENT_LABEL_KEYS[content])}
                       </option>
                     ))}
                   </select>
                 </label>
-                <p className="page-viewer-window__settings-popover-section-heading">フッター</p>
+                <p className="page-viewer-window__settings-popover-section-heading">{t('pageViewer.sectionFooter')}</p>
                 <label className="page-viewer-window__settings-popover-toggle-row">
                   <input
                     type="checkbox"
@@ -2545,13 +2552,13 @@ function PageViewerHeader({
                     onChange={(event) => onChangeReadingFooterEnabled(event.target.checked)}
                     data-reading-footer-enabled
                   />
-                  フッターを表示
+                  {t('pageViewer.showFooter')}
                 </label>
                 <label
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_FOOTER_ALIGN_SELECT_ID}
                 >
-                  位置
+                  {t('pageViewer.position')}
                   <select
                     id={SETTINGS_READING_FOOTER_ALIGN_SELECT_ID}
                     value={readingFooterAlign}
@@ -2563,12 +2570,12 @@ function PageViewerHeader({
                   >
                     {PAGE_VIEWER_READING_FURNITURE_ALIGN_OPTIONS.map((align) => (
                       <option key={`footer-align-${align}`} value={align}>
-                        {FURNITURE_ALIGN_LABELS[align]}
+                        {t(FURNITURE_ALIGN_LABEL_KEYS[align])}
                       </option>
                     ))}
                   </select>
                 </label>
-                <p className="page-viewer-window__settings-popover-section-heading">簡易表紙</p>
+                <p className="page-viewer-window__settings-popover-section-heading">{t('pageViewer.simpleCover')}</p>
                 <label className="page-viewer-window__settings-popover-toggle-row">
                   <input
                     type="checkbox"
@@ -2576,13 +2583,13 @@ function PageViewerHeader({
                     onChange={(event) => onChangeReadingSimpleCoverEnabled(event.target.checked)}
                     data-reading-simple-cover-enabled
                   />
-                  簡易表紙を表示
+                  {t('pageViewer.showSimpleCover')}
                 </label>
                 <label
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_SIMPLE_COVER_WRITING_MODE_SELECT_ID}
                 >
-                  書字方向
+                  {t('pageViewer.writingDirection')}
                   <select
                     id={SETTINGS_READING_SIMPLE_COVER_WRITING_MODE_SELECT_ID}
                     value={readingSimpleCoverWritingMode}
@@ -2596,7 +2603,7 @@ function PageViewerHeader({
                   >
                     {PAGE_VIEWER_READING_SIMPLE_COVER_WRITING_MODE_OPTIONS.map((writingMode) => (
                       <option key={writingMode} value={writingMode}>
-                        {SIMPLE_COVER_WRITING_MODE_LABELS[writingMode]}
+                        {t(SIMPLE_COVER_WRITING_MODE_LABEL_KEYS[writingMode])}
                       </option>
                     ))}
                   </select>
@@ -2605,7 +2612,7 @@ function PageViewerHeader({
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_READING_SIMPLE_COVER_LAYOUT_SELECT_ID}
                 >
-                  配置
+                  {t('pageViewer.layout')}
                   <select
                     id={SETTINGS_READING_SIMPLE_COVER_LAYOUT_SELECT_ID}
                     value={readingSimpleCoverLayout}
@@ -2619,37 +2626,38 @@ function PageViewerHeader({
                   >
                     {PAGE_VIEWER_READING_SIMPLE_COVER_LAYOUT_OPTIONS.map((layout) => (
                       <option key={layout} value={layout}>
-                        {SIMPLE_COVER_LAYOUT_LABELS[layout]}
+                        {t(SIMPLE_COVER_LAYOUT_LABEL_KEYS[layout])}
                       </option>
                     ))}
                   </select>
                 </label>
-                <p className="page-viewer-window__settings-popover-section-heading">ページ構成</p>
+                <p className="page-viewer-window__settings-popover-section-heading">{t('pageViewer.sectionPages')}</p>
                 <label className="page-viewer-window__settings-popover-toggle-row">
                   <input
                     type="checkbox"
                     checked={headingPageBreakEnabled}
                     onChange={(event) => onChangeHeadingPageBreakEnabled(event.target.checked)}
                   />
-                  見出しの前で改ページ
+                  {t('pageViewer.breakBeforeHeading')}
                 </label>
                 <label
                   className="page-viewer-window__settings-popover-select-row"
                   htmlFor={SETTINGS_HEADING_LEVEL_SELECT_ID}
                 >
-                  対象見出し
+                  {t('pageViewer.headingLevels')}
                   <select
                     id={SETTINGS_HEADING_LEVEL_SELECT_ID}
                     value={headingPageBreakMaxLevel}
                     disabled={!headingPageBreakEnabled}
                     onChange={(event) => onChangeHeadingPageBreakMaxLevel(Number(event.target.value))}
                   >
-                    <option value={1}>H1のみ</option>
-                    <option value={2}>H1〜H2</option>
-                    <option value={3}>H1〜H3</option>
-                    <option value={4}>H1〜H4</option>
-                    <option value={5}>H1〜H5</option>
-                    <option value={6}>H1〜H6</option>
+                    {[1, 2, 3, 4, 5, 6].map((level) => (
+                      <option key={level} value={level}>
+                        {level === 1
+                          ? t('export.optionsHeadingLevelH1Only')
+                          : t('export.optionsHeadingLevelUpTo').replace('{level}', String(level))}
+                      </option>
+                    ))}
                   </select>
                 </label>
               </div>
@@ -2672,6 +2680,7 @@ function PageViewerOutlinePanel({
   headings: readonly PageViewAnchor[]
   onActivate: (anchorId: string) => void
 }) {
+  const t = usePageViewerText()
   // React の JSX 型定義に `inert` が無い環境でも、閉じている間は pointer / Tab /
   // a11y tree から除外する (PV-COL-13)。aria-hidden と CSS pointer-events と併用。
   useEffect(() => {
@@ -2688,11 +2697,11 @@ function PageViewerOutlinePanel({
       className={
         open ? 'page-viewer-window__outline-panel is-open' : 'page-viewer-window__outline-panel'
       }
-      aria-label="アウトライン"
+      aria-label={t('pageViewer.outline')}
       aria-hidden={!open}
     >
       {headings.length === 0 ? (
-        <div className="page-viewer-window__outline-empty">見出しがありません</div>
+        <div className="page-viewer-window__outline-empty">{t('pageViewer.noHeadings')}</div>
       ) : (
         <ul className="page-viewer-window__outline-list">
           {headings.map((heading, index) => {
@@ -2780,6 +2789,7 @@ function PageViewerSequenceItem({
         viewerWritingMode={writingMode}
         coverWritingMode={simpleCoverWritingMode}
         layout={simpleCoverLayout}
+        autoTcy={autoTcy}
         showRoleLabels={showRoleLabels}
       />
     )
@@ -2993,6 +3003,7 @@ function PageViewerSectionView({
           <PageViewerSyntheticView
             item={item}
             onTocEntryActivate={onTocEntryActivate}
+            autoTcy={autoTcy}
             showRoleLabels={showRoleLabels}
           />
         </section>
@@ -3000,19 +3011,26 @@ function PageViewerSectionView({
   }
 }
 
-function formatPageViewerCredit(roleLabel: string, value: string, showRoleLabels: boolean): string {
-  return showRoleLabels ? `${roleLabel}${value}` : value
-}
-
 function PageViewerSyntheticView({
   item,
   onTocEntryActivate,
+  autoTcy,
   showRoleLabels,
 }: {
   item: PageViewSyntheticItem
   onTocEntryActivate: (anchorId: string) => void
+  autoTcy?: PageViewerAutoTcyRenderOptions
   showRoleLabels: boolean
 }) {
+  const t = usePageViewerText()
+  // SMALL-FIXES2: 題名・著者・目次の文字にも、本文と同じ判定で縦中横を付ける。
+  // 役割のラベル（「著」「By」）は判定に入れない（エディタの文書情報と同じ）。
+  const tcy = (value: string, roleLabel = '') => (
+    <>
+      {showRoleLabels ? roleLabel : ''}
+      {renderPageViewerPlainText(value, autoTcy)}
+    </>
+  )
   switch (item.role) {
     case 'documentInfo':
     case 'bookInfo':
@@ -3027,16 +3045,16 @@ function PageViewerSyntheticView({
           {item.entries.map((entry, index) => (
             <div key={index} className="page-viewer-window__info-entry">
               {entry.title?.trim() ? (
-                <div className="page-viewer-window__info-title">{entry.title}</div>
+                <div className="page-viewer-window__info-title">{tcy(entry.title)}</div>
               ) : null}
               {entry.author?.trim() ? (
                 <div className="page-viewer-window__info-credit">
-                  {formatPageViewerCredit('著　', entry.author, showRoleLabels)}
+                  {tcy(entry.author, t('pageViewer.authorPrefix', 'body'))}
                 </div>
               ) : null}
               {entry.translator?.trim() ? (
                 <div className="page-viewer-window__info-credit">
-                  {formatPageViewerCredit('訳　', entry.translator, showRoleLabels)}
+                  {tcy(entry.translator, t('pageViewer.translatorPrefix', 'body'))}
                 </div>
               ) : null}
             </div>
@@ -3052,15 +3070,15 @@ function PageViewerSyntheticView({
             const title = entry.title?.trim() ?? ''
             return (
               <div key={entry.chapterId} className="page-viewer-window__info-entry">
-                {title ? <div className="page-viewer-window__info-title">{title}</div> : null}
+                {title ? <div className="page-viewer-window__info-title">{tcy(title)}</div> : null}
                 {authors.length > 0 ? (
                   <div className="page-viewer-window__info-credit">
-                    {formatPageViewerCredit('著　', authors.join('、'), showRoleLabels)}
+                    {tcy(authors.join('、'), t('pageViewer.authorPrefix', 'body'))}
                   </div>
                 ) : null}
                 {translators.length > 0 ? (
                   <div className="page-viewer-window__info-credit">
-                    {formatPageViewerCredit('訳　', translators.join('、'), showRoleLabels)}
+                    {tcy(translators.join('、'), t('pageViewer.translatorPrefix', 'body'))}
                   </div>
                 ) : null}
               </div>
@@ -3070,8 +3088,8 @@ function PageViewerSyntheticView({
       )
     case 'toc':
       return (
-        <nav className="page-viewer-window__toc" aria-label="目次">
-          <div className="page-viewer-window__toc-heading">目次</div>
+        <nav className="page-viewer-window__toc" aria-label={t('pageViewer.contents', 'body')}>
+          <div className="page-viewer-window__toc-heading">{t('pageViewer.contents', 'body')}</div>
           <ul className="page-viewer-window__toc-list">
             {item.entries.map((entry) => (
               <li
@@ -3083,7 +3101,7 @@ function PageViewerSyntheticView({
                   className="page-viewer-window__toc-link"
                   onClick={() => onTocEntryActivate(entry.anchorId)}
                 >
-                  {entry.text}
+                  {tcy(entry.text)}
                 </button>
               </li>
             ))}

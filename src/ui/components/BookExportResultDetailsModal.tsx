@@ -19,6 +19,11 @@ function chapterWarningKindLabel(t: TextGetter, kind: string): string {
     : t('export.bookResultDetailsChapterMissing')
 }
 
+/** 章を読めない理由。UTF-8 でない章は、エディタで開いた時と同じ文にする（ほかは OS の番号のまま）。 */
+function chapterWarningDetail(t: TextGetter, detail: string): string {
+  return detail === 'decode-failed' ? t('documentRead.decodeFailed') : detail
+}
+
 function conversionWarningMeta(nodeType?: string, markType?: string, directive?: string): string {
   return [
     nodeType ? `node: ${nodeType}` : null,
@@ -107,7 +112,7 @@ export function BookExportResultDetailsModal({
                       {warning.path}
                     </span>
                     {warning.detail && (
-                      <span className='book-export-result-details-item-detail'>{warning.detail}</span>
+                      <span className='book-export-result-details-item-detail'>{chapterWarningDetail(t, warning.detail)}</span>
                     )}
                   </li>
                 ))}

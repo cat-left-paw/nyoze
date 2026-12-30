@@ -25,6 +25,7 @@ import {
   mapEpubWarningsToDisplayItems,
 } from '../utils/mapEpubExportResultToDisplayItems'
 import type { ExportPreviewExportResult } from './exportPreviewProtocol'
+import { exportedFileOfPreviewResult } from './exportedFileOfPreviewResult'
 
 export type ExportPreviewEpubExportControls = {
   panel: PublicationExportPanelState | null
@@ -203,7 +204,7 @@ export function useExportPreviewEpubExport(title: string, text: Text): ExportPre
         }
         detailsRef.current = presented.details
         setPanel(presented.panel
-          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null }
+          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null, file: exportedFileOfPreviewResult(outcome) }
           : null)
         setMessage(presented.backupWarning)
         if (presented.saveFailure) {

@@ -58,14 +58,21 @@ import {
   type PagedManuscriptRunningHeadPosition,
 } from "../src/editor-core/export/pagedManuscript";
 import type { PublicationTypography } from "../src/editor-core/export/publicationTypography";
-import { EPUB_EXPORT_OPTION_KEYS, parseEpubExportOptions, readKnownRecord, type EpubExportOptions } from "./epubExportOptions";
+import {
+  EPUB_EXPORT_OPTION_KEYS,
+  EPUB_ONLY_OPTION_KEYS,
+  parseEpubExportOptions,
+  readKnownRecord,
+  type EpubExportOptions,
+  type EpubOnlyOptionKey,
+} from "./epubExportOptions";
 import { parsePublicationTypography } from "./publicationTypographyValidation";
 
 /**
  * PDF と EPUB で共通の項目（今の Web Book と同じ項目と、組版の設定のぶら下げ・禁則の強さ）。EPUB だけの項目
- * （白紙のページの出し方）は含まない。
+ * （白紙のページの出し方・書体の選択）は含まない。
  */
-export type PdfCommonExportOptions = Omit<EpubExportOptions, "blankPageMode">;
+export type PdfCommonExportOptions = Omit<EpubExportOptions, EpubOnlyOptionKey>;
 
 export type PdfExportOptions = PdfCommonExportOptions & {
   /** 判型（必須。S6a-2a から 7 つ）。 */
@@ -108,7 +115,7 @@ export type PdfExportOptions = PdfCommonExportOptions & {
   manuscriptRunningHeadOnChapterStart: boolean;
 } & PagedFurniture;
 
-const PDF_COMMON_OPTION_KEYS = EPUB_EXPORT_OPTION_KEYS.filter((key) => key !== "blankPageMode");
+const PDF_COMMON_OPTION_KEYS = EPUB_EXPORT_OPTION_KEYS.filter((key) => !(EPUB_ONLY_OPTION_KEYS as readonly string[]).includes(key));
 
 /** 版面の key（S6a-2a。すべて必須）。 */
 const PDF_LAYOUT_OPTION_KEYS = ["paperSize", "orientation", "composition", "fontSize", "rubySize"] as const;
@@ -180,7 +187,7 @@ export function parsePdfExportOptions(raw: unknown, allowChapterInfo: boolean): 
     pageNumberPosition, runningHeadPosition, runningHeadEven, runningHeadOdd, oddPageStart, runningHeadOnChapterStart,
   });
   if (!furniture) return null;
-  // 共通の項目の検査は、EPUB と同じ関数（第二の検査を書かない）。`blankPageMode` は、上の key の表に無いので来ない。
+  // 共通の項目の検査は、EPUB と同じ関数（第二の検査を書かない）。EPUB だけの項目は、上の key の表に無いので来ない。
   const parsed = parseEpubExportOptions({ ...common }, allowChapterInfo);
   if (!parsed) return null;
   return {

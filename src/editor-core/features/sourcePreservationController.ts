@@ -116,6 +116,14 @@ export function createSourcePreservationController(deps: { readonly isRubyEnable
       lastAttachOutcome = registry.attach(current.record, children) ? 'attached' : 'child-count-mismatch'
     },
 
+    /** Markdown を、ファイルを開くときと同じ手順（読む → node を作る → 元の文字列を対応づける）で文書にする。 */
+    loadDoc(schema: Schema, markdownBody: string, lineBreakPolicy: LineBreakPolicy, options?: MarkdownDocumentOptions): PMNode {
+      const json = this.parseToJson(schema, markdownBody, lineBreakPolicy, { enableRuby: deps.isRubyEnabled(), preserveEmptyParagraphs: options?.preserveEmptyParagraphs })
+      const doc = schema.nodeFromJSON(json)
+      this.attachToLoadedDoc(json, doc)
+      return doc
+    },
+
     /** `serializeMarkdown` へ渡す入口（試験の harness が使う）。 */
     serializeInput(): SourcePreservationInput {
       return input

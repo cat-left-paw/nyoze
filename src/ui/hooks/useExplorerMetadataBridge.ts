@@ -1,3 +1,4 @@
+import type { UiTextKey } from '../i18n/uiText'
 import { useCallback, useRef } from 'react'
 import { getPathBaseName } from '../utils/path'
 
@@ -40,7 +41,7 @@ type UseExplorerMetadataBridgeOptions = {
 
 export type ExplorerMetadataBridge = {
   onFileMoved: (fromPath: string, toPath: string, opts?: { isDirectory?: boolean }) => void
-  canTransferEntry: (absolutePath: string) => { ok: boolean; message?: string }
+  canTransferEntry: (absolutePath: string) => { ok: boolean; messageKey?: UiTextKey }
   onProjectFileTransferred: () => void
 }
 
@@ -77,8 +78,7 @@ export function remapMovedPath(
   return toPath.includes('\\') ? remapped.replace(/\//g, '\\') : remapped
 }
 
-export const DIRTY_TAB_TRANSFER_BLOCK_MESSAGE =
-  '編集中（未保存）のファイルは移動 / 改名できません。先に保存してください。'
+const DIRTY_TAB_TRANSFER_BLOCK_MESSAGE_KEY: UiTextKey = 'explorer.transferBlockedDirty'
 
 export function useExplorerMetadataBridge({
   tabs,
@@ -116,7 +116,7 @@ export function useExplorerMetadataBridge({
   )
 
   const canTransferEntry = useCallback(
-    (absolutePath: string): { ok: boolean; message?: string } => {
+    (absolutePath: string): { ok: boolean; messageKey?: UiTextKey } => {
       const matches = (filePath: string) =>
         remapMovedPath(filePath, absolutePath, absolutePath) !== null
       const dirtyBlocked = tabsRef.current.some(
@@ -128,7 +128,7 @@ export function useExplorerMetadataBridge({
       const draftBlocked =
         activePath !== null && matches(activePath) && hasActiveDraftRef.current()
       return dirtyBlocked || draftBlocked
-        ? { ok: false, message: DIRTY_TAB_TRANSFER_BLOCK_MESSAGE }
+        ? { ok: false, messageKey: DIRTY_TAB_TRANSFER_BLOCK_MESSAGE_KEY }
         : { ok: true }
     },
     [],

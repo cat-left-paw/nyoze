@@ -4,6 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { atomicWriteFile } from '../atomicSave'
 import { RUN_ID_PATTERN } from '../diagnostics/diagnosticsFs'
+import { RECOVERY_DIR_NAME } from './recoveryScan'
 import { isRecoveryDocumentId, validateRecoveryWrite, validateRecoveryClear, verifyRecoveryPath, type VerifiedPath } from './recoveryValidation'
 import type { RecoveryResult, RecoveryWrite } from '../../src/ui/recovery/recoverySnapshot'
 
@@ -79,7 +80,7 @@ type Session = {
 export function createRecoveryStore(session: Session, io = recoveryFs) {
   const { userData, runId, loadSeq, appVersion } = session
   const valid = RUN_ID_PATTERN.test(runId) && Number.isSafeInteger(loadSeq) && loadSeq > 0 && path.isAbsolute(userData)
-  const folder = valid ? path.join(userData, 'recovery', `${runId}-${loadSeq}`) : null
+  const folder = valid ? path.join(userData, RECOVERY_DIR_NAME, `${runId}-${loadSeq}`) : null
   const entries = new Map<string, Entry>()
   let closed = false
 

@@ -2,6 +2,7 @@ import { useRef } from 'react'
 import type { DocumentType } from '../../editor-core/io/frontmatterDocumentSettings'
 import type { LineBreakPolicy } from '../../editor-core/types'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useCurrentUiLanguageMode, useCurrentUiText } from '../i18n/useCurrentUiText'
 import {
   formatDocumentTypeConfirmNote,
   formatDocumentTypeConfirmTitle,
@@ -20,6 +21,8 @@ export function LineBreakPolicyConfirmModal({
   onConfirm,
   onCancel,
 }: LineBreakPolicyConfirmModalProps) {
+  const uiLanguageMode = useCurrentUiLanguageMode()
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, pendingPolicy === 'commonmark-strict')
 
@@ -31,16 +34,16 @@ export function LineBreakPolicyConfirmModal({
         className='prompt-dialog'
         onClick={(e) => e.stopPropagation()}
       >
-        <label className='prompt-title'>{formatDocumentTypeConfirmTitle(documentType)}</label>
+        <label className='prompt-title'>{formatDocumentTypeConfirmTitle(documentType, uiLanguageMode)}</label>
         <p className='prompt-note'>
-          {formatDocumentTypeConfirmNote(documentType)}
+          {formatDocumentTypeConfirmNote(documentType, uiLanguageMode)}
         </p>
         <div className='prompt-buttons'>
           <button type='button' onClick={onCancel}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='button' onClick={onConfirm}>
-            変更して適用
+            {t('documentTypeChange.apply')}
           </button>
         </div>
       </section>

@@ -4,6 +4,7 @@ import { EditorTabUtilityActions } from "../components/EditorTabUtilityActions";
 import type { useAppUiState } from "./useAppUiState";
 import type { useSearchUiState } from "./useSearchUiState";
 import type { BookPageViewerToolbarAvailability } from "./useBookExportMenuAvailability";
+import { EXPORT_PREVIEW_MENU_COMMANDS } from "./useExportPreviewLauncher";
 import { isDocumentActionAllowed } from "../../editor-core/features/documentActionBarrier";
 
 type UiState = ReturnType<typeof useAppUiState>;
@@ -19,6 +20,8 @@ export type UseEditorTabActionsSlotOptions = {
   headerCommandAvailability: CommandAvailability;
   openPageViewer: () => Promise<void> | void;
   openBookPageViewer: () => Promise<void> | void;
+  /** File menu の「PDF・EPUB・Web Book に書き出す…」と同じ入口（`useExportPreviewLauncher`）。 */
+  openExportPreviewByCommand: (command: string) => boolean;
   bookPageViewerToolbarAvailability: BookPageViewerToolbarAvailability;
 };
 
@@ -37,6 +40,7 @@ export function useEditorTabActionsSlot({
   headerCommandAvailability,
   openPageViewer,
   openBookPageViewer,
+  openExportPreviewByCommand,
   bookPageViewerToolbarAvailability,
 }: UseEditorTabActionsSlotOptions): ReactNode {
   if (!ui.toolbarVisible) return null;
@@ -90,6 +94,8 @@ export function useEditorTabActionsSlot({
       }
       onOpenPageViewer={() => void openPageViewer()}
       onOpenBookPageViewer={() => void openBookPageViewer()}
+      onOpenExportPreview={() => void openExportPreviewByCommand(EXPORT_PREVIEW_MENU_COMMANDS.document)}
+      onOpenBookExportPreview={() => void openExportPreviewByCommand(EXPORT_PREVIEW_MENU_COMMANDS.book)}
       bookPageViewerToolbarAvailability={bookPageViewerToolbarAvailability}
     />
   );

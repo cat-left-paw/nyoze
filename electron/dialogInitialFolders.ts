@@ -30,6 +30,8 @@ export type DialogInitialFoldersDeps = {
   memoryFilePath: string;
   /** main が持つ今の文書のフォルダ（境界の中で確かめた値。無題なら undefined）。 */
   getCurrentDocumentDir: () => string | null | undefined;
+  /** 開いている書庫（main が realpath で確かめた値。無ければ null）。無題の原稿を保存する dialog だけが使う。 */
+  getLibraryDir: () => string | null;
   /** 「書類」フォルダ（取れなければ null）。 */
   getDocumentsDir: () => string | null;
   fs: {
@@ -76,13 +78,14 @@ export function createDialogInitialFolders(deps: DialogInitialFoldersDeps) {
   };
 
   /** options の `defaultPath` だけを、決めた値へ差し替える（ほかの項目は変えない）。 */
-  function withDefaultPath<T extends { defaultPath?: string }>(kind: DialogKind, options: T): T {
+  function withDefaultPath<T extends { defaultPath?: string }>(kind: DialogKind, options: T, saving = false): T {
     const requested = splitRequestedDefaultPath(options.defaultPath, pathApi);
     const resolved = resolveDialogDefaultPath({
       kind,
       existingFullPath: requested.fullPath,
       suggestedName: requested.suggestedName,
       currentDocumentDir: deps.getCurrentDocumentDir(),
+      libraryDir: saving && kind === "document" ? deps.getLibraryDir() : null,
       lastFolders: readMemory(),
       documentsDir: documentsDir(),
       isDirectory,
@@ -132,7 +135,7 @@ export function createDialogInitialFolders(deps: DialogInitialFoldersDeps) {
       targetWindow: DialogWindow | null | undefined,
       options: Electron.SaveDialogOptions,
     ): Promise<Electron.SaveDialogReturnValue> {
-      const resolved = withDefaultPath(kind, options);
+      const resolved = withDefaultPath(kind, options, true);
       const result = targetWindow
         ? await deps.dialog.showSaveDialog(targetWindow, resolved)
         : await deps.dialog.showSaveDialog(resolved);

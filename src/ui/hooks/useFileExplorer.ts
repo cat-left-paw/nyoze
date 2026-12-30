@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { UiLanguageMode } from '../../settings/types'
 import { FILE_EXPLORER_DIR_STORAGE_KEY } from '../../settings/defaults'
-import { getUiText } from '../i18n/uiText'
+import { getUiText, type UiTextKey } from '../i18n/uiText'
 import { getParentPath, getPathBaseName, joinPath } from '../utils/path'
 import type { FileExplorerRole } from '../../project/fileExplorerRoles'
 import type { ProjectAssetRole } from '../../project/projectBooksQuery'
@@ -10,6 +11,7 @@ import {
   type FileExplorerRegisterBookOption,
 } from '../../project/fileExplorerRegistration'
 import type { BookManifestV3UpdateOperation } from '../../project/projectIpcTypes'
+import { isSameNameIgnoringCase } from '../../project/sameNameIgnoringCase'
 import { detectProjectTextFileExtension } from '../../project/projectTextFileScan'
 import { useExplorerProjectList } from './useExplorerProjectList'
 import { confirmFileExplorerDelete } from '../utils/fileExplorerDeleteConfirmation'
@@ -87,7 +89,13 @@ export type FileExplorerNamePromptState = {
   title: string
   initialValue: string
   confirmLabel: string
+  cancelLabel: string
   selectAllOnOpen?: boolean
+  /**
+   * 決定の前の確かめ。使えない名前なら理由の文を返す（画面を閉じずに、その場に出す。SMALL-FIXES1）。
+   * 閉じた後の処理にも同じ確かめを残す（画面を閉じてから実行するまでに、外で同じ名前ができることがある）。
+   */
+  validate?: (value: string) => Promise<string | null>
 }
 
 /** File Explorer から開く Project 作成モーダルの対象フォルダ。 */
@@ -157,16 +165,13 @@ export type FileExplorerCreatedFileOpenOutcome =
   | 'failed'
 
 /** 作成には成功したが新しいタブで開けなかったときの案内（作成済みファイルは残る）。 */
-export const CREATED_NOTE_OPEN_NOTICES: Record<
+export const CREATED_NOTE_OPEN_NOTICE_KEYS: Record<
   Exclude<FileExplorerCreatedFileOpenOutcome, 'opened'>,
-  string
+  UiTextKey
 > = {
-  'tab-limit':
-    '文書を作成しました。開いているタブが上限のため、新しいタブでは開けませんでした。不要なタブを閉じてから開いてください。',
-  cancelled:
-    '文書を作成しました。編集中の文書から移動できなかったため、新しいタブでは開けませんでした。保存または未保存の変更を解決してから開いてください。',
-  failed:
-    '文書を作成しました。新しいタブで開けませんでした。ファイル一覧から開いてください。',
+  'tab-limit': 'explorer.createdTabLimit',
+  cancelled: 'explorer.createdCancelled',
+  failed: 'explorer.createdFailed',
 }
 
 type UseFileExplorerOptions = {
@@ -221,7 +226,7 @@ type UseFileExplorerOptions = {
    * 対象 path が未保存 (dirty) の open tab などで安全に動かせない場合に
    * `{ ok: false, message }` を返すと、物理移動も metadata 更新も行わず中止する。
    */
-  canTransferEntry?: (absolutePath: string) => { ok: boolean; message?: string }
+  canTransferEntry?: (absolutePath: string) => { ok: boolean; messageKey?: UiTextKey }
   /**
    * 統合 transfer（books.json v3 / notes.json 追従つき）の成功後に、
    * Notes / missing-file / hover preview / role icon / Project タブを refresh する用途。
@@ -303,23 +308,27 @@ export function shouldRetryKeepBothAfterFailedTransfer(
   return candidateExistsAfterFailure
 }
 
-export function getRenamePromptConfig(name: string, isDirectory: boolean): {
+export function getRenamePromptConfig(
+  name: string,
+  isDirectory: boolean,
+  uiLanguageMode: UiLanguageMode,
+): {
   title: string
   initialValue: string
 } {
   if (isDirectory) {
-    return { title: '名前を変更', initialValue: name }
+    return { title: getUiText(uiLanguageMode, 'explorer.renameTitle'), initialValue: name }
   }
 
   const dotIndex = name.lastIndexOf('.')
   const hasExtension = dotIndex > 0
   if (!hasExtension) {
-    return { title: '名前を変更', initialValue: name }
+    return { title: getUiText(uiLanguageMode, 'explorer.renameTitle'), initialValue: name }
   }
 
   const originalExt = name.slice(dotIndex)
   return {
-    title: `名前を変更（${originalExt}）`,
+    title: getUiText(uiLanguageMode, 'explorer.renameTitleWithExtension').replace('{extension}', () => originalExt),
     initialValue: name.slice(0, dotIndex),
   }
 }
@@ -434,8 +443,7 @@ export function collectAncestors(dir: string, root: string): string[] {
  * FILE-EXPLORER-DELETE-OPEN-TABS1: trash 成功後、閉じられなかった open tab を
  * `filePath` から切り離して収束させたときの案内。
  */
-export const DELETE_DETACHED_TAB_NOTICE =
-  '削除しました。編集中だったタブはファイルとの関連付けを解除しました。内容は残っているので、必要なら別名で保存してください。'
+const DELETE_DETACHED_TAB_NOTICE_KEY: UiTextKey = 'explorer.deleteDetachedTab'
 
 export async function trashEntryForDeleteFlow(
   trashItem: (targetPath: string) => Promise<boolean>,
@@ -482,31 +490,31 @@ export function shouldResetExplorerRootAfterLoadFailure(
   return Boolean(rootDir && isSamePath(rootDir, failedDir))
 }
 
-/** 統合 transfer 失敗理由を File Explorer 表示メッセージへ変換する。 */
-export function explorerTransferFailureMessage(reason: string | null): string {
+/** 統合 transfer 失敗理由を File Explorer の表示メッセージの key へ変換する。 */
+export function explorerTransferFailureMessageKey(reason: string | null): UiTextKey {
   switch (reason) {
     case 'manifest-invalid':
     case 'manifest-diagnostics':
-      return '作品登録 (books.json) に問題があるため、ファイルを移動しませんでした。作品タブで内容を確認してください。'
+      return 'explorer.transferManifestInvalid'
     case 'registry-path-conflict':
-      return '移動先の path が作品登録内で衝突するため、ファイルを移動しませんでした。'
+      return 'explorer.transferPathConflict'
     case 'cross-project-registered-file':
-      return '登録済みファイルや付箋付きファイルを別の作品へ移動することはできません。'
+      return 'explorer.transferCrossProject'
     case 'overwrite-unsupported':
-      return '作品登録 / 付箋データを伴うファイルを既存ファイルへ上書き移動することはできません。別名で移動してください。'
+      return 'explorer.transferOverwrite'
     case 'notes-invalid':
-      return '付箋データ (notes.json) に問題があるため、ファイルを移動しませんでした。'
+      return 'explorer.transferNotesInvalid'
     case 'manifest-write-failed':
     case 'notes-write-failed':
-      return 'ファイルを元に戻しました。作品登録 / 付箋データの更新に失敗したため、移動を中止しました。'
+      return 'explorer.transferRolledBack'
     case 'rollback-failed':
-      return '移動に失敗し、元に戻すこともできませんでした。Finder / Explorer でファイルの状態を確認してください。'
+      return 'explorer.transferRollbackFailed'
     case 'outside-workspace':
     case 'invalid-path':
     case 'invalid-args':
-      return '移動元 / 移動先のパスが不正です。'
+      return 'explorer.transferInvalidPath'
     default:
-      return 'ファイル操作に失敗しました。パスと権限を確認してください。'
+      return 'explorer.operationFailed'
   }
 }
 
@@ -590,6 +598,11 @@ export function useFileExplorer({
   const namePromptResolverRef = useRef<((value: string | null) => void) | null>(null)
 
   const bridge = window.nyozeBridge?.fs
+  // 文言は出す時の表示の言語で引く。言語を変えただけでフォルダの読み込み（`loadDirectory` を見る effect）が
+  // 走り直さないよう、`text` は作り直さない。
+  const uiLanguageModeRef = useRef(uiLanguageMode)
+  uiLanguageModeRef.current = uiLanguageMode
+  const text = useCallback((key: UiTextKey) => getUiText(uiLanguageModeRef.current, key), [])
 
   const loadDirectory = useCallback(
     async (dirPath: string): Promise<boolean> => {
@@ -614,7 +627,7 @@ export function useFileExplorer({
           setFileExplorerDirState(null)
           setSelectedPath(null)
           setOperationError(
-            '前回のフォルダを開けませんでした。ツールバーの「Load」で開き直してください。',
+            text('explorer.reopenFailed'),
           )
         } else {
           setEntriesByDir((prev) => ({ ...prev, [dirPath]: [] }))
@@ -628,7 +641,7 @@ export function useFileExplorer({
         })
       }
     },
-    [bridge, fileExplorerDir],
+    [bridge, fileExplorerDir, text],
   )
 
   useEffect(() => {
@@ -653,7 +666,7 @@ export function useFileExplorer({
               setFileExplorerDirState(null)
               setSelectedPath(null)
               setOperationError(
-                '前回のフォルダを開けませんでした。ツールバーの「Load」で開き直してください。',
+                text('explorer.reopenFailed'),
               )
             }
             return
@@ -676,7 +689,7 @@ export function useFileExplorer({
         // ignore
       }
     }
-  }, [bridge, fileExplorerDir, loadDirectory])
+  }, [bridge, fileExplorerDir, loadDirectory, text])
 
   // main 側の workspace root を read-only で取得する（renderer は path を送らない）。
   // フォルダを開き直すと workspace root も変わり得るため、fileExplorerDir 変化時に再取得する。
@@ -822,8 +835,7 @@ export function useFileExplorer({
       if (guard && !guard.ok) {
         if (!options?.suppressOperationError) {
           setOperationError(
-            guard.message ??
-              '編集中（未保存）のファイルは移動 / 改名できません。保存してから操作してください。',
+            text(guard.messageKey ?? 'explorer.transferBlockedDirty'),
           )
         }
         return false
@@ -837,13 +849,13 @@ export function useFileExplorer({
       }
       if (!result || !result.ok) {
         if (!options?.suppressOperationError) {
-          setOperationError(explorerTransferFailureMessage(result?.ok === false ? result.reason : null))
+          setOperationError(text(explorerTransferFailureMessageKey(result?.ok === false ? result.reason : null)))
         }
         return false
       }
       return true
     },
-    [canTransferEntry],
+    [canTransferEntry, text],
   )
 
   const executeTransfer = useCallback(
@@ -872,7 +884,7 @@ export function useFileExplorer({
         const ok = await bridge.copyFile(sourcePath, targetPath, options.overwrite)
         if (!ok) {
           if (!options.suppressOperationError) {
-            setOperationError('ファイル操作に失敗しました。パスと権限を確認してください。')
+            setOperationError(text('explorer.operationFailed'))
           }
           return false
         }
@@ -892,7 +904,7 @@ export function useFileExplorer({
       }
       return true
     },
-    [bridge, fileExplorerDir, onFileMoved, onProjectFileTransferred, refreshDirectories, transferSingleFile],
+    [bridge, fileExplorerDir, onFileMoved, onProjectFileTransferred, refreshDirectories, transferSingleFile, text],
   )
 
   const handleOpenFolder = useCallback(() => {
@@ -942,7 +954,9 @@ export function useFileExplorer({
   const resolveNamePrompt = useCallback((value: string | null) => {
     const resolver = namePromptResolverRef.current
     namePromptResolverRef.current = null
-    setNamePrompt(null)
+    // 画面を閉じ、focus を元の要素へ戻してから続ける。閉じる描画が後になると、続きの処理（作成 → 新しいタブで開く）が
+    // 「始めた時の focus」に、この後で消える「作成」ボタンを覚え、本文へ focus を渡せない（混み合っている時だけ起きた）。
+    flushSync(() => setNamePrompt(null))
     if (resolver) resolver(value)
   }, [])
 
@@ -960,6 +974,25 @@ export function useFileExplorer({
     if (resolver) resolver(null)
   }, [])
 
+  /** 名前が使えない理由（使えるなら null）。入力の画面を開いたままの確かめと、閉じた後の確かめで共通。 */
+  const describeNameProblem = useCallback(
+    async (parentDir: string, name: string, text: { invalid: string; exists: string }, currentPath?: string): Promise<string | null> => {
+      if (!isValidRenameName(name)) return text.invalid
+      const targetPath = joinPath(parentDir, name)
+      if (currentPath !== undefined && isSamePath(targetPath, currentPath)) return null
+      if (!(await bridge?.pathExists?.(targetPath))) return null
+      // RENAME-CASE1: 大文字と小文字だけを変える改名。一覧に、自分のほかに同じになる名前が無ければ、「ある」のは自分自身
+      // （最後の判定は main の `isSameEntryRename`。同じ条件）。
+      const currentName = currentPath === undefined ? null : getPathBaseName(currentPath)
+      if (currentName !== null && isSameNameIgnoringCase(name, currentName)) {
+        const siblings = (await bridge?.listDir?.(parentDir)) ?? []
+        if (siblings.length > 0 && !siblings.some((entry) => entry.name !== currentName && isSameNameIgnoringCase(entry.name, name))) return null
+      }
+      return text.exists
+    },
+    [bridge],
+  )
+
   const handleCreateNote = useCallback(
     async (entry: FileExplorerVisibleEntry | null) => {
       if (!fileExplorerDir || !bridge?.createFile || !bridge.pathExists) return
@@ -969,26 +1002,29 @@ export function useFileExplorer({
         Boolean(entry?.isDirectory),
       )
       const suggestedName = await suggestAvailableName(destinationDir, 'untitled.md')
+      const nameProblem = (value: string) => describeNameProblem(destinationDir, normalizeNewNoteName(value), {
+        invalid: text('explorer.invalidDocumentName'),
+        exists: text('explorer.documentExists'),
+      })
       const input = await requestNameInput({
-        title: '新規ドキュメント名',
+        title: text('explorer.newDocumentName'),
         initialValue: suggestedName,
-        confirmLabel: '作成',
+        confirmLabel: text('explorer.create'),
+        cancelLabel: text('common.cancel'),
         selectAllOnOpen: true,
+        validate: nameProblem,
       })
       if (input === null) return
+      const problem = await nameProblem(input)
+      if (problem !== null) {
+        setOperationError(problem)
+        return
+      }
       const nextName = normalizeNewNoteName(input)
-      if (!isValidRenameName(nextName)) {
-        setOperationError('無効なノート名です。空文字・スラッシュ・先頭ピリオドは使えません。')
-        return
-      }
       const targetPath = joinPath(destinationDir, nextName)
-      if (await bridge.pathExists(targetPath)) {
-        setOperationError('同名のファイルが既に存在します。別名を指定してください。')
-        return
-      }
       const ok = await bridge.createFile(destinationDir, nextName, '')
       if (!ok) {
-        setOperationError('ノート作成に失敗しました。パスと権限を確認してください。')
+        setOperationError(text('explorer.createDocumentFailed'))
         return
       }
       const ancestors = collectAncestors(destinationDir, fileExplorerDir)
@@ -1013,7 +1049,7 @@ export function useFileExplorer({
       setOperationError(
         openOutcome === null || openOutcome === 'opened'
           ? null
-          : CREATED_NOTE_OPEN_NOTICES[openOutcome],
+          : text(CREATED_NOTE_OPEN_NOTICE_KEYS[openOutcome]),
       )
     },
     [
@@ -1021,8 +1057,10 @@ export function useFileExplorer({
       fileExplorerDir,
       onOpenCreatedFileInNewTab,
       refreshDirectories,
+      describeNameProblem,
       requestNameInput,
       suggestAvailableName,
+      text,
     ],
   )
 
@@ -1035,26 +1073,29 @@ export function useFileExplorer({
         Boolean(entry?.isDirectory),
       )
       const suggestedName = await suggestAvailableName(destinationDir, 'new-folder')
+      const nameProblem = (value: string) => describeNameProblem(destinationDir, value.trim(), {
+        invalid: text('explorer.invalidFolderName'),
+        exists: text('explorer.folderExists'),
+      })
       const input = await requestNameInput({
-        title: '新規フォルダ名',
+        title: text('explorer.newFolderName'),
         initialValue: suggestedName,
-        confirmLabel: '作成',
+        confirmLabel: text('explorer.create'),
+        cancelLabel: text('common.cancel'),
         selectAllOnOpen: true,
+        validate: nameProblem,
       })
       if (input === null) return
+      const problem = await nameProblem(input)
+      if (problem !== null) {
+        setOperationError(problem)
+        return
+      }
       const nextName = input.trim()
-      if (!isValidRenameName(nextName)) {
-        setOperationError('無効なフォルダ名です。空文字・スラッシュ・先頭ピリオドは使えません。')
-        return
-      }
       const targetPath = joinPath(destinationDir, nextName)
-      if (await bridge.pathExists(targetPath)) {
-        setOperationError('同名のフォルダが既に存在します。別名を指定してください。')
-        return
-      }
       const ok = await bridge.createDir(destinationDir, nextName)
       if (!ok) {
-        setOperationError('フォルダ作成に失敗しました。パスと権限を確認してください。')
+        setOperationError(text('explorer.createFolderFailed'))
         return
       }
       const ancestors = collectAncestors(destinationDir, fileExplorerDir)
@@ -1071,7 +1112,7 @@ export function useFileExplorer({
       setSelectedPath(targetPath)
       setOperationError(null)
     },
-    [bridge, fileExplorerDir, refreshDirectories, requestNameInput, suggestAvailableName],
+    [bridge, describeNameProblem, fileExplorerDir, refreshDirectories, requestNameInput, suggestAvailableName, text],
   )
 
   const handleRenameEntry = useCallback(
@@ -1082,35 +1123,36 @@ export function useFileExplorer({
       const promptConfig = getRenamePromptConfig(
         targetEntry.name,
         targetEntry.isDirectory,
+        uiLanguageModeRef.current,
       )
+      const parentDir = getParentPath(targetEntry.path)
+      if (!parentDir) {
+        setOperationError(text('explorer.renameRootBlocked'))
+        return
+      }
+      const targetName = (value: string) => buildRenameTargetName(targetEntry.name, targetEntry.isDirectory, value)
+      const nameProblem = (value: string) => describeNameProblem(parentDir, targetName(value), {
+        invalid: text('explorer.invalidEntryName'),
+        exists: text('explorer.entryExists'),
+      }, targetEntry.path)
 
       const input = await requestNameInput({
         title: promptConfig.title,
         initialValue: promptConfig.initialValue,
-        confirmLabel: '変更',
+        confirmLabel: text('explorer.renameConfirm'),
+        cancelLabel: text('common.cancel'),
         selectAllOnOpen: true,
+        validate: nameProblem,
       })
       if (input === null) return
-      const nextName = buildRenameTargetName(
-        targetEntry.name,
-        targetEntry.isDirectory,
-        input,
-      )
-      if (!isValidRenameName(nextName)) {
-        setOperationError('無効な名前です。空文字・スラッシュ・先頭ピリオドは使えません。')
+      const nextName = targetName(input)
+      const problem = await nameProblem(input)
+      if (problem !== null) {
+        setOperationError(problem)
         return
       }
       if (nextName === targetEntry.name) return
-      const parentDir = getParentPath(targetEntry.path)
-      if (!parentDir) {
-        setOperationError('ルートディレクトリは改名できません。')
-        return
-      }
       const nextPath = joinPath(parentDir, nextName)
-      if (!isSamePath(nextPath, targetEntry.path) && await bridge.pathExists(nextPath)) {
-        setOperationError('同名の項目が既に存在します。別名を指定してください。')
-        return
-      }
       // 単一ファイルの改名は統合 transfer 経由（books.json v3 / notes.json 追従つき）。
       // フォルダはこのスライスの対象外。フォルダ配下の books.json v3 path 一括追従が未実装なため、
       // 配下に登録済み path / 非 deleted 付箋があるフォルダの改名は安全側で拒否する。
@@ -1121,8 +1163,7 @@ export function useFileExplorer({
         const draftGuard = canTransferEntry?.(targetEntry.path)
         if (draftGuard && !draftGuard.ok) {
           setOperationError(
-            draftGuard.message ??
-              '編集中（未保存）のファイルを含むフォルダは名前を変更できません。先に保存してください。',
+            text(draftGuard.messageKey ?? 'explorer.transferBlockedDirty'),
           )
           return
         }
@@ -1131,13 +1172,13 @@ export function useFileExplorer({
           .catch(() => null)
         if (!guard || !guard.ok || guard.blocked) {
           setOperationError(
-            '登録済みの本文 / 資料、または付箋を含むフォルダの名前変更は現在対応していません。先にフォルダ内ファイルの登録を解除してからお試しください。',
+            text('explorer.renameRegisteredFolderBlocked'),
           )
           return
         }
         const ok = await bridge.renamePath(targetEntry.path, nextName)
         if (!ok) {
-          setOperationError('改名に失敗しました。パスと権限を確認してください。')
+          setOperationError(text('explorer.renameFailed'))
           return
         }
         await refreshDirectories([
@@ -1168,9 +1209,11 @@ export function useFileExplorer({
       onFileMoved,
       onProjectFileTransferred,
       refreshDirectories,
+      describeNameProblem,
       requestNameInput,
       selectedEntry,
       transferSingleFile,
+      text,
     ],
   )
 
@@ -1181,12 +1224,12 @@ export function useFileExplorer({
       if (!targetEntry) return
       const ok = await bridge.revealInFileManager(targetEntry.path)
       if (!ok) {
-        setOperationError('Finder/Explorerの表示に失敗しました。')
+        setOperationError(text('explorer.revealFailed'))
         return
       }
       setOperationError(null)
     },
-    [bridge, selectedEntry],
+    [bridge, selectedEntry, text],
   )
 
   /**
@@ -1217,13 +1260,13 @@ export function useFileExplorer({
       // 1-3: 削除確認より前に open tab を preflight する。dirty なら削除操作自体を行わない。
       const preflight = prepareDeleteTabPlan?.(targetEntry.path)
       if (preflight && !preflight.ok) {
-        setOperationError(preflight.message)
+        setOperationError(text(preflight.messageKey))
         onDeleteEntrySettled?.('blocked')
         return
       }
       const plan = preflight?.plan ?? null
       // 4-5: 既存の削除確認を exact once で表示する。Cancel なら何も変更しない。
-      const confirmed = await confirmFileExplorerDelete(targetEntry.name)
+      const confirmed = await confirmFileExplorerDelete(targetEntry.name, uiLanguageModeRef.current)
       if (!confirmed) {
         onDeleteEntrySettled?.('cancelled')
         return
@@ -1233,7 +1276,7 @@ export function useFileExplorer({
       //    未取得で戻るのは trash 前だけなので、ここでの fail-closed は安全側。
       if (plan && beginDeleteTabLease && !beginDeleteTabLease(plan)) {
         setOperationError(
-          '削除対象のタブの状態が変わりました。もう一度お試しください。',
+          text('explorer.deleteTabsChanged'),
         )
         onDeleteEntrySettled?.('blocked')
         return
@@ -1245,7 +1288,7 @@ export function useFileExplorer({
         // 7-8: trash は exact once。失敗したらタブは一切変更しない。
         const ok = await trashEntryForDeleteFlow(trashItem, targetEntry.path)
         if (!ok) {
-          setOperationError('ゴミ箱への移動に失敗しました。パスと権限を確認してください。')
+          setOperationError(text('explorer.trashFailed'))
           onDeleteEntrySettled?.('failed')
           return
         }
@@ -1277,7 +1320,7 @@ export function useFileExplorer({
       // finalize 結果を無条件に 'deleted' へ潰さない。detach へ収束した場合は
       // 「本文は残っているが保存先が無い」ことを利用者へ伝える。
       if (finalizeResult === 'closed-with-detached') {
-        setOperationError(DELETE_DETACHED_TAB_NOTICE)
+        setOperationError(text(DELETE_DETACHED_TAB_NOTICE_KEY))
         onDeleteEntrySettled?.('deleted-detached')
         return
       }
@@ -1297,6 +1340,7 @@ export function useFileExplorer({
       refreshDirectories,
       selectedEntry,
       selectedPath,
+      text,
     ],
   )
 

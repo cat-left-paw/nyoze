@@ -11,6 +11,7 @@ import type {
 import type { NyozeNotesStore } from '../../project/noteStore'
 import { getPlainFormattingUnavailableMessage } from '../utils/plainModeCommandGate'
 import type { PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * 付箋追加 flow (Task 3A-3) の controller。
@@ -27,30 +28,6 @@ import type { PlainModeKind } from '../utils/plainModeCommandGate'
  *   本文は無傷でありメモも失われない。orphan 整理は Task 3A-5 で扱う。
  * - RELEASE-FIX1-C C8: 入れられない位置（ルビの途中・縦中横の中・コードブロックなど）では、write の前に断る。
  */
-
-export const NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE =
-  'このファイルは作品に属していません。\n付箋を使用するには、原稿を含むフォルダを作品として設定してください。'
-
-export const NOTE_ANCHOR_FIRST_NOTICE_MESSAGE =
-  '付箋を作成すると、位置を保持するための非表示コメントが Markdown本文に追加されます。\nこのコメントは通常の表示や書籍出力には含まれません。\nObsidianなどの外部エディタで編集する場合は、コメントを削除しないようご注意ください。'
-
-export const NOTE_ANCHOR_UNSAVED_FILE_MESSAGE =
-  '付箋を追加するには、先にファイルを保存してください。'
-
-export const NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE =
-  '付箋データ (notes.json) を読み込めませんでした。\nファイルが壊れている可能性があります。付箋データは変更していません。'
-
-export const NOTE_ANCHOR_WRITE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を保存できなかったため、付箋を追加しませんでした。\n本文は変更されていません。'
-
-export const NOTE_ANCHOR_INSERT_ERROR_MESSAGE =
-  '本文へ付箋マーカーを挿入できませんでした。'
-
-export const NOTE_ANCHOR_EMPTY_MESSAGE =
-  'タイトルまたはメモを入力してください。'
-
-export const NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE =
-  'この環境では付箋機能を利用できません。'
 
 /** window.nyozeBridge.project と同形の最小 bridge 面 (テストで差し替え可能)。 */
 export type NoteAnchorProjectBridge = {
@@ -105,7 +82,7 @@ export async function prepareNoteAnchorInsert(
   range?: SelectionRange,
 ): Promise<NoteAnchorPrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -113,25 +90,25 @@ export async function prepareNoteAnchorInsert(
   }
   const activeFilePath = deps.getActiveFilePath()
   if (!activeFilePath) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_UNSAVED_FILE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unsavedFile') }
   }
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   // invalid notes.json はここで止める (本文・notes とも変更しない)
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.storeReadError') }
   }
   if (!deps.canInsertAnchor(range)) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_INSERT_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.insertError') }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -154,30 +131,30 @@ export async function commitNoteAnchorInsert(
 ): Promise<NoteAnchorCommitResult> {
   // タイトル・本文がともに空 (空白のみ含む) なら write も anchor 挿入もしない。
   if (options.title.trim().length === 0 && options.text.trim().length === 0) {
-    return { kind: 'failed', message: NOTE_ANCHOR_EMPTY_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.empty') }
   }
 
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   // submit 時点の状態で再解決・再読込する (modal 表示中の外部変更に追従)
   const resolved = await bridge.resolveForFile(options.activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
   const relativeFile = toProjectRelativeFilePath(
     resolved.project.projectRoot,
     options.activeFilePath,
   )
   if (relativeFile === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   const id = createNoteAnchorId()
@@ -196,16 +173,16 @@ export async function commitNoteAnchorInsert(
 
   // 書く直前に確かめる（入力欄を開いている間に本文が変わっていることがある）。
   if (!deps.canInsertAnchor(options.range)) {
-    return { kind: 'failed', message: NOTE_ANCHOR_INSERT_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.insertError') }
   }
   const written = await bridge.writeNotes(options.activeFilePath, store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.addWriteError') }
   }
 
   if (!deps.insertAnchor(id, options.range)) {
     // notes.json には entry が残る (orphan) が、本文は無傷でメモも失われない。
-    return { kind: 'failed', message: NOTE_ANCHOR_INSERT_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.insertError') }
   }
   return {
     kind: 'inserted',

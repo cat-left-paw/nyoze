@@ -58,6 +58,7 @@ import type {
   WebBookAssetOrigin,
   WebBookAssetRequest,
 } from "../src/editor-core/export/webBookAssetPlan";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 /** Individual image ceiling (§7 of the design doc). */
 export const MAX_WEB_BOOK_IMAGE_BYTES = 25 * 1024 * 1024;
@@ -170,7 +171,7 @@ export function isAbsoluteLocalPath(rawSrc: string): boolean {
 /** Exported for capacity-warning tests; production callers use resolveWebBookAssets. */
 export function sanitizeRawSrcForDisplay(rawSrc: string): string {
   if (exposesFilesystemStructure(rawSrc)) {
-    return REDACTED_RAW_SRC_FOR_DISPLAY;
+    return currentUiMessage("webBookAsset.redacted");
   }
   return rawSrc;
 }
@@ -180,9 +181,6 @@ export function exposesFilesystemStructure(rawSrc: string): boolean {
   return isUncPath(rawSrc) || hasUnsupportedScheme(rawSrc) || isAbsoluteLocalPath(rawSrc);
 }
 
-/** Fixed placeholder used instead of any spelling that exposes filesystem structure. */
-export const REDACTED_RAW_SRC_FOR_DISPLAY = "(参照元は伏せています)";
-
 /**
  * WEB-BOOK-ASSET-DECODE1: 失敗・警告の報告に出す表示値。利用者が書いた元の文字を
  * そのまま出すが、decode した後の値がファイルの構造（絶対パス・scheme・UNC）を
@@ -191,7 +189,7 @@ export const REDACTED_RAW_SRC_FOR_DISPLAY = "(参照元は伏せています)";
  */
 export function displayRawSrcForFailure(originalRawSrc: string, decodedSrc: string): string {
   if (exposesFilesystemStructure(originalRawSrc) || exposesFilesystemStructure(decodedSrc)) {
-    return REDACTED_RAW_SRC_FOR_DISPLAY;
+    return currentUiMessage("webBookAsset.redacted");
   }
   return originalRawSrc;
 }
@@ -267,7 +265,7 @@ function resolveOneAsset(
       "unsupported-source",
       originLabel,
       request.rawSrc,
-      "画像の参照元文書を特定できませんでした。",
+      currentUiMessage("webBookAsset.unknownOrigin"),
     );
   }
 
@@ -282,7 +280,7 @@ function resolveOneAsset(
       "unsupported-source",
       originLabel,
       rawSrc,
-      "画像の参照が不正です。",
+      currentUiMessage("webBookAsset.invalidReference"),
     );
   }
 
@@ -302,7 +300,7 @@ function resolveOneAsset(
       "unsupported-source",
       originLabel,
       displaySrc,
-      "画像の参照が不正です。",
+      currentUiMessage("webBookAsset.invalidReference"),
     );
   }
   if (isUncPath(decodedSrc) || hasUnsupportedScheme(decodedSrc)) {
@@ -310,7 +308,7 @@ function resolveOneAsset(
       "unsupported-source",
       originLabel,
       displaySrc,
-      "リモート URL や特殊な scheme の画像は埋め込めません。",
+      currentUiMessage("webBookAsset.unsupportedScheme"),
     );
   }
 
@@ -319,7 +317,7 @@ function resolveOneAsset(
   try {
     realImagePath = fs.realpathSync(resolvedPath);
   } catch {
-    return failure("missing", originLabel, displaySrc, "画像ファイルが見つかりませんでした。");
+    return failure("missing", originLabel, displaySrc, currentUiMessage("webBookAsset.notFound"));
   }
 
   if (!isWithinDirectory(realImagePath, originCtx.allowedRoot)) {
@@ -327,7 +325,7 @@ function resolveOneAsset(
       "outside-allowed-root",
       originLabel,
       displaySrc,
-      "許可された範囲外の画像は埋め込めません。",
+      currentUiMessage("webBookAsset.outsideBoundary"),
     );
   }
 
@@ -342,7 +340,7 @@ function resolveOneAsset(
   try {
     identityAnchor = fs.lstatSync(realImagePath);
   } catch {
-    return failure("read-failed", originLabel, displaySrc, "画像ファイルを読み込めませんでした。");
+    return failure("read-failed", originLabel, displaySrc, currentUiMessage("webBookAsset.readFailed"));
   }
 
   // Open a single fd and fstat/read through that same fd: the size check and
@@ -355,7 +353,7 @@ function resolveOneAsset(
   try {
     fd = fs.openSync(realImagePath, "r");
   } catch {
-    return failure("read-failed", originLabel, displaySrc, "画像ファイルを読み込めませんでした。");
+    return failure("read-failed", originLabel, displaySrc, currentUiMessage("webBookAsset.readFailed"));
   }
 
   let bytes: Buffer;
@@ -364,14 +362,14 @@ function resolveOneAsset(
     try {
       stat = fs.fstatSync(fd);
     } catch {
-      return failure("read-failed", originLabel, displaySrc, "画像ファイルを読み込めませんでした。");
+      return failure("read-failed", originLabel, displaySrc, currentUiMessage("webBookAsset.readFailed"));
     }
     if (!statIdentityMatches(identityAnchor, stat)) {
       return failure(
         "read-failed",
         originLabel,
         displaySrc,
-        "画像ファイルの検証中に内容が変化したため中止しました。",
+        currentUiMessage("webBookAsset.changed"),
       );
     }
     if (!stat.isFile()) {
@@ -379,7 +377,7 @@ function resolveOneAsset(
         "not-regular-file",
         originLabel,
         displaySrc,
-        "通常のファイルではない参照は埋め込めません。",
+        currentUiMessage("webBookAsset.notRegularFile"),
       );
     }
     if (stat.size > MAX_WEB_BOOK_IMAGE_BYTES) {
@@ -387,7 +385,7 @@ function resolveOneAsset(
         "image-too-large",
         originLabel,
         displaySrc,
-        "画像のファイルサイズが上限（25MB）を超えています。",
+        currentUiMessage("webBookAsset.tooLarge"),
       );
     }
 
@@ -398,7 +396,7 @@ function resolveOneAsset(
       return fs.readSync(fd, buf, offset, length, position);
     }, stat.size);
     if (read === null) {
-      return failure("read-failed", originLabel, displaySrc, "画像ファイルを読み込めませんでした。");
+      return failure("read-failed", originLabel, displaySrc, currentUiMessage("webBookAsset.readFailed"));
     }
     bytes = read;
   } finally {
@@ -415,7 +413,7 @@ function resolveOneAsset(
       "unsupported-image-format",
       originLabel,
       displaySrc,
-      "対応していない画像形式です（PNG / JPEG / WebP / GIF のみ埋め込めます）。",
+      currentUiMessage("webBookAsset.unsupportedFormat"),
     );
   }
 
@@ -425,7 +423,7 @@ function resolveOneAsset(
       "unsupported-image-format",
       originLabel,
       displaySrc,
-      "画像ヘッダを解析できませんでした（PNG / JPEG / WebP / GIF のみ埋め込めます）。",
+      currentUiMessage("webBookAsset.unreadableHeader"),
     );
   }
   if (exceedsImagePixelLimit(dimensions)) {
@@ -433,7 +431,7 @@ function resolveOneAsset(
       "image-pixel-limit-exceeded",
       originLabel,
       displaySrc,
-      "画像の画素数が上限（1億画素）を超えています。",
+      currentUiMessage("webBookAsset.tooManyPixels"),
     );
   }
 

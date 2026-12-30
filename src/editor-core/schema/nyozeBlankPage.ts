@@ -1,3 +1,4 @@
+import { formatBlankPageLabel } from '../editorMarkText'
 import { Node } from '@tiptap/core'
 import { NYOZE_BLANK_PAGE_NODE_NAME } from '../io/customBlockDirective'
 
@@ -38,7 +39,6 @@ export const NyozeBlankPage = Node.create({
 
   renderHTML({ node }) {
     const count = (node.attrs.count as number) ?? 1
-    const label = count > 1 ? `空白ページ x ${count}` : '空白ページ'
     return [
       'div',
       {
@@ -46,7 +46,7 @@ export const NyozeBlankPage = Node.create({
         'data-nyoze-blank-page': '',
         contenteditable: 'false',
       },
-      ['span', { class: 'nyoze-blank-page__label' }, label],
+      ['span', { class: 'nyoze-blank-page__label' }, formatBlankPageLabel(count)],
     ]
   },
 })

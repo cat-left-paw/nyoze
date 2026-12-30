@@ -19,6 +19,7 @@ import { toProjectRelativeFilePath } from '../../project/notePath'
 import { renderNoteMarkdownPreview } from '../utils/noteMarkdownPreview'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
 import type { NyozeNotesStore } from '../../project/noteStore'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 export type DocumentNoteView = {
   id: string
@@ -56,9 +57,6 @@ export type DocumentNotesViewState =
       tagContext: DocumentNotesTagContext
     }
 
-export const DOCUMENT_NOTES_READ_ERROR_MESSAGE =
-  '付箋データを読み込めませんでした。'
-
 function getProjectBridge(): NoteAnchorProjectBridge | null {
   return window.nyozeBridge?.project ?? null
 }
@@ -75,7 +73,7 @@ function mapNoteEntriesToViews(
 ): DocumentNoteView[] {
   return entries.map(({ id, note }) => ({
     id,
-    displayTitle: deriveNoteDisplayTitle(note),
+    displayTitle: deriveNoteDisplayTitle(note, currentUiMessage('noteDialog.untitled')),
     bodyHtml: renderNoteMarkdownPreview(note.text),
     updatedAt: note.updatedAt,
     displayColorKey: getNoteDisplayColorKey(note.color),
@@ -106,7 +104,7 @@ export async function loadDocumentNotesForFile(
 
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'error', message: DOCUMENT_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'error', message: currentUiMessage('noteMessage.listReadError') }
   }
 
   const tagContext = buildTagContext(notes.store)

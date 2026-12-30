@@ -7,6 +7,7 @@
  * 両方が使う。
  */
 import { isEpubBlankPageMode, type EpubBlankPageMode } from "../src/editor-core/export/epubBlankPageMode";
+import { isEpubBodyFont, isEpubHeadingFont, type EpubBodyFont, type EpubHeadingFont } from "../src/editor-core/export/epubFonts";
 import {
   DEFAULT_PUBLICATION_TYPESETTING,
   isPublicationHangingPunctuation,
@@ -42,6 +43,10 @@ export type EpubExportOptions = {
   hangingPunctuation?: PublicationHangingPunctuation;
   /** 禁則の強さ（PDF と共通。S5b）。省くと既定（「強い」= `strict`）。 */
   lineBreak?: PublicationLineBreak;
+  /** 本文の書体（SMALL-FIXES2）。省くと既定（表示設定に合わせる）。 */
+  bodyFont?: EpubBodyFont;
+  /** 見出しの書体（SMALL-FIXES2）。省くと既定（表示設定に合わせる）。 */
+  headingFont?: EpubHeadingFont;
 };
 
 /** `options` に書ける key（どれも省ける。書いたら型を検査する）。 */
@@ -61,7 +66,14 @@ export const EPUB_EXPORT_OPTION_KEYS = [
   "documentInfoTitlePageLayout",
   "hangingPunctuation",
   "lineBreak",
+  "bodyFont",
+  "headingFont",
 ] as const satisfies readonly (keyof EpubExportOptions)[];
+
+/** EPUB だけの項目（PDF の要求では受けず、出力パッケージの HTML の設定にも入れない）。 */
+export const EPUB_ONLY_OPTION_KEYS = ["blankPageMode", "bodyFont", "headingFont"] as const satisfies readonly (keyof EpubExportOptions)[];
+
+export type EpubOnlyOptionKey = (typeof EPUB_ONLY_OPTION_KEYS)[number];
 
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
@@ -138,6 +150,14 @@ export function parseEpubExportOptions(raw: unknown, allowChapterInfo: boolean):
   if ("lineBreak" in record) {
     if (!isPublicationLineBreak(record.lineBreak)) return null;
     options.lineBreak = record.lineBreak;
+  }
+  if ("bodyFont" in record) {
+    if (!isEpubBodyFont(record.bodyFont)) return null;
+    options.bodyFont = record.bodyFont;
+  }
+  if ("headingFont" in record) {
+    if (!isEpubHeadingFont(record.headingFont)) return null;
+    options.headingFont = record.headingFont;
   }
   return options;
 }

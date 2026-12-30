@@ -7,7 +7,7 @@
 Nyoze は、**縦書きでそのまま文章を書けるエディタ**です。
 Published by Left Paw Studio.
 
-現行の GitHub Latest と Microsoft Store版は、いずれも `0.6.0-beta.1` です（Microsoft Store版は審査の後に更新されます）。
+現行の GitHub Latest と Microsoft Store版は、いずれも `0.6.1-beta.1` です（Microsoft Store版は審査の後に更新されます）。
 
 `0.3.0-beta.1` で確認された、章境界ナビゲーションが無効な状態で renderer の CPU 使用率が高止まりする問題は `0.3.0-beta.2` で修正済みです。以後の版にもこの修正が含まれています。
 
@@ -60,6 +60,7 @@ beta 版では、日常執筆で破綻しないこと、Markdown / frontmatter /
 - WYSIWYG 編集
 - 入力の方式（専用の入力欄で受け取る標準の方式、以前の入力方式への切り替え。Linuxは動作保証の対象外）
 - Typewriter scroll、編集ブロックハイライト、現在行ハイライト、擬似キャレットなどの執筆補助表示
+- 編集記号（空白・タブ・改行の位置）の表示と、行末の半角空白の一括の追加・削除
 - 作品内の本文位置へ紐づく付箋（タイトル、複数行Markdownメモ、解決済み管理、Notesタブ）
 - 作品タブでの Books 一覧、Materials 一覧、複数 role filter、資料Markdown preview、右ペイン内の資料簡易編集（textarea + 明示保存）
 - `.nyoze/books.json` による Book / Materials 管理（Book 作成・名称変更・登録解除、本文/資料の title / authors / translators 編集、登録・並び替え・登録解除）
@@ -187,7 +188,7 @@ author: 著者名
 
 ## 対応環境
 
-`0.6.0-beta.1`の公式配布対象は次の環境です。
+`0.6.1-beta.1`の公式配布対象は次の環境です。
 
 - macOS 13 以上:
   - Apple Silicon Mac 用 DMG（`arm64`）
@@ -198,7 +199,7 @@ author: 著者名
 - Linux: 現時点の beta では公式パッケージなし
 
 Windows 版は 64bit (`x64`) 専用です。32bit Windows は現行 beta のサポート対象外です。
-Windowsでは、`0.6.0-beta.1`をMicrosoft StoreとGitHub x64 zipで公開しています。通常利用ではStore版を優先し、GitHub zipはStoreを使えない環境向けの代替とします。
+Windowsでは、`0.6.1-beta.1`をMicrosoft StoreとGitHub x64 zipで公開しています。通常利用ではStore版を優先し、GitHub zipはStoreを使えない環境向けの代替とします。
 
 macOS 版は 2 種類あります。
 
@@ -238,7 +239,7 @@ Windows では Microsoft Store 版がすでに公開されています。通常�
 - Store 版は審査を伴うため、緊急度の低い小修正を毎回すぐ反映するとは限りません。ある程度まとまった単位で更新されることがあります
 - GitHub zip は、Store を使えない環境向けの代替配布であると同時に、Store 版より細かい beta 修正を先に含むことがあります
 - Store 版は、Microsoft Store アプリのライブラリ画面から更新できます
-- Store 版と GitHub zip 版は共存自体は可能ですが、通常利用ではどちらか一方に寄せることを推奨します。設定は共有されます
+- Store 版と GitHub zip 版は共存自体は可能ですが、通常利用ではどちらか一方に寄せることを推奨します。設定・控え・バックアップは別々です（`0.6.0-beta.1` までの Store 版では、保存先が重なることがあります）
 - Microsoft Store ディープリンク: `ms-windows-store://pdp/?productid=9N52TD18DBCR`
 - Web ストア URL: [Nyoze on Microsoft Store](https://apps.microsoft.com/detail/9N52TD18DBCR)
 
@@ -254,12 +255,14 @@ Windows では Microsoft Store 版がすでに公開されています。通常�
 - macOS では `Applications` から `Nyoze.app` を削除すれば、アプリ本体は取り除けます。
 - Windows の zip 版は、展開したフォルダを削除すればアプリ本体は取り除けます。
 - `0.1.0-beta.1` / `0.1.0-beta.2` の旧 installer 版は、Windows の「設定 > アプリ」からアンインストールしてください。
-- ただし、どの方法でも設定ファイル・バックアップ・控えは自動では消えません。
+- ただし、GitHub zip 版・旧 installer 版・macOS 版では、設定ファイル・バックアップ・控えは自動では消えません。
+- **Microsoft Store 版は、アンインストールすると、Store 版専用の場所にある設定・バックアップ・控えも消えます。** 残したいものは先に写してください。
 
 設定やバックアップの保存先:
 
 - macOS: `~/Library/Application Support/Nyoze/`
-- Windows: `%APPDATA%\Nyoze\`
+- Windows（zip 版）: `%APPDATA%\Nyoze\`
+- Windows（Microsoft Store 版）: `%LOCALAPPDATA%\Packages\LeftPawStudio.Nyoze_bsv2yhp2m4k3w\LocalCache\Roaming\Nyoze\`（`0.6.0-beta.1` までは、一部が `%APPDATA%\Nyoze\` に保存されることがあります。詳しくは [INSTALL.md](./INSTALL.md#ユーザーデータ保存先)）
 
 この中には、たとえば次が入ります。
 
@@ -319,7 +322,7 @@ Windows の `x64` zip を明示的に作る場合:
 npm run package:win:x64
 ```
 
-配布物は `release/<version>/` に出力されます。`0.6.0-beta.1`ではmacOS DMG、Windows zip、Microsoft Store版を公式scopeとし、Linux向け公式パッケージは提供しません。GitHub Release assetはDMGとzipで、Store用AppXはPartner Centerへ別途提出します。`npm run package` は通常、その実行環境に対応する 1 つの配布物を作ります。macOS DMG は arch を含む名前で出力されます。Windows zip は、展開時にファイルが散らからないよう `Nyoze-Windows-<version>-x64/` フォルダを含む形で作成します。
+配布物は `release/<version>/` に出力されます。`0.6.1-beta.1`ではmacOS DMG、Windows zip、Microsoft Store版を公式scopeとし、Linux向け公式パッケージは提供しません。GitHub Release assetはDMGとzipで、Store用AppXはPartner Centerへ別途提出します。`npm run package` は通常、その実行環境に対応する 1 つの配布物を作ります。macOS DMG は arch を含む名前で出力されます。Windows zip は、展開時にファイルが散らからないよう `Nyoze-Windows-<version>-x64/` フォルダを含む形で作成します。
 
 - `Nyoze-Mac-<version>-arm64-Installer.dmg`
 - `Nyoze-Mac-<version>-x64-Installer.dmg`
@@ -349,7 +352,7 @@ npm run package:win:x64
 - 数十万文字級でルビ等を多く含む文書では、文書を切り替えた直後の操作が、しばらく重くなることがあります。発生のしやすさは、端末の性能や文書の内容・構造によって異なります
 - 重く感じたときは、まずルビ表示をOFFにする、`Paragraph Plain`を使って編集する、それでも重い場合は章などの区切りのよい単位でファイルを分ける、といった運用をおすすめします
 - 既定の改行モードでは、編集していない段落などのブロックは、元の Markdown の表記のまま保存します。編集したブロックと、互換の改行モード（`commonmark-strict`。文書タイプが「記事・文書」のときなど）の文書は、Nyoze の Markdown 表現へ正規化される場合があります
-- 書き直すときに完全には保持しない代表例は、GFM table、reference-style link / link definition、footnote、definition list、複雑な list / blockquote、code fence の文字種・長さ・空行、softbreak / hardbreak の表記差分です
+- 書き直すときに完全には保持しない代表例は、GFM table、reference-style link / link definition、footnote、definition list、複雑な list / blockquote、code fence の文字種・長さ・空行です
 - `Source Mode` は raw save 専用導線ではありません。Apply / Save 時に Nyoze の parser を通ります。互換の改行モードの文書では、上記の未対応構文や表記差分が正規化される場合があります
 - beta で実用上対応している文字コードは UTF-8 のみです。UTF-8 として読み込めないファイルは通常編集対象として開きません。Shift-JIS / CP932 などの原稿は、先に UTF-8 へ変換してから使ってください。改行コードは可能な範囲で LF / CRLF を維持しますが、混在 EOL や BOM / 複数 encoding の完全な保存往復は post-beta 対象です
 - beta では安定性と原稿保全を優先しているため、導線や表現がまだ粗い箇所があります
@@ -371,7 +374,7 @@ Windows 版の運用方針:
 - 通常利用は Microsoft Store 版を優先します
 - GitHub Releases の zip は、Store を使えない環境向けの代替配布として継続します
 - beta の小修正は GitHub zip の方が先に含むことがあり、Store 版は審査都合である程度まとまった単位で更新される場合があります
-- Store 版と GitHub zip 版は共存可能ですが、設定は共有されます。現行版は多重起動を抑止するため、両方を同時には起動できません
+- Store 版と GitHub zip 版は共存可能で、設定は別々です（`0.6.0-beta.1` までの Store 版では、保存先が重なることがあります）。現行版は多重起動を抑止するため、両方を同時には起動できません
 
 ## ライセンス
 

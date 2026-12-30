@@ -39,6 +39,7 @@ export function buildSingleDocumentWebBook(
   return exportWebBookFromDoc(doc, {
     ...html,
     title: htmlTitle,
+    language: source.metadata.language,
     writingMode: source.metadata.writingMode,
     documentInfo: {
       title: documentInfoTitle,

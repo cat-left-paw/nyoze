@@ -1,6 +1,7 @@
 import { Selection as PMSelection, TextSelection } from '@tiptap/pm/state'
 import type { EditorState, Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
+import { heldCaretMarks } from './caretMarks'
 import {
   mirrorSpecialInlineBoundaryCompositionPayload,
   transferSpecialInlineBoundarySentinelTextAtPos,
@@ -169,7 +170,7 @@ function normalizeRubyFrontDomSelectionBeforeNode(
   if (!resolved) return null
   const tr = view.state.tr
     .setSelection(TextSelection.create(view.state.doc, resolved.range.from))
-    .setStoredMarks([])
+    .setStoredMarks(heldCaretMarks(view.state))
   if (dispatch) dispatch(tr)
   return {
     from: resolved.range.from,
@@ -211,7 +212,7 @@ function insertTextAtCurrentSelection(
 ): void {
   const tr = view.state.tr
     .insertText(text)
-    .setStoredMarks([])
+    .setStoredMarks(heldCaretMarks(view.state))
     .scrollIntoView()
   view.dispatch(tr)
 }
@@ -223,6 +224,8 @@ function commitTextAtRubyFrontCompositionPending(
 ): void {
   const insertPos = Math.max(0, Math.min(pending.insertPos, view.state.doc.content.size))
   const currentBaseText = resolveRubyBaseTextAtPos(view.state, insertPos)
+  // CARET-MARKS1: 続けている装飾は、ルビの前へ入れる字にも付ける。
+  const heldMarks = heldCaretMarks(view.state)
   let tr = view.state.tr
 
   if (
@@ -236,9 +239,9 @@ function commitTextAtRubyFrontCompositionPending(
   }
 
   if (text.length > 0) {
-    tr = tr.insertText(text, insertPos, insertPos)
+    tr = tr.setStoredMarks(heldMarks).insertText(text, insertPos, insertPos)
   }
-  tr = tr.setStoredMarks([]).scrollIntoView()
+  tr = tr.setStoredMarks(heldMarks).scrollIntoView()
   view.dispatch(tr)
 }
 

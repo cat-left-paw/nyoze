@@ -2,24 +2,13 @@ import type { NoteStatus, NyozeNote, NyozeNotesStore } from '../../project/noteS
 import { toProjectRelativeFilePath } from '../../project/notePath'
 import { computeNoteEntryFingerprint } from '../../project/provisionalNoteCleanup'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
-import {
-  NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE,
-  NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE,
-  NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE,
-  NOTE_ANCHOR_UNSAVED_FILE_MESSAGE,
-} from './noteAnchorInsertController'
 import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * 付箋 status の open ↔ resolved 遷移。
  * notes.json の status / updatedAt のみ更新し、本文 Markdown / marker には触れない。
  */
-
-export const NOTE_STATUS_WRITE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を保存できませんでした。付箋データは変更していません。'
-
-export const NOTE_STATUS_NOT_FOUND_MESSAGE =
-  '対象の付箋が見つかりません。'
 
 export type NoteStatusTransition = 'resolve' | 'reopen'
 
@@ -78,7 +67,7 @@ export async function prepareNoteStatusUpdate(
   deps: NoteStatusDeps,
 ): Promise<NoteStatusPrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -86,21 +75,21 @@ export async function prepareNoteStatusUpdate(
   }
   const activeFilePath = deps.getActiveFilePath()
   if (!activeFilePath) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_UNSAVED_FILE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unsavedFile') }
   }
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -116,42 +105,42 @@ export async function commitNoteStatusUpdate(
 ): Promise<NoteStatusCommitResult> {
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(options.activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
   const relativeFile = toProjectRelativeFilePath(
     resolved.project.projectRoot,
     options.activeFilePath,
   )
   if (relativeFile === null) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   const existing: NyozeNote | undefined = notes.store.notes[options.id]
   const expectedStatus = expectedStatusForTransition(options.transition)
   if (!existing || existing.status !== expectedStatus || existing.file !== relativeFile) {
-    return { kind: 'failed', message: NOTE_STATUS_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.statusNotFound') }
   }
 
   const nextStatus = nextStatusForTransition(options.transition)
   const now = new Date().toISOString()
   const store = buildNoteStatusStore(notes.store, options.id, nextStatus, now)
   if (!store) {
-    return { kind: 'failed', message: NOTE_STATUS_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.statusNotFound') }
   }
 
   const written = await bridge.writeNotes(options.activeFilePath, store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_STATUS_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.writeError') }
   }
 
   return {

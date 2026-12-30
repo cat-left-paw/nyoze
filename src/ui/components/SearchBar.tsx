@@ -9,6 +9,8 @@ import {
   IconX,
 } from '@tabler/icons-react'
 import { canPressReplace } from '../utils/searchReplaceAction'
+import { fillUiText } from '../i18n/currentUiText'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 type SearchBarProps = {
   open: boolean
@@ -66,14 +68,15 @@ export function SearchBar({
   onReplaceAll,
   onClose,
 }: SearchBarProps) {
+  const t = useCurrentUiText()
   if (!open) return null
 
   const countLabel =
     matchCount === 0
       ? query
-        ? '0 件'
+        ? t('search.noResults')
         : ''
-      : `${currentIndex + 1} / ${matchCount} 件`
+      : fillUiText(t('search.count'), { current: currentIndex + 1, total: matchCount })
   const replacePressable = canPressReplace({ query, matchCount, queryDirty, blocked: replaceBlockedReason !== null })
 
   return (
@@ -89,10 +92,10 @@ export function SearchBar({
           }}
           title={
             replaceDisabled
-              ? '置換はこのドキュメントでは使用できません'
+              ? t('search.replaceUnavailable')
               : replaceOpen
-                ? '置換を閉じる'
-                : '置換を開く'
+                ? t('search.closeReplace')
+                : t('search.openReplace')
           }
         >
           {replaceOpen ? (
@@ -108,7 +111,7 @@ export function SearchBar({
             className='search-bar-input'
             type='text'
             value={query}
-            placeholder='検索…'
+            placeholder={t('search.placeholder')}
             onChange={(e) => onQueryChange(e.target.value)}
             onKeyDown={(e) => {
               if (isImeComposingEnter(e)) {
@@ -132,7 +135,7 @@ export function SearchBar({
             className={`search-bar-btn search-bar-case-btn${caseSensitive ? ' active' : ''}`}
             type='button'
             onClick={onToggleCaseSensitive}
-            title='大文字小文字を区別'
+            title={t('search.caseSensitive')}
           >
             <IconLetterCase size={16} />
           </button>
@@ -143,7 +146,7 @@ export function SearchBar({
           type='button'
           onClick={onExecuteSearch}
           disabled={!query}
-          title='検索 (Enter)'
+          title={t('search.run')}
         >
           <IconSearch size={16} />
         </button>
@@ -154,7 +157,7 @@ export function SearchBar({
           type='button'
           onClick={onPrev}
           disabled={matchCount === 0}
-          title='前の一致 (Shift+Enter)'
+          title={t('search.previous')}
         >
           <IconChevronUp size={16} />
         </button>
@@ -163,7 +166,7 @@ export function SearchBar({
           type='button'
           onClick={onNext}
           disabled={matchCount === 0}
-          title='次の一致 (Enter)'
+          title={t('search.next')}
         >
           <IconChevronDown size={16} />
         </button>
@@ -171,7 +174,7 @@ export function SearchBar({
           className='search-bar-btn search-bar-close'
           type='button'
           onClick={onClose}
-          title='閉じる (Escape)'
+          title={t('search.close')}
         >
           <IconX size={16} />
         </button>
@@ -184,7 +187,7 @@ export function SearchBar({
             className='search-bar-input search-bar-replace-input'
             type='text'
             value={replacement}
-            placeholder='置換…'
+            placeholder={t('search.replacePlaceholder')}
             onChange={(e) => onReplacementChange(e.target.value)}
             onKeyDown={(e) => {
               if (isImeComposingEnter(e)) {
@@ -205,7 +208,7 @@ export function SearchBar({
             type='button'
             onClick={onReplaceOne}
             disabled={!replacePressable}
-            title={replaceBlockedReason ?? '置換'}
+            title={replaceBlockedReason ?? t('search.replace')}
           >
             <IconReplace size={16} />
           </button>
@@ -214,7 +217,7 @@ export function SearchBar({
             type='button'
             onClick={onReplaceAll}
             disabled={!replacePressable}
-            title={replaceBlockedReason ?? 'すべて置換'}
+            title={replaceBlockedReason ?? t('search.replaceAll')}
           >
             <IconReplaceFilled size={16} />
           </button>

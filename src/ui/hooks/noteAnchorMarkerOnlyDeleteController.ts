@@ -1,12 +1,9 @@
-import { NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE } from './noteAnchorInsertController'
 import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * dangling marker cleanup: 本文 anchor のみ削除。notes.json は変更しない。
  */
-
-export const NOTE_ANCHOR_MARKER_ONLY_REMOVE_ERROR_MESSAGE =
-  '本文の付箋マーカーを削除できませんでした。'
 
 export type NoteAnchorMarkerOnlyDeleteDeps = {
   isInternalDoc: () => boolean
@@ -26,7 +23,7 @@ export async function prepareNoteAnchorMarkerOnlyDelete(
   deps: NoteAnchorMarkerOnlyDeleteDeps,
 ): Promise<NoteAnchorMarkerOnlyDeletePrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -43,7 +40,7 @@ export function commitNoteAnchorMarkerOnlyDelete(
   },
 ): NoteAnchorMarkerOnlyDeleteCommitResult {
   if (!deps.removeAnchorAtDom(options.domMarker, options.id)) {
-    return { kind: 'failed', message: NOTE_ANCHOR_MARKER_ONLY_REMOVE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.markerRemoveError') }
   }
   return { kind: 'removed', id: options.id }
 }

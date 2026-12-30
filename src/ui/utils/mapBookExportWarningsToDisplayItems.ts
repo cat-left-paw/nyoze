@@ -1,6 +1,7 @@
 import type { BookExportChapterLoadWarning } from '../../../electron/bookExportChapterLoader'
 import type { BookExportConversionWarning } from '../../../electron/bookExportOperation'
 import type { WebBookAssetFailure } from '../../editor-core/export/webBookAssetPlan'
+import { conversionWarningText } from './conversionWarningText'
 
 export type BookExportChapterWarningDisplayItem = {
   source: 'chapter'
@@ -44,7 +45,6 @@ export function mapBookExportChapterLoadWarningsToDisplayItems(
 
 /**
  * converter warning（unsupported-node 等）を表示用の pure data へ変換する。
- * `message` は既存 converter が組み立てた文字列をそのまま MVP 表示に使う（追加の翻訳はしない）。
  */
 export function mapBookExportConversionWarningsToDisplayItems(
   warnings: readonly BookExportConversionWarning[],
@@ -53,7 +53,7 @@ export function mapBookExportConversionWarningsToDisplayItems(
     source: 'conversion',
     id: `conversion-${index}-${warning.code}`,
     code: warning.code,
-    message: warning.message,
+    message: conversionWarningText(warning.message),
     nodeType: warning.nodeType,
     markType: warning.markType,
     directive: warning.directive,

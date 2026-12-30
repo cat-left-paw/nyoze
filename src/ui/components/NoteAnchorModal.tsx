@@ -1,7 +1,7 @@
 import { useRef } from 'react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
 import type { NoteAnchorModalState } from '../hooks/useNoteAnchorInsert'
-import { NOTE_ANCHOR_FIRST_NOTICE_MESSAGE } from '../hooks/noteAnchorInsertController'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 type NoteAnchorModalProps = {
   modal: NoteAnchorModalState | null
@@ -34,6 +34,7 @@ export function NoteAnchorModal({
   onSubmit,
   onCancel,
 }: NoteAnchorModalProps) {
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, modal !== null)
 
@@ -41,22 +42,22 @@ export function NoteAnchorModal({
 
   if (modal.kind === 'notice' || modal.kind === 'first-notice') {
     const message =
-      modal.kind === 'first-notice' ? NOTE_ANCHOR_FIRST_NOTICE_MESSAGE : modal.message
+      modal.kind === 'first-notice' ? t('noteMessage.firstNotice', 'helper') : modal.message
     return (
       <div ref={overlayRef} className='prompt-overlay' onClick={onCancel}>
         <div
           className='prompt-dialog'
           role='alertdialog'
-          aria-label='付箋'
+          aria-label={t('noteDialog.title')}
           onClick={(e) => e.stopPropagation()}
         >
-          <label className='prompt-title'>付箋</label>
+          <label className='prompt-title'>{t('noteDialog.title')}</label>
           <div style={{ whiteSpace: 'pre-wrap' }}>{message}</div>
           <div className='prompt-buttons'>
             {modal.kind === 'first-notice' ? (
               <>
                 <button type='button' onClick={onCancel}>
-                  キャンセル
+                  {t('common.cancel')}
                 </button>
                 <button type='button' autoFocus onClick={onFirstNoticeConfirm}>
                   OK
@@ -86,7 +87,7 @@ export function NoteAnchorModal({
           if (canSubmit) onSubmit()
         }}
       >
-        <label className='prompt-title'>付箋を追加</label>
+        <label className='prompt-title'>{t('noteDialog.addTitle')}</label>
         <div className='note-anchor-fields'>
           <input
             className='prompt-input'
@@ -95,8 +96,8 @@ export function NoteAnchorModal({
             onKeyDown={(e) => {
               if (e.key === 'Escape') onCancel()
             }}
-            placeholder='タイトル（任意）'
-            aria-label='付箋タイトル'
+            placeholder={t('noteDialog.titlePlaceholder')}
+            aria-label={t('noteDialog.titleLabel')}
             autoFocus
           />
           <textarea
@@ -108,14 +109,14 @@ export function NoteAnchorModal({
               // submit は OK ボタン、またはタイトル入力上の Enter のみ。
               if (e.key === 'Escape') onCancel()
             }}
-            placeholder='メモの詳細'
-            aria-label='付箋メモ'
+            placeholder={t('noteDialog.bodyPlaceholder')}
+            aria-label={t('noteDialog.bodyLabel')}
             rows={7}
           />
         </div>
         <div className='prompt-buttons'>
           <button type='button' onClick={onCancel}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='submit' disabled={!canSubmit}>
             OK

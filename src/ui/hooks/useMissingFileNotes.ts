@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MissingFileNoteView } from '../../project/missingFileNotesQuery'
 import type { ProjectMissingFileNotesResult } from '../../project/projectIpcTypes'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 export type MissingFileNotesViewState =
   | { kind: 'loading' }
@@ -8,9 +9,6 @@ export type MissingFileNotesViewState =
   | { kind: 'error'; message: string }
   | { kind: 'empty' }
   | { kind: 'ready'; notes: MissingFileNoteView[] }
-
-export const MISSING_FILE_NOTES_READ_ERROR_MESSAGE =
-  '付箋データを読み込めませんでした。'
 
 /**
  * missing-file notes 取得に必要な最小 bridge 面。
@@ -32,7 +30,7 @@ export async function loadMissingFileNotesForFile(
   const result = await bridge.resolveMissingFileNotes(activeFilePath)
   if (!result.ok) {
     if (result.reason === 'read-failed') {
-      return { kind: 'error', message: MISSING_FILE_NOTES_READ_ERROR_MESSAGE }
+      return { kind: 'error', message: currentUiMessage('noteMessage.listReadError') }
     }
     // invalid-path / not-in-project は付箋一覧の対象外。
     return { kind: 'unavailable' }

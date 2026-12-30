@@ -4,10 +4,13 @@
  * Electron 43 から、`defaultPath` を渡さない dialog（ファイル名だけを渡す dialog も）が、
  * 毎回ダウンロードのフォルダから始まる。作者の判断（2026-11-13）で、次の順に決める。
  *
- * 1. 今開いている文書のフォルダ（無題でない場合。main が境界の中で確かめた値だけを使い、
+ * 1. 無題の文書を**保存する**ときは、開いている書庫の中（SMALL-FIXES1。作者の要望、2026-12-29）。前回選んだフォルダが
+ *    書庫の中ならそこ、そうでなければ書庫のいちばん上。書き出し・開く・画像・フォルダの dialog では見ない。原稿の保存で
+ *    名前だけが渡るのは無題のときだけで、終了のときは前面に別の文書があることがあるので、次の 2 より先に見る
+ * 2. 今開いている文書のフォルダ（無題でない場合。main が境界の中で確かめた値だけを使い、
  *    renderer から受け取ったパスは使わない）
- * 2. 無題のときは、その種類の dialog で前回選んだフォルダ（`dialogFolderMemory.ts`）
- * 3. それも無ければ「書類」フォルダ（`app.getPath('documents')`）
+ * 3. その種類の dialog で前回選んだフォルダ（`dialogFolderMemory.ts`）
+ * 4. それも無ければ「書類」フォルダ（`app.getPath('documents')`）
  *
  * 呼び出し側がすでに完全なパス（絶対パス）を渡している dialog は、その値をそのまま使う
  * （動きを変えない）。ファイル名だけが渡された保存の dialog は、決めたフォルダ＋その名前にする。
@@ -29,7 +32,7 @@ export type DialogKind = (typeof DIALOG_KINDS)[number];
 export type DialogFolderMemory = Partial<Record<DialogKind, string>>;
 
 /** path の流儀。main は `path`（実行中の OS）を渡し、試験は `path.posix` / `path.win32` を渡す。 */
-export type DialogPathApi = Pick<path.PlatformPath, "isAbsolute" | "join" | "basename" | "dirname">;
+export type DialogPathApi = Pick<path.PlatformPath, "isAbsolute" | "join" | "basename" | "dirname" | "relative" | "sep">;
 
 /** 覚えるパス・候補のパスの長さの上限（壊れた値・過大な値を捨てる）。 */
 export const MAX_DIALOG_FOLDER_PATH_LENGTH = 4096;
@@ -73,6 +76,8 @@ export type DialogDefaultPathInput = {
   suggestedName?: string;
   /** main が持つ今の文書のフォルダ（無題・境界の外なら null / undefined）。 */
   currentDocumentDir: string | null | undefined;
+  /** 開いている書庫（main が確かめた値）。原稿を保存する dialog のときだけ渡す。 */
+  libraryDir?: string | null;
   /** 種類ごとの前回のフォルダ。 */
   lastFolders: DialogFolderMemory;
   /** 「書類」フォルダ。取れなければ null。 */
@@ -85,6 +90,8 @@ export type DialogDefaultPathInput = {
 export type DialogDefaultPathSource =
   | "existing-full-path"
   | "current-document"
+  | "library-last-folder"
+  | "library"
   | "last-folder"
   | "documents"
   | "none";
@@ -110,6 +117,13 @@ function usableFolder(
   }
 }
 
+/** `candidate` が `root` そのもの、またはその中か（文字の上での比較。初期の表示を決めるだけで、境界の判定には使わない）。 */
+function isInsideFolder(candidate: unknown, root: unknown, pathApi: DialogPathApi): boolean {
+  if (!isUsableAbsoluteFolderShape(candidate, pathApi) || !isUsableAbsoluteFolderShape(root, pathApi)) return false;
+  const relative = pathApi.relative(root, candidate);
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${pathApi.sep}`) && !pathApi.isAbsolute(relative));
+}
+
 /** 初期のフォルダと、dialog へ渡す `defaultPath` を決める。 */
 export function resolveDialogDefaultPath(input: DialogDefaultPathInput): DialogDefaultPathResult {
   const pathApi = input.pathApi ?? path;
@@ -118,9 +132,12 @@ export function resolveDialogDefaultPath(input: DialogDefaultPathInput): DialogD
   }
   const name =
     typeof input.suggestedName === "string" && input.suggestedName.length > 0 ? input.suggestedName : undefined;
+  const lastFolder = input.lastFolders[input.kind];
   const candidates: ReadonlyArray<[DialogDefaultPathSource, unknown]> = [
+    ["library-last-folder", isInsideFolder(lastFolder, input.libraryDir, pathApi) ? lastFolder : null],
+    ["library", input.libraryDir],
     ["current-document", input.currentDocumentDir],
-    ["last-folder", input.lastFolders[input.kind]],
+    ["last-folder", lastFolder],
     ["documents", input.documentsDir],
   ];
   for (const [source, candidate] of candidates) {

@@ -295,6 +295,52 @@ export function continuesPrecedingListItem(
   return next.type.name === 'html_block_atom' && htmlContinuesParagraph((next.attrs.raw as string) ?? '')
 }
 
+/** 最初の行が記号（`-` `1.`）だけのリストか。 */
+function startsWithEmptyItem(list: PMNode): boolean {
+  const item = list.firstChild
+  const head = item?.firstChild
+  if (!item || !head || item.attrs.checked !== null || head.type.name !== 'paragraph' || head.childCount > 0) return false
+  // 空の段落と、段落でない block の 2 つだけの項目は、記号のすぐ後ろに 2 つ目を書く。
+  return !(item.childCount === 2 && item.child(1).type.name !== 'paragraph')
+}
+
+/** HTML block の文字列についての、読み込みと同じ規則での判定（`parseMarkdown.ts` が持つ）。 */
+export type HtmlBlockLineRules = {
+  /** 段落のすぐ下の行に書くと、段落の続きとして読まれるか。 */
+  continuesParagraph(raw: string): boolean
+  /** すぐ下の行を、HTML の続きとして取り込むか。 */
+  takesNextLine(raw: string): boolean
+}
+
+/**
+ * LIST-ITEM-BLANK-LINE1: リストの 1 項目の中で、`previous` のすぐ下に空行なしで `next` を書くと、開き直したときに
+ * 1 つにつながる（または別の種類になる）か。空行がなくても分かれる組には false を返す（ファイルにない空行を足さない）。
+ * - HTML の後ろ（次の空行まで HTML として読む種類）。
+ * - 段落で終わる block の後ろの、中身のある段落・段落に割り込めない HTML。
+ * - 段落の後ろの水平線（`---` が見出しの印になる）、引用の後ろの引用。
+ * - 段落の後ろの、1 以外から始まる番号のリストと、中身のない項目で始まるリスト（`-` が見出しの印に、`1.` が段落の文字になる）。
+ */
+export function needsBlankLineInListItem(previous: PMNode, next: PMNode, html: HtmlBlockLineRules): boolean {
+  if (previous.type.name === 'html_block_atom') return html.takesNextLine((previous.attrs.raw as string) ?? '')
+  if (previous.type.name === 'blockquote' && next.type.name === 'blockquote') return true
+  if (!endsWithOpenParagraph(previous)) return false
+  switch (next.type.name) {
+    case 'paragraph':
+      return next.childCount > 0 && next.firstChild?.type.name !== 'noteAnchor'
+    case 'html_block_atom':
+      return html.continuesParagraph((next.attrs.raw as string) ?? '')
+    case 'bulletList':
+    case 'orderedList':
+      // 引用・リストの後ろでは、空行がなくても分かれる。
+      if (previous.type.name !== 'paragraph') return false
+      return startsWithEmptyItem(next) || (next.type.name === 'orderedList' && ((next.attrs.start as number) ?? 1) !== 1)
+    case 'horizontalRule':
+      return previous.type.name === 'paragraph'
+    default:
+      return false
+  }
+}
+
 /**
  * リスト `last` のすぐ下に空行なしで書くと、`next` が前のリストへ取り込まれるか。項目の段落の続きになる block のほか、
  * 同じ記号のリスト（項目がつながって 1 つのリストになる）と、半角の空白・Tab だけの段落（リストの中の空行になる）。

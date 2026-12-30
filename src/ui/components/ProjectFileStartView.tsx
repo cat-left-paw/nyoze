@@ -1,5 +1,6 @@
 import type { ProjectDocumentStartFile } from "../../project/projectDocumentStartInfo";
 import { hasRenderableProjectFileStartContent } from "../../project/projectDocumentStartRenderable";
+import { DocumentInfoText } from "./DocumentInfoText";
 
 /**
  * Project 内 body item の file metadata 表示（display-only / v3）。
@@ -33,7 +34,7 @@ function PersonLine({
       <span className="frontmatter-person-label">
         {showRoleLabels ? label : "\u00A0"}
       </span>
-      <span className="frontmatter-person-name">{name}</span>
+      <span className="frontmatter-person-name"><DocumentInfoText text={name} /></span>
     </p>
   );
 }
@@ -62,7 +63,7 @@ function PersonListLines({
               {"\u00A0"}
             </span>
           )}
-          <span className="frontmatter-person-name">{name}</span>
+          <span className="frontmatter-person-name"><DocumentInfoText text={name} /></span>
         </p>
       ))}
     </>
@@ -114,7 +115,7 @@ export function ProjectFileStartView({
     >
       {hasTitle && (
         <div className="frontmatter-top">
-          <h1 className="frontmatter-title project-file-start-title">{title}</h1>
+          <h1 className="frontmatter-title project-file-start-title"><DocumentInfoText text={title} /></h1>
         </div>
       )}
       {hasCredits && (

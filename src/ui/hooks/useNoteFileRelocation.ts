@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react'
 import { relocateNotesForMovedPath } from './noteFileRelocationController'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * File Explorer の rename / move / delete に notes.json path 追従を配線する hook。
@@ -11,9 +12,6 @@ import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
  *
  * projectRoot を renderer から渡さない方針は controller / main 側で担保している。
  */
-
-export const NOTE_RELOCATION_ERROR_MESSAGE =
-  '付箋データの移動追従に失敗しました。手動で確認してください。'
 
 function getProjectBridge(): NoteAnchorProjectBridge | null {
   return window.nyozeBridge?.project ?? null
@@ -48,7 +46,7 @@ export function useNoteFileRelocation({
     if (outcome.kind === 'relocated') {
       onRelocatedRef.current()
     } else if (outcome.kind === 'error') {
-      onErrorRef.current?.(NOTE_RELOCATION_ERROR_MESSAGE)
+      onErrorRef.current?.(currentUiMessage('noteMessage.relocationError'))
     }
   }, [])
 

@@ -8,6 +8,7 @@ import {
   canFinalizeDocumentSave, matchesDocumentIdentity, resolveSaveContentDecision, savedDocumentPatch, saveTargetRefusal,
   type DocumentIdentity, type IdentityTab, type SaveIdentityRefusal, type SaveIdentityFailureDetail,
 } from '../utils/saveTargetIdentity'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 type Ui = ReturnType<typeof useAppUiState>
 export function useSaveTargetIdentity(ui: Ui, coreRef: RefObject<EditorCoreHandle | null>, source: ReturnType<typeof useSourceModeController>, onRefusal: (detail: SaveIdentityFailureDetail) => void) {
@@ -15,9 +16,9 @@ export function useSaveTargetIdentity(ui: Ui, coreRef: RefObject<EditorCoreHandl
   return useMemo(() => {
     const row = (id: string) => readTabs().find(tab => tab.id === id)
     const refuse = (reason: SaveIdentityRefusal): false => {
-      onRefusal({ identityRefusal: reason, errorKind: 'write-failed', errorMessage: '保存する文書が切り替わったため、保存を中断しました。' })
+      onRefusal({ identityRefusal: reason, errorKind: 'write-failed', errorMessage: currentUiMessage('saveError.documentSwitched') })
       console.warn('[save-target-identity]', reason)
-      showLineBreakPolicyNotice('保存する文書を確認して、もう一度保存してください。', false)
+      showLineBreakPolicyNotice(currentUiMessage('saveError.checkDocument'), false)
       return false
     }
     const patch = (target: DocumentIdentity, value: Parameters<Ui['patchTab']>[1]) => {

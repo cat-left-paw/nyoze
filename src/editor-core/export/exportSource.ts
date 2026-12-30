@@ -17,7 +17,7 @@
 import type { Node as PMNode, Schema } from '@tiptap/pm/model'
 import type { LineBreakPolicy, MarkdownDocumentOptions } from '../types'
 import { parseMarkdown } from '../io/parseMarkdown'
-import { serializeMarkdown } from '../io/serializeMarkdown'
+import { serializeStrictForLineReading } from '../io/serializeMarkdown'
 import { parseFrontmatterFields, splitLeadingFrontmatter } from '../io/frontmatter'
 import { resolveEffectiveLineBreakPolicy } from '../io/frontmatterDocumentSettings'
 import { resolveEffectiveDocumentMarkdownOptionsForLoad } from '../io/emptyParagraphPreservation'
@@ -236,8 +236,8 @@ export function parseExportSource(schema: Schema, source: ExportSource): ParsedE
 
 /**
  * Web Book 用の 2 段の変換。S7a より前の `EditorCore.resolveHtmlExportDoc()` と同じ手順:
- * `commonmark-strict` の章は、strict で読む → `serializeMarkdown` で書く → `obsidian-paragraph` で読む（最後の読み込みは
- * ルビの設定だけを渡す）。それ以外の章は、その章の方式で読む。
+ * `commonmark-strict` の章は、strict で読む → `serializeStrictForLineReading` で書く → `obsidian-paragraph` で読む（最後の
+ * 読み込みはルビの設定だけを渡す）。それ以外の章は、その章の方式で読む。
  */
 export function parseExportSourceChapterForWebBook(
   schema: Schema,
@@ -246,6 +246,6 @@ export function parseExportSourceChapterForWebBook(
 ): PMNode {
   const doc = parseExportSourceChapter(schema, chapter, enableRuby)
   if (chapter.lineBreakPolicy !== 'commonmark-strict') return doc
-  const markdownForWebBook = serializeMarkdown(doc, 'commonmark-strict', chapter.markdownOptions)
+  const markdownForWebBook = serializeStrictForLineReading(doc, chapter.markdownOptions)
   return parseMarkdown(schema, markdownForWebBook, 'obsidian-paragraph', { enableRuby })
 }

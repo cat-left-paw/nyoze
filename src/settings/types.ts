@@ -297,6 +297,8 @@ export type SettingsJson = {
    * 擬似キャレット点滅: overlay の opacity animation ON/OFF。既定 true。
    */
   pseudoCaretBlinkEnabled?: boolean
+  /** EDIT-MARKS1: 編集記号（空白・タブ・改行の印）を表示する。true のときだけ表示し、既定は表示しない。 */
+  editMarksVisible?: boolean
   /** @deprecated read-only migration input。新規保存・runtime起動には使わない。 */
   experimentalLocalImeParagraphOverlayEnabled?: boolean
   /**

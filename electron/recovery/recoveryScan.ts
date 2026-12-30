@@ -17,6 +17,8 @@ import { limitText, omittedEdit, type OmittedEdit } from '../../src/ui/recovery/
 import type { RecoveryItemState, RecoveryOpened } from '../../src/ui/recovery/recoveryRestore'
 import type { SavedFileStatValue } from '../../src/ui/utils/externalEditConflict'
 
+/** `<userData>` の下の、控えのフォルダの名前。 */
+export const RECOVERY_DIR_NAME = 'recovery'
 const FOLDER_PATTERN = new RegExp(RUN_ID_PATTERN.source.replace(/\$$/, '') + '-[1-9]\\d{0,14}$')
 const PAIR_PATTERN = /^([0-9a-f]{16})\.(md|json)$/
 const TEMP_PATTERN = /^\.~nyoze-.*\.tmp$/
@@ -28,6 +30,12 @@ const TEXT_SLICE = 1 << 20
 /** `<runId>-<読み込みの番号>` の形か。 */
 export function isRecoveryFolderName(name: string): boolean {
   return FOLDER_PATTERN.test(name)
+}
+
+/** `<鍵>.md`・`<鍵>.json` の形なら、鍵と種類。違えば null。 */
+export function parseRecoveryPairFileName(name: string): { key: string; kind: 'md' | 'json' } | null {
+  const match = PAIR_PATTERN.exec(name)
+  return match ? { key: match[1], kind: match[2] as 'md' | 'json' } : null
 }
 
 // ---- 純粋な判断 ----

@@ -1,5 +1,6 @@
 import type { ProjectDocumentStartBook } from "../../project/projectDocumentStartInfo";
 import { hasRenderableProjectBookStartContent } from "../../project/projectDocumentStartRenderable";
+import { DocumentInfoText } from "./DocumentInfoText";
 
 /**
  * Project 内 Book 先頭 body item の Book metadata 表示（display-only / v3）。
@@ -49,7 +50,7 @@ export function ProjectBookStartView({
     >
       {bookTitle.length > 0 && (
         <div className="frontmatter-top">
-          <h1 className="frontmatter-title project-book-start-title">{bookTitle}</h1>
+          <h1 className="frontmatter-title project-book-start-title"><DocumentInfoText text={bookTitle} /></h1>
         </div>
       )}
       {authors.length > 0 && (
@@ -58,7 +59,9 @@ export function ProjectBookStartView({
             <span className="frontmatter-person-label">
               {showRoleLabels ? authorsLabel : "\u00A0"}
             </span>
-            <span className="frontmatter-person-name">{authors.join("、")}</span>
+            <span className="frontmatter-person-name">
+              <DocumentInfoText text={authors.join("、")} />
+            </span>
           </p>
         </div>
       )}

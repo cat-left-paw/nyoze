@@ -250,6 +250,7 @@ export type {
 export type { EditorMarkShortcutName } from './editorMarkShortcutClassification'
 export { createInputSurfaceIntegration, isInputSurfaceCapable, isInputSurfacePathActive } from './inputSurface/inputSurfaceIntegration'
 // EDITOR-PARAGRAPH-REPARSE1: 段落を離れたとき・コマンドで、その段落の記法を読み直す（読み直してよい場面の port と、明示のコマンド）。
+export { runLineEndSpacesCommand } from './lineEndSpacesCommand'
 export { createParagraphReparsePort, runParagraphReparseCommand, canReparseParagraphAtSelection } from './paragraphReparse/reparseCommand'
 export { getInputSurfaceNoticeSnapshot } from './inputSurface/documentAction'
 export { connectLazyInputSurface } from './inputSurface/inputPathController'
@@ -265,3 +266,4 @@ export { createSourcePreservationController, type SourcePreservationController, 
 export type { DocumentStateCapsule, DocumentStateDiagnostics } from './documentStateCapsule'
 // EDITOR-RUBY-OVERLAY-P0（試作）: 非packagedの開発用flagがONのときだけ、ルビの読みを画面の近くの分だけ別の層へ描く。
 export { attachRubyOverlay } from './rubyOverlay'
+export { attachEditMarks, editMarksVisibility } from './editMarks'

@@ -1,4 +1,7 @@
 import type { BrowserWindow, IpcMainInvokeEvent, MessageBoxOptions, MessageBoxReturnValue, WebContents } from 'electron'
+import type { UiLanguageMode } from '../src/settings/types'
+import { getUiText } from '../src/ui/i18n/uiText'
+import { buildFileExplorerDeleteMessage } from '../src/ui/utils/fileExplorerDeleteConfirmation'
 import { validateNameArg } from './ipcSecurity'
 
 /** Windows の window.confirm 終了後に renderer の文字入力 focus が失われるため、
@@ -7,6 +10,7 @@ import { validateNameArg } from './ipcSecurity'
  */
 export function createFileExplorerDeleteConfirmation(ports: {
   platform: string
+  uiLanguageMode: () => UiLanguageMode
   fromWebContents: (sender: WebContents) => BrowserWindow | null
   showMessageBox: (parent: BrowserWindow, options: MessageBoxOptions) => Promise<MessageBoxReturnValue>
 }) {
@@ -19,10 +23,11 @@ export function createFileExplorerDeleteConfirmation(ports: {
     if (!parent || parent.isDestroyed() || parent.webContents !== sender || !parent.isVisible() || !parent.isFocused()) return false
     pending.add(sender)
     try {
+      const mode = ports.uiLanguageMode()
       const result = await ports.showMessageBox(parent, {
         title: 'Nyoze',
-        message: `「${name}」をゴミ箱に移動しますか？`,
-        buttons: ['OK', 'キャンセル'],
+        message: buildFileExplorerDeleteMessage(String(name), mode),
+        buttons: ['OK', getUiText(mode, 'common.cancel')],
         defaultId: 0,
         cancelId: 1,
         noLink: true,

@@ -102,6 +102,7 @@ import { usePageViewerLauncher } from "./ui/hooks/usePageViewerLauncher";
 import { useBookPageViewerLauncher } from "./ui/hooks/useBookPageViewerLauncher";
 import { useExternalExportOptionsRouting } from "./ui/hooks/useExternalExportOptionsRouting";
 import { useBookExport } from "./ui/hooks/useBookExport";
+import { useExportedFileNotice } from "./ui/hooks/useExportedFileNotice";
 import { useBookExportResultDetailsPrompt } from "./ui/hooks/useBookExportResultDetailsPrompt";
 import { useBookExportMenuAvailability } from "./ui/hooks/useBookExportMenuAvailability";
 import { useGlobalShortcuts } from "./ui/hooks/useGlobalShortcuts";
@@ -121,6 +122,7 @@ import {
   readImeProfilerJsonLogs,
   writeImeProfilerJsonLogs,
 } from "./ui/hooks/imeProfilerJsonLog";
+import { useTabFocusReturn } from "./ui/hooks/useTabFocusReturn";
 import { useTabManager, MAX_OPEN_TABS } from "./ui/hooks/useTabManager";
 import { useEditorSession } from "./ui/hooks/useEditorSession";
 import { applySuccessfulSaveToCloseTab, describeSaveBeforeCloseStop, prepareSaveBeforeCloseTabsSnapshot, saveAllDirtyTabsBeforeCloseDetailed, saveTabWithSaveAsDetailed } from "./ui/hooks/saveBeforeClose";
@@ -157,6 +159,8 @@ import { DisplaySettingsModal } from "./ui/components/DisplaySettingsModal";
 import { LibraryManagerModal } from "./ui/components/LibraryManagerModal";
 import { ThemeStudioPanel } from "./ui/components/ThemeStudioModal";
 import { LineBreakPolicyConfirmModal } from "./ui/components/LineBreakPolicyConfirmModal";
+import { DocumentInfoTcyContext } from "./ui/components/documentInfoTcyContext";
+import { useAutoTcyDisplayOptions } from "./ui/hooks/useAutoTcyDisplayOptions";
 import { FileExplorerNamePromptModal } from "./ui/components/FileExplorerNamePromptModal";
 import { ExplorerProjectCreateModalHost } from "./ui/components/ExplorerProjectCreateModalHost";
 import { FileTransferConflictModal } from "./ui/components/FileTransferConflictModal";
@@ -174,12 +178,15 @@ import { BackupWarningNotice } from "./ui/components/BackupWarningNotice";
 import { ExportOptionsModal } from "./ui/components/ExportOptionsModal";
 import { useExportPreviewLauncher } from "./ui/hooks/useExportPreviewLauncher";
 import { useManuscriptCount } from "./ui/hooks/useManuscriptCount";
+import { useLineEndSpacesCommand } from "./ui/hooks/useLineEndSpacesCommand";
+import { useEditMarks } from "./ui/hooks/useEditMarks";
 import { ManuscriptCountModal } from "./ui/components/ManuscriptCountModal";
 import { RecoveryRestoreModal } from "./ui/components/RecoveryRestoreModal";
 import { useRecoveryRestore } from "./ui/hooks/useRecoveryRestore";
 import { clearSaveAsHint, resolveSaveAsDefaultPath } from "./ui/utils/saveAsDefaultPath";
 import { useExportPreviewEditorPort } from "./ui/hooks/useExportPreviewEditorPort";
 import { usePdfPresets } from "./ui/hooks/usePdfPresets";
+import { ExportedFileToast } from "./ui/components/ExportedFileToast";
 import { BookExportResultDetailsModal } from "./ui/components/BookExportResultDetailsModal";
 import {
   buildConflictAwareWriteFileOptions,
@@ -199,14 +206,12 @@ import { countBodyCharacters as countDocumentBodyCharacters } from "./ui/utils/c
 import { applyEol } from "./editor-core/io/eolHelper";
 import { awaitSaveCompletionHoldForE2e, awaitSavedStatPatchHoldForE2e } from "./ui/utils/savedStatPatchLatchForE2e";
 import { beginSaveDocumentFirstWins, buildExpectedDiskMarkdown, captureSaveDocumentTarget, type SaveDocumentTarget } from "./ui/utils/saveDocumentFirstWins";
-import { shouldEnableAutoTcyDisplay } from "./editor-core/io/autoTcy";
 import { isEditingFocusVacant } from "./editor-core/features/editingFocusOwnerRestore";
 import { resolveCaretColor, resolveUiThemeAccentColor } from "./theme/caretColor";
 import { PromptModal } from "./ui/components/PromptModal";
 import { NoteAnchorModal } from "./ui/components/NoteAnchorModal";
 import { useNoteAnchorInsert } from "./ui/hooks/useNoteAnchorInsert";
 import { useProvisionalNotes } from "./ui/hooks/useProvisionalNotes";
-import { PROVISIONAL_NOTE_SAVE_AS_BLOCKED_MESSAGE } from "./ui/hooks/provisionalNoteDiscardController";
 import { resolveNoteAnchorOnlyContextMenuId } from "./ui/utils/noteAnchorContextMenu";
 import {
   commitNoteAnchorDelete,
@@ -256,7 +261,10 @@ import { InputMethodSwitchNotice } from "./ui/components/InputMethodSwitchNotice
 import { InputSurfaceDocumentActionNotice } from "./ui/components/InputSurfaceDocumentActionNotice";
 import { useInputSurfaceDocumentShortcuts } from "./ui/hooks/useInputSurfaceDocumentShortcuts";
 import { allowInputSurfaceDocumentMutation, isInputSurfacePayloadBearing } from "./editor-core/features/inputSurface/documentAction";
+import { currentUiMessage } from "./ui/i18n/currentUiText";
 import { createUiTextGetter, getUiText } from "./ui/i18n/uiText";
+import { useCurrentUiLanguageSync } from "./ui/i18n/useCurrentUiText";
+import { useEditorMarkText } from "./ui/hooks/useEditorMarkText";
 import { getShortcutReferenceContent } from "./ui/internalDocs/getShortcutReferenceContent";
 
 const BUG_REPORT_URL =
@@ -515,6 +523,8 @@ function App() {
     logSummary: ui.imeProfilerLogSummary,
     onSessionSummary: handleImeProfilerSessionSummary,
   });
+  useCurrentUiLanguageSync(ui.uiLanguageMode);
+  useEditorMarkText(ui.uiLanguageMode, editorDivRef);
   // 入力の方式の設定の入口（PIS。capabilityはmain authority、希望の方式は互換設定`classicInputEnabled`）。
   const inputMethodSetting = useInputMethodSetting({
     preeditDisplay: ui.experimentalInputSurfacePreeditDisplay, setPreeditDisplay: ui.setExperimentalInputSurfacePreeditDisplay,
@@ -976,20 +986,11 @@ function App() {
     syncAnchoredNoteIds,
   ]);
 
+  const autoTcyOptions = useAutoTcyDisplayOptions(ui);
   const handleCoreReady = useCallback(
     (core: EditorCoreHandle) => {
       core.setEnableRuby(rubyVisibleRef.current);
-      core.setAutoTcyOptions({
-        enabled: shouldEnableAutoTcyDisplay({
-          autoTcyEnabled: ui.displaySettings.autoTcyEnabled,
-          writingMode: ui.writingMode,
-          fullPlainEditActive: ui.fullPlainEditActive,
-          paragraphPlainModeActive: ui.paragraphPlainModeActive,
-        }),
-        numbersOnly: ui.displaySettings.autoTcyNumbersOnly,
-        minDigits: ui.displaySettings.autoTcyMinDigits,
-        maxDigits: ui.displaySettings.autoTcyMaxDigits,
-      });
+      core.setAutoTcyOptions(autoTcyOptions);
       onCoreReady(core);
       setEditorCoreReady(true);
       syncCommandAvailability();
@@ -1003,13 +1004,7 @@ function App() {
       refreshActiveDocumentCharacterCount,
       refreshNoteAnchorPreviews,
       syncCommandAvailability,
-      ui.displaySettings.autoTcyEnabled,
-      ui.displaySettings.autoTcyNumbersOnly,
-      ui.displaySettings.autoTcyMinDigits,
-      ui.displaySettings.autoTcyMaxDigits,
-      ui.fullPlainEditActive,
-      ui.paragraphPlainModeActive,
-      ui.writingMode,
+      autoTcyOptions,
     ],
   );
 
@@ -1296,26 +1291,8 @@ function App() {
   useEffect(() => {
     const core = coreRef.current;
     if (!core) return;
-    core.setAutoTcyOptions({
-      enabled: shouldEnableAutoTcyDisplay({
-        autoTcyEnabled: ui.displaySettings.autoTcyEnabled,
-        writingMode: ui.writingMode,
-        fullPlainEditActive: ui.fullPlainEditActive,
-        paragraphPlainModeActive: ui.paragraphPlainModeActive,
-      }),
-      numbersOnly: ui.displaySettings.autoTcyNumbersOnly,
-      minDigits: ui.displaySettings.autoTcyMinDigits,
-      maxDigits: ui.displaySettings.autoTcyMaxDigits,
-    });
-  }, [
-    ui.displaySettings.autoTcyEnabled,
-    ui.displaySettings.autoTcyNumbersOnly,
-    ui.displaySettings.autoTcyMinDigits,
-    ui.displaySettings.autoTcyMaxDigits,
-    ui.fullPlainEditActive,
-    ui.paragraphPlainModeActive,
-    ui.writingMode,
-  ]);
+    core.setAutoTcyOptions(autoTcyOptions);
+  }, [autoTcyOptions]);
 
   // Hard ruby OFF: sync rubyVisible → core.setEnableRuby with save→reload cycle
   const rubyToggleInProgressRef = useRef(false);
@@ -1516,7 +1493,7 @@ function App() {
         } catch {
           ui.refreshHeadings();
           ui.setFullPlainEditError(
-            "Markdown適用に失敗しました。保存を中断します。",
+            currentUiMessage("sourceMode.applyFailedSaveStopped"),
           );
           saveDocumentDetailRef.current = { canceled: true };
           return false;
@@ -1553,7 +1530,7 @@ function App() {
           // Save As は fail-closed（追跡 record と保存先がずれ、後続の破棄で
           // 「marker だけが残る」不整合を作り得るため）。dialog も開かない。
           if (hasProvisionalNotesForDocument({ tabId: targetTabId, filePath: currentFilePath })) {
-            showNoteAnchorNoticeRef.current?.(PROVISIONAL_NOTE_SAVE_AS_BLOCKED_MESSAGE);
+            showNoteAnchorNoticeRef.current?.(currentUiMessage("noteMessage.saveAsBlocked"));
             saveDocumentDetailRef.current = { canceled: true };
             return false;
           }
@@ -1793,6 +1770,7 @@ function App() {
     requestBookExportOptions: requestBookExportOptionsForBook,
   } = useExternalExportOptionsRouting();
 
+  const exportedFileNotice = useExportedFileNotice();
   // 単体の文書のテキスト書き出しとプレビューで、文書の写しを作るための入口を共有する。
   const documentExportInput = {
     onRecoveryOutput: recovery.startingOutput,
@@ -1808,7 +1786,7 @@ function App() {
     uiLanguageMode: ui.uiLanguageMode,
     // 各入口の S1 の要求に、現在の実効書字方向を入れる。
     writingMode: ui.writingMode,
-    showGlobalNotice: (message: string) => ui.showLineBreakPolicyNotice(message, false),
+    showExportedFile: exportedFileNotice.show,
     showEditorInlineHint: ui.showEditorInlineHint,
     showBackupWarningIfPresent,
     requestSaveFailureAction,
@@ -1868,7 +1846,7 @@ function App() {
     activeTab: ui.activeTab,
     internalDocActive: Boolean(ui.activeTab.internalDocId),
     uiLanguageMode: ui.uiLanguageMode,
-    showGlobalNotice: (message: string) => ui.showLineBreakPolicyNotice(message, false),
+    showExportedFile: exportedFileNotice.show,
     showEditorInlineHint: ui.showEditorInlineHint,
     showBackupWarningIfPresent,
     requestSaveFailureAction,
@@ -1901,6 +1879,8 @@ function App() {
     readTabs, readActiveTabId, readEditorDocument: documentIdentity.readEditor,
     flushDeferredUiSync: flushImeCompositionSideEffects,
   });
+  const handleLineEndSpacesMenuCommand = useLineEndSpacesCommand({ coreRef, internalDocActive: Boolean(ui.activeTab.internalDocId), plainModeActive: ui.fullPlainEditActive || ui.paragraphPlainModeActive, uiLanguageMode: ui.uiLanguageMode, showEditorInlineHint: ui.showEditorInlineHint });
+  const handleEditMarksMenuCommand = useEditMarks();
   // PUBLICATION-EXPORT-PV-1b: プレビューの「原稿を読み直す」の写し・「既定として保存」に答え、開いたときのタブを見張る。
   useExportPreviewEditorPort({
     ...documentExportInput,
@@ -2113,6 +2093,7 @@ function App() {
     guardSourceModeDraft: guardSourceModeDraftFn, hasUnappliedSourceDraft: sourceDraftGuard.hasDraft,
     localImeDraftDirtyOwnerTabId: null, hasActiveDocumentUncommittedDraft, readLocalImeDraftDirtyNotice: readNoLocalImeDraftDirtyNotice, flushDeferredUiSync: flushImeCompositionSideEffects, prepareDocumentAction: (reason) => requestDocumentAction(reason), isDocumentActionPending,
   });
+  const tabFocusReturn = useTabFocusReturn({ tabs: ui.tabs, readTabs, getCore: () => coreRef.current, getSourceField: () => documentIdentity.readSource() ? sourceModeController : null, switchTab: tabManager.switchTab, closeTab: tabManager.closeTab });
 
   const {
     flush: flushEditorSession,
@@ -2144,7 +2125,7 @@ function App() {
   const sendBugReport = useCallback(async () => {
     const ok = await window.nyozeBridge?.shell?.openExternal(BUG_REPORT_URL);
     if (ok === false) {
-      window.alert("不具合報告ページを開けませんでした。\n" + BUG_REPORT_URL);
+      window.alert(currentUiMessage("externalPage.bugReportFailed") + "\n" + BUG_REPORT_URL);
     }
   }, []);
 
@@ -2152,7 +2133,7 @@ function App() {
     const ok = await window.nyozeBridge?.shell?.openExternal(MANUAL_GITHUB_URL);
     if (ok === false) {
       window.alert(
-        "MANUAL を開けませんでした。\nブラウザ連携を確認してください。\n\n" +
+        currentUiMessage("externalPage.manualFailed") + "\n\n" +
           MANUAL_GITHUB_URL,
       );
     }
@@ -2161,18 +2142,18 @@ function App() {
   const sendFeedback = useCallback(async () => {
     const ok = await window.nyozeBridge?.shell?.openExternal(FEEDBACK_URL);
     if (ok === false) {
-      window.alert("フィードバックページを開けませんでした。\n" + FEEDBACK_URL);
+      window.alert(currentUiMessage("externalPage.feedbackFailed") + "\n" + FEEDBACK_URL);
     }
   }, []);
 
   const openRepository = useCallback(async () => {
     if (!REPOSITORY_URL) {
-      window.alert("リポジトリURLはまだ設定されていません。");
+      window.alert(currentUiMessage("externalPage.repositoryMissing"));
       return;
     }
     const ok = await window.nyozeBridge?.shell?.openExternal(REPOSITORY_URL);
     if (ok === false) {
-      window.alert("リポジトリページを開けませんでした。\n" + REPOSITORY_URL);
+      window.alert(currentUiMessage("externalPage.repositoryFailed") + "\n" + REPOSITORY_URL);
     }
   }, []);
 
@@ -2275,7 +2256,7 @@ function App() {
   ]);
   const tabLimitNoticeTimerRef = useRef<number | null>(null);
   const showTabLimitNotice = useCallback(() => {
-    setTabLimitNotice(`タブ数の上限（${MAX_OPEN_TABS}）に達しています。不要なタブを閉じてください。`);
+    setTabLimitNotice(currentUiMessage("tabs.limitNotice", { max: MAX_OPEN_TABS }));
     if (tabLimitNoticeTimerRef.current !== null) {
       window.clearTimeout(tabLimitNoticeTimerRef.current);
     }
@@ -2360,6 +2341,8 @@ function App() {
       if (
         editMenuHandleChannelRef.current(command) ||
         handleManuscriptCountMenuCommand(command) ||
+        handleLineEndSpacesMenuCommand(command) ||
+        handleEditMarksMenuCommand(command) ||
         handleExportPreviewMenuCommand(command)
       ) return;
       switch (command) {
@@ -2445,7 +2428,7 @@ function App() {
     exportBookAsLeME,
     exportBookAsDenden,
     exportBookAsAozora,
-    handleExportPreviewMenuCommand, handleManuscriptCountMenuCommand,
+    handleExportPreviewMenuCommand, handleManuscriptCountMenuCommand, handleLineEndSpacesMenuCommand, handleEditMarksMenuCommand,
     openPageViewer,
     openBookPageViewer,
     sendBugReport,
@@ -2581,7 +2564,7 @@ function App() {
         // STICKY-NOTE-DISCARD-CONSISTENCY1: 非 active tab の Save As も active と同じ
         // 契約で fail-closed にする（保存先が変わると provisional 追跡とずれるため）。
         if (hasProvisionalNotesForDocument({ tabId: tabInfo.id, filePath: tabInfo.filePath })) {
-          showNoteAnchorNoticeRef.current?.(PROVISIONAL_NOTE_SAVE_AS_BLOCKED_MESSAGE);
+          showNoteAnchorNoticeRef.current?.(currentUiMessage("noteMessage.saveAsBlocked"));
           return false;
         }
         const outcome = await saveTabWithSaveAsDetailed(tabInfo, {
@@ -3655,7 +3638,7 @@ function App() {
     } catch {
       ui.refreshHeadings();
       ui.setFullPlainEditError(
-        "Markdown適用に失敗しました。入力内容を確認してください。",
+        currentUiMessage("sourceMode.applyFailed"),
       );
       return false;
     }
@@ -3826,7 +3809,7 @@ function App() {
     handleToggleWritingMode,
     headerCommandAvailability,
     openPageViewer,
-    openBookPageViewer,
+    openBookPageViewer, openExportPreviewByCommand: handleExportPreviewMenuCommand,
     bookPageViewerToolbarAvailability,
   });
 
@@ -3892,6 +3875,7 @@ function App() {
         }
       />
 
+      <DocumentInfoTcyContext.Provider value={autoTcyOptions}>
       <Workspace
         paragraphPlainDraftDirtyTabId={paragraphPlainClose.dirtyTabId}
         editorTabActionsSlot={editorTabActionsSlot}
@@ -3965,7 +3949,7 @@ function App() {
         onDismissFileExplorerError={clearFileExplorerOperationError}
         onSetActiveTab={(tabId: string) => {
           flushImeCompositionSideEffects("workspace-switch-tab");
-          void tabManager.switchTab(tabId);
+          void tabFocusReturn.switchTabWithFocus(tabId);
         }}
         onAddTab={() => {
           flushImeCompositionSideEffects("workspace-add-tab");
@@ -3975,7 +3959,7 @@ function App() {
         tabLimitReached={tabLimitReached}
         onCloseTab={(tabId: string) => {
           flushImeCompositionSideEffects("workspace-close-tab");
-          void tabManager.closeTab(tabId);
+          void tabFocusReturn.closeTabWithFocus(tabId);
         }}
         onFullPlainEditChange={ui.handleFullPlainEditChange}
         onApplyFullPlainEdit={() => {
@@ -4194,6 +4178,7 @@ function App() {
           />
         }
       />
+      </DocumentInfoTcyContext.Provider>
 
       <EditorContextMenu
         visible={ctxMenu.visible}
@@ -4496,6 +4481,8 @@ function App() {
         onOpenRepository={() => void openRepository()}
       />
 
+      <div className="app-global-toast-stack">
+      <ExportedFileToast notice={exportedFileNotice.notice} onDismiss={exportedFileNotice.dismiss} uiLanguageMode={ui.uiLanguageMode} covered={bookExportResultDetails !== null} />
       {ui.lineBreakPolicyNoticeMessage && (
         <div
           className={`app-global-toast${ui.lineBreakPolicyNoticeIsDirty ? " is-dirty" : ""}`}
@@ -4509,7 +4496,7 @@ function App() {
             type="button"
             className="app-global-toast-close"
             onClick={ui.clearLineBreakPolicyNotice}
-            aria-label="通知を閉じる"
+            aria-label={getUiText(ui.uiLanguageMode, "notice.dismiss")}
           >
             ×
           </button>
@@ -4523,12 +4510,13 @@ function App() {
             type="button"
             className="app-global-toast-close"
             onClick={() => setTabLimitNotice(null)}
-            aria-label="通知を閉じる"
+            aria-label={getUiText(ui.uiLanguageMode, "notice.dismiss")}
           >
             ×
           </button>
         </div>
       )}
+      </div>
 
       <LineBreakPolicyConfirmModal
         pendingPolicy={

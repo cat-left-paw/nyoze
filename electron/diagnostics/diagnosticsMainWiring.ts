@@ -36,10 +36,12 @@ import {
   documentExtensionKind,
   processGoneReason,
   sizeBucket,
+  storageHeader,
   validateRendererEvent,
   vocabularyValue,
   type DiagnosticsEventName,
   type DiagnosticsProcessKind,
+  type StorageLocation,
 } from "./diagnosticsVocabulary";
 import { defaultWerArchiveDir, findWerReportSummaries, type WerFs } from "./werReportSummary";
 import {
@@ -65,6 +67,8 @@ export type DiagnosticsMainDeps = {
   electron: typeof import("electron");
   userDataPath: string;
   settingsJsonPath: string;
+  /** STORE-DATA-LOCATION1: `userData` の場所の種類（見出しに、決めた語だけで書く）。 */
+  storage: StorageLocation;
   /** 非 packaged の E2E だけ: 試験の入口を main の global に置く。 */
   e2e: boolean;
   /** 起動スイッチの名前（`--disable-renderer-accessibility`）。付いたかを見出しに書く。 */
@@ -78,6 +82,8 @@ export type DiagnosticsMainDeps = {
   };
   /** renderer の出来事を受けてよい送り手（編集の窓の main frame）。 */
   isEditorSender: (event: IpcMainEvent | IpcMainInvokeEvent) => boolean;
+  /** STORE-USERDATA-FOLDER1: 診断のフォルダを作って開き、開けなければ知らせる（`userDataFolderOpen.ts`）。 */
+  openFolder: (dir: string) => Promise<boolean>;
   /** 試験用の差し替え。 */
   fs?: DiagnosticsFs;
   clock?: DiagnosticsClock;
@@ -474,6 +480,7 @@ export function createDiagnosticsMain(deps: DiagnosticsMainDeps): DiagnosticsMai
           windowsStore: (process as { windowsStore?: boolean }).windowsStore === true,
           platform: process.platform,
         }),
+        ...storageHeader(deps.storage),
         switches: { disableRendererAccessibility: app.commandLine.hasSwitch(deps.disableRendererAccessibilitySwitch) },
         settings: startup.header,
         prev,
@@ -597,13 +604,7 @@ export function createDiagnosticsMain(deps: DiagnosticsMainDeps): DiagnosticsMai
     },
     openFolder: async () => {
       try {
-        fs.mkdirp(dir);
-      } catch {
-        // 作れなくても、開くことは試す（開けなければ false）。
-      }
-      try {
-        const error = await electron.shell.openPath(dir);
-        return error === "";
+        return await deps.openFolder(dir);
       } catch {
         return false;
       }

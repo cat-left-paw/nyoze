@@ -27,7 +27,8 @@ type UseBookExportInput = {
   activeTab: EditorTab
   internalDocActive: boolean
   uiLanguageMode: UiLanguageMode
-  showGlobalNotice: (message: string) => void
+  /** 書き出せた知らせ（「開く」「フォルダで表示」が付く）。 */
+  showExportedFile: (message: string, filePath: string) => void
   showEditorInlineHint: (message: string) => void
   showBackupWarningIfPresent: (warning: string | undefined | null) => void
   requestSaveFailureAction: (info: SaveFailureInfo) => Promise<SaveFailureAction>
@@ -40,7 +41,7 @@ export function useBookExport({
   activeTab,
   internalDocActive,
   uiLanguageMode,
-  showGlobalNotice,
+  showExportedFile,
   showEditorInlineHint,
   showBackupWarningIfPresent,
   requestSaveFailureAction,
@@ -133,7 +134,7 @@ export function useBookExport({
               })
             }
           }
-          showGlobalNotice(getUiText(uiLanguageMode, notice.key))
+          if (result.kind === 'saved') showExportedFile(getUiText(uiLanguageMode, notice.key), result.filePath)
           return
         }
 
@@ -175,7 +176,7 @@ export function useBookExport({
       showBackupWarningIfPresent,
       showBookExportResultDetails,
       showEditorInlineHint,
-      showGlobalNotice,
+      showExportedFile,
       uiLanguageMode,
     ],
   )

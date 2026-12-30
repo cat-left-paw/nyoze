@@ -43,7 +43,9 @@ import {
   isStandardUiThemePresetId,
 } from "../../settings/theme-packs";
 import { UI_THEME_VALUES } from "../../settings/themeUtils";
+import { currentUiMessage } from "../i18n/currentUiText";
 import { createUiTextGetter } from "../i18n/uiText";
+import { useCurrentUiText } from "../i18n/useCurrentUiText";
 import {
   isDocPresetDirty,
   isSameDocPresetColors,
@@ -291,6 +293,10 @@ export function ThemeStudioPanel({
   onSetDisplayNumber,
 }: ThemeStudioPanelProps) {
   const t = createUiTextGetter(uiLanguageMode);
+  const uiLinkedDocThemeLabel = t("displaySettings.documentTheme.uiLinked");
+  /** 標準の文書テーマの名前（訳のあるのは「UIテーマに追従」だけ）。 */
+  const docThemeLabel = (docTheme: DocumentTheme): string =>
+    docTheme === "ui-linked" ? uiLinkedDocThemeLabel : DOCUMENT_THEME_LABELS[docTheme];
   const uiFontLabels = {
     mincho: t("font.mincho"),
     gothic: t("font.gothic"),
@@ -531,16 +537,20 @@ export function ThemeStudioPanel({
 
   const openNewSaveDialog = useCallback(
     (kind: "ui" | "doc") => {
-      const baseName =
-        kind === "ui" ? activeUiPreset?.name : activeDocPreset?.name;
+      // 標準の「UIテーマに追従」は、保存してある名前が日本語なので、画面に出している名前から始める。
+      const docName =
+        activeDocPreset?.id === "preset-doc-ui-linked"
+          ? uiLinkedDocThemeLabel
+          : activeDocPreset?.name;
+      const baseName = kind === "ui" ? activeUiPreset?.name : docName;
       const suggested = `${baseName ?? ""}`.trim();
       setNewSaveDialog({
         open: true,
         kind,
-        name: suggested ? `${suggested} コピー` : "",
+        name: suggested ? currentUiMessage("themeStudio.copyName", { name: suggested }) : "",
       });
     },
-    [activeUiPreset, activeDocPreset],
+    [activeUiPreset, activeDocPreset, uiLinkedDocThemeLabel],
   );
 
   const closeNewSaveDialog = useCallback(() => {
@@ -569,7 +579,7 @@ export function ThemeStudioPanel({
     if (!activeUiPreset || getUiPresetKind(activeUiPreset) !== "custom") return;
     if (
       !window.confirm(
-        `「${activeUiPreset.name}」を上書き保存します。よろしいですか？`,
+        currentUiMessage("themeStudio.overwriteConfirm", { name: activeUiPreset.name }),
       )
     )
       return;
@@ -593,7 +603,7 @@ export function ThemeStudioPanel({
       return;
     if (
       !window.confirm(
-        `「${activeDocPreset.name}」を上書き保存します。よろしいですか？`,
+        currentUiMessage("themeStudio.overwriteConfirm", { name: activeDocPreset.name }),
       )
     )
       return;
@@ -639,14 +649,14 @@ export function ThemeStudioPanel({
 
   const handleDeleteUi = useCallback(() => {
     if (!activeUiPreset || getUiPresetKind(activeUiPreset) !== "custom") return;
-    if (!window.confirm(`「${activeUiPreset.name}」を削除しますか？`)) return;
+    if (!window.confirm(currentUiMessage("themeStudio.deleteConfirm", { name: activeUiPreset.name }))) return;
     onDeleteUiThemePreset(activeUiPreset.id);
   }, [activeUiPreset, onDeleteUiThemePreset]);
 
   const handleDeleteDoc = useCallback(() => {
     if (!activeDocPreset || getDocPresetKind(activeDocPreset) !== "custom")
       return;
-    if (!window.confirm(`「${activeDocPreset.name}」を削除しますか？`)) return;
+    if (!window.confirm(currentUiMessage("themeStudio.deleteConfirm", { name: activeDocPreset.name }))) return;
     onDeleteDocThemePreset(activeDocPreset.id);
   }, [activeDocPreset, onDeleteDocThemePreset]);
 
@@ -737,12 +747,12 @@ export function ThemeStudioPanel({
       ? `${
           getDocPresetKind(preset) === "system" &&
           isStandardDocThemePresetId(preset.id)
-            ? DOCUMENT_THEME_LABELS[preset.baseDocTheme]
+            ? docThemeLabel(preset.baseDocTheme)
             : preset.name
         } (${t("themeStudio.unsaved")})`
       : getDocPresetKind(preset) === "system" &&
           isStandardDocThemePresetId(preset.id)
-        ? DOCUMENT_THEME_LABELS[preset.baseDocTheme]
+        ? docThemeLabel(preset.baseDocTheme)
         : preset.name;
 
   return (
@@ -1644,11 +1654,12 @@ function ColorRow({
 }
 
 function UiThemePreviewSandbox({ onClose }: { onClose: () => void }) {
+  const t = useCurrentUiText();
   return (
     <div className="theme-preview-floating-root">
       <section className="theme-preview-window">
         <div className="theme-preview-topbar">
-          <span className="theme-preview-title">UIサンプルウィンドウ</span>
+          <span className="theme-preview-title">{t("themeStudio.sample.title")}</span>
           <div className="theme-preview-window-actions">
             <span className="theme-preview-window-dot" />
             <span className="theme-preview-window-dot" />
@@ -1657,8 +1668,8 @@ function UiThemePreviewSandbox({ onClose }: { onClose: () => void }) {
               type="button"
               className="theme-preview-close-btn"
               onClick={onClose}
-              aria-label="サンプルモーダルを閉じる"
-              title="閉じる"
+              aria-label={t("themeStudio.sample.close")}
+              title={t("common.close")}
             >
               ×
             </button>
@@ -1667,15 +1678,15 @@ function UiThemePreviewSandbox({ onClose }: { onClose: () => void }) {
 
         <div className="theme-preview-main">
           <aside className="theme-preview-pane">
-            <div className="theme-preview-pane-title">メニュー</div>
+            <div className="theme-preview-pane-title">{t("themeStudio.sample.menu")}</div>
             <button type="button" className="theme-preview-pane-item is-active">
-              ダッシュボード
+              {t("themeStudio.sample.dashboard")}
             </button>
             <button type="button" className="theme-preview-pane-item">
-              ノート
+              {t("themeStudio.sample.notes")}
             </button>
             <button type="button" className="theme-preview-pane-item">
-              設定
+              {t("themeStudio.sample.settings")}
             </button>
           </aside>
 
@@ -1684,13 +1695,13 @@ function UiThemePreviewSandbox({ onClose }: { onClose: () => void }) {
           <div className="theme-preview-content">
             <div className="theme-preview-controls">
               <button type="button" className="theme-preview-btn">
-                標準ボタン
+                {t("themeStudio.sample.button")}
               </button>
               <button
                 type="button"
                 className="theme-preview-btn theme-preview-btn--accent"
               >
-                アクセント
+                {t("themeStudio.sample.accent")}
               </button>
               <input
                 type="text"
@@ -1707,7 +1718,7 @@ function UiThemePreviewSandbox({ onClose }: { onClose: () => void }) {
             <div className="theme-preview-scroll">
               <div className="theme-preview-scroll-inner">
                 <div className="theme-preview-scroll-heading">
-                  スクロールバー確認
+                  {t("themeStudio.sample.scrollbar")}
                 </div>
                 {Array.from({ length: 12 }, (_, index) => (
                   <div key={index} className="theme-preview-list-row">

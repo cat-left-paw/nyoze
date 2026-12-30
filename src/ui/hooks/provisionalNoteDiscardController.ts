@@ -17,33 +17,7 @@ import {
   type ProvisionalNoteRecord,
 } from '../../project/provisionalNoteCleanup'
 import type { ProjectDiscardProvisionalNotesResult } from '../../project/projectIpcTypes'
-
-export const PROVISIONAL_NOTE_DISCARD_ERROR_MESSAGE =
-  '付箋データ (notes.json) を更新できなかったため、変更を破棄できませんでした。\n' +
-  '本文と付箋データは変更していません。'
-
-/**
- * 複数 project にまたがる cleanup は、この時点では安全に行えない。
- *
- * `notes.json` は project ごとに別ファイル・別 lock なので、2 番目の project で
- * 失敗したとき 1 番目の削除を巻き戻せない。「失敗したら本文も付箋も変更しない」
- * という fail-closed 契約を破るくらいなら、**1 件も書かずに拒否する**。
- */
-export const PROVISIONAL_NOTE_DISCARD_MULTI_PROJECT_MESSAGE =
-  '複数の作品にまたがる未保存の付箋があるため、まとめて破棄できません。\n' +
-  '付箋データは変更していません。保存するか、作品ごとにタブを閉じてください。'
-
-/**
- * 未保存 anchor の付箋がある document の「名前を付けて保存」は拒否する。
- *
- * 追跡 record は anchor を追加した時点の絶対 path / project root を持つ。Save As は
- * 保存先を変えるため、(1) 新しい本文には anchor があるのに (2) 追跡は旧 path のまま
- * 残り、後続の破棄 cleanup が旧 project の note を消して「marker だけが残る」最悪の
- * 不整合を作り得る。安全な note 移送は本スライスの対象外なので、明示的に止める。
- */
-export const PROVISIONAL_NOTE_SAVE_AS_BLOCKED_MESSAGE =
-  '未保存の付箋があるため、この文書は「名前を付けて保存」できません。\n' +
-  'いったん上書き保存して付箋を確定してから、改めて保存し直してください。'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 export type ProvisionalNoteDiscardBridge = {
   discardProvisionalNotes: (
@@ -69,17 +43,19 @@ export async function discardProvisionalNotes(
   const groups = groupProvisionalNotesByProject(records)
   if (groups.length === 0) return { kind: 'cleaned', removedIds: [] }
   if (groups.length > 1) {
-    // partial write を残さないため、bridge を呼ぶ前に拒否する（disk write 0）。
+    // `notes.json` は project ごとに別ファイル・別 lock なので、2 番目の project で失敗したとき 1 番目の削除を巻き戻せない。
+    // 「失敗したら本文も付箋も変更しない」という fail-closed 契約を破るくらいなら、1 件も書かずに拒否する（bridge を
+    // 呼ぶ前。disk write 0）。
     return {
       kind: 'failed',
-      message: PROVISIONAL_NOTE_DISCARD_MULTI_PROJECT_MESSAGE,
+      message: currentUiMessage('noteMessage.discardMultiProject'),
       reason: 'multi-project-scope',
     }
   }
   if (!bridge) {
     return {
       kind: 'failed',
-      message: PROVISIONAL_NOTE_DISCARD_ERROR_MESSAGE,
+      message: currentUiMessage('noteMessage.discardError'),
       reason: 'bridge-unavailable',
     }
   }
@@ -96,14 +72,14 @@ export async function discardProvisionalNotes(
     } catch {
       return {
         kind: 'failed',
-        message: PROVISIONAL_NOTE_DISCARD_ERROR_MESSAGE,
+        message: currentUiMessage('noteMessage.discardError'),
         reason: 'bridge-threw',
       }
     }
     if (!result.ok) {
       return {
         kind: 'failed',
-        message: PROVISIONAL_NOTE_DISCARD_ERROR_MESSAGE,
+        message: currentUiMessage('noteMessage.discardError'),
         reason: result.reason,
       }
     }

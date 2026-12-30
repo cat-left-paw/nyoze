@@ -187,7 +187,7 @@ function mountCurtain(options: CurtainOptions & { surface: HTMLElement }, measur
   const onImage = (event: Event) => { if (event.target instanceof win.HTMLImageElement) schedule() }
   root.addEventListener('load', onImage, { ...listener, capture: true })
   root.addEventListener('error', onImage, { ...listener, capture: true })
-  // 見出しの折りたたみの印（`transition: all`）の大きさが変わり終わった後の位置合わせ。途中の frame は、root か編集中の
+  // CSS の transition で大きさが変わり終わった後の位置合わせ。途中の frame は、root か編集中の
   // ブロックの大きさが変われば ResizeObserver が受ける。
   root.addEventListener('transitionend', schedule, listener)
   root.addEventListener('transitioncancel', schedule, listener)

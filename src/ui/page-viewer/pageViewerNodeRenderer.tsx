@@ -39,6 +39,8 @@ export type PageViewerAutoTcyRenderOptions = {
   numbersOnly: boolean
   minDigits: number
   maxDigits: number
+  /** 設定で縦中横が入っているか（`enabled` は、これに書字方向の条件を足した値）。自分の書字方向を持つ簡易表紙が使う。 */
+  requested?: boolean
 }
 
 type PageViewerContentRenderOptions = {
@@ -193,6 +195,11 @@ function renderTextWithOptionalAutoTcy(
     parts.push(text.slice(cursor))
   }
   return wrapWithMarks(parts, marks, key)
+}
+
+/** SMALL-FIXES2: 本文の外の文字（題名・著者・目次）。本文と同じ判定・同じ要素で縦中横を付ける。 */
+export function renderPageViewerPlainText(text: string, autoTcy?: PageViewerAutoTcyRenderOptions): ReactNode {
+  return renderTextWithOptionalAutoTcy(text, [], 'plain', autoTcy)
 }
 
 // --- inline -------------------------------------------------------------------

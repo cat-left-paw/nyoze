@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { EditorCoreHandle } from '../../editor-core/types'
 import { CUSTOM_BOUTEN_STORAGE_KEY, DEFAULT_BOUTEN_CHARS } from '../../settings/defaults'
 import type { PromptModalState } from '../components/PromptModal'
+import { currentUiLabel } from '../i18n/currentUiText'
 
 function normalizeSingleChar(input: string): string {
   const trimmed = input.trim()
@@ -124,7 +125,7 @@ export function useRubyBoutenPrompt({ coreRef }: UseRubyBoutenPromptOptions) {
     setImageAlt('')
     setImageTitle('')
     setPromptModal({
-      title: '画像挿入',
+      title: currentUiLabel('prompt.imageTitle'),
       defaultValue: '',
       action: { kind: 'image', from: 0, to: 0 },
     })

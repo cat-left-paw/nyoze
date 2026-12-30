@@ -28,6 +28,7 @@ import {
   mapWebBookAssetFailuresToDisplayItems,
 } from '../utils/mapBookExportWarningsToDisplayItems'
 import type { ExportPreviewWebBookExportArgs } from './exportPreviewProtocol'
+import { exportedFileOfPreviewResult } from './exportedFileOfPreviewResult'
 
 export type ExportPreviewWebBookExportControls = {
   panel: PublicationExportPanelState | null
@@ -220,7 +221,7 @@ export function useExportPreviewWebBookExport(title: string, text: (key: UiTextK
         }
         detailsRef.current = presented.details
         setPanel(presented.panel
-          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null }
+          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null, file: exportedFileOfPreviewResult(outcome) }
           : null)
         setMessage(presented.backupWarning)
         if (presented.capacity) {

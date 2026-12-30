@@ -1,3 +1,5 @@
+import type { WebBookLabel } from './webBookLabels'
+
 /**
  * Web Book reader script（固定 IIFE 文字列のみ）。
  * title / heading / 本文文字列をこの module で連結しない。
@@ -14,7 +16,7 @@
  * 独自経路は追加しない）。中央 tap/click は compact chrome の表示状態だけを
  * トグルし、左右 tap/click/swipe は chrome の表示状態を変えない。
  */
-export function buildWebBookReaderScript(): string {
+export function buildWebBookReaderScript(t: WebBookLabel): string {
   return `(function () {
   'use strict';
 
@@ -238,7 +240,7 @@ export function buildWebBookReaderScript(): string {
     if (footerPageStatus) {
       var footerText = String(pageIndex + 1) + ' / ' + String(pageCount);
       footerPageStatus.textContent = footerText;
-      footerPageStatus.setAttribute('aria-label', '現在のページ ' + footerText);
+      footerPageStatus.setAttribute('aria-label', '${t('現在のページ')} ' + footerText);
     }
     if (prevBtn) prevBtn.disabled = pageIndex <= 0;
     if (nextBtn) nextBtn.disabled = pageIndex >= pageCount - 1;
@@ -1011,10 +1013,10 @@ export function buildWebBookReaderScript(): string {
   function syncPageNavigationControls() {
     if (!prevBtn || !nextBtn || !statusEl || !prevBtn.parentNode) return;
     var nav = prevBtn.parentNode;
-    prevBtn.setAttribute('aria-label', '前のページ');
-    prevBtn.setAttribute('title', '前のページ');
-    nextBtn.setAttribute('aria-label', '次のページ');
-    nextBtn.setAttribute('title', '次のページ');
+    prevBtn.setAttribute('aria-label', '${t('前のページ')}');
+    prevBtn.setAttribute('title', '${t('前のページ')}');
+    nextBtn.setAttribute('aria-label', '${t('次のページ')}');
+    nextBtn.setAttribute('title', '${t('次のページ')}');
     if (isVertical) {
       nextBtn.textContent = '◀';
       prevBtn.textContent = '▶';
@@ -1237,7 +1239,7 @@ export function buildWebBookReaderScript(): string {
 
     var title = document.createElement('h2');
     title.className = 'nyoze-web-book-outline__title';
-    title.textContent = '目次';
+    title.textContent = '${t('目次')}';
     outline.appendChild(title);
 
     var list = document.createElement('ul');

@@ -1,10 +1,10 @@
-import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { App, BrowserWindow, IpcMain, IpcMainInvokeEvent } from 'electron'
 import type { DiagnosticsMain } from '../diagnostics/diagnosticsMainWiring'
 import type { RecoveryResult } from '../../src/ui/recovery/recoverySnapshot'
 import { createRecoveryStore, type recoveryFs, type RecoverySummary } from './recoveryStore'
 import { registerRecoveryRestore } from './recoveryRestoreMain'
+import { RECOVERY_DIR_NAME } from './recoveryScan'
 
 type Options = {
   app: Pick<App, 'once' | 'off'>
@@ -39,15 +39,14 @@ export function registerRecoveryMain(options: Options) {
     })
     settling.set(folder, finished)
   }
+  // STORE-USERDATA-FOLDER1: 作る・開く・失敗を知らせるのは `openFolder` の側（作れないときも知らせるため）。
   async function openFolder() {
     try {
-      const dir = path.join(userDataPath, 'recovery')
-      await fs.mkdir(dir, { recursive: true })
-      return await options.openFolder(dir)
+      return await options.openFolder(path.join(userDataPath, RECOVERY_DIR_NAME))
     } catch { return false }
   }
   const restore = registerRecoveryRestore({
-    ipcMain: options.ipcMain, root: path.join(userDataPath, 'recovery'), isEditorMainFrame: options.isEditorMainFrame,
+    ipcMain: options.ipcMain, root: path.join(userDataPath, RECOVERY_DIR_NAME), isEditorMainFrame: options.isEditorMainFrame,
     isExcludedFolder: name => settling.has(name) || [...loads.values()].some(load => load.store.folderName === name),
     // The work of a load that just ended (a crashed or reloaded renderer) is only main's own file
     // operations. Waiting for it makes that load's snapshots appear in the list that follows.

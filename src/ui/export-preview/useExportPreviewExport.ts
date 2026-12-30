@@ -13,6 +13,7 @@ import type { BookExportResultDetailsPromptState } from '../hooks/useBookExportR
 import type { PublicationExportPanelState } from '../hooks/usePublicationPdfExport'
 import type { UiTextKey } from '../i18n/uiTextRegistry'
 import { presentPdfExportResult } from '../utils/pdfExportResultPresentation'
+import { exportedFileOfPreviewResult } from './exportedFileOfPreviewResult'
 
 export type ExportPreviewExportControls = {
   panel: PublicationExportPanelState | null
@@ -76,7 +77,7 @@ export function useExportPreviewExport(scope: 'document' | 'book' | null, text: 
         const presented = presentPdfExportResult(result, currentScope, t)
         detailsRef.current = presented.details
         setPanel(presented.panel
-          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null }
+          ? { kind: 'finished', tone: presented.panel.tone, message: presented.panel.message, hasDetails: presented.details !== null, file: exportedFileOfPreviewResult(result) }
           : null)
         const notes = [presented.backupWarning, presented.hintKey ? t(presented.hintKey) : null].filter((note): note is string => !!note)
         setMessage(notes.length > 0 ? notes.join(' ') : null)

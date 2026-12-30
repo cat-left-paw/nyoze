@@ -20,6 +20,7 @@ import {
   NYOZE_PAGE_BREAK_NODE_NAME,
   type DirectiveAttrs,
 } from '../io/customBlockDirective'
+import { HARD_BREAK_NODE_NAME, hardBreakSource, isHardBreakSource } from '../io/hardBreakSource'
 import { isMarkdownLinkDestinationAllowed } from '../io/parseMarkdown'
 import { isNyozeClipboardHtml } from './clipboardInternalMark'
 
@@ -52,6 +53,8 @@ type NodeCodec = {
   kind: string
   tag: string
   write: (node: PMNode) => ClipAttributes
+  /** 属性を足すか（省略時は常に足す）。足さない node は、schema の規則で書いて読む。 */
+  applies?: (node: PMNode) => boolean
   /** 検査に通らなければ false（node を作らない）。 */
   read: (element: HTMLElement) => Attrs | false
 }
@@ -122,6 +125,18 @@ const NODE_CODECS: readonly NodeCodec[] = [
     },
   },
   {
+    // LINEBREAK-SOURCE1: 改行の元の書き方（行末の半角空白・`\`）。通常の改行は、今までどおりの `<br>` のまま。
+    name: HARD_BREAK_NODE_NAME,
+    kind: 'hard-break',
+    tag: 'br',
+    applies: (node) => hardBreakSource(node) !== '',
+    write: (node) => ({ [`${CLIP_ATTR_PREFIX}-raw`]: encodeClipValue(hardBreakSource(node)) }),
+    read: (element) => {
+      const raw = readClipString(element, 'raw')
+      return isHardBreakSource(raw) ? { raw } : false
+    },
+  },
+  {
     name: NYOZE_PAGE_BREAK_NODE_NAME,
     kind: 'page-break',
     tag: 'div',
@@ -185,7 +200,9 @@ function schemaCodec(schema: Schema): SchemaCodec {
   for (const codec of NODE_CODECS) {
     const render = baseSerializer.nodes[codec.name]
     if (!schema.nodes[codec.name] || !render) continue
-    nodes[codec.name] = (node: PMNode) => withClipAttributes(render(node), { [CLIP_KIND_ATTR]: codec.kind, ...codec.write(node) })
+    nodes[codec.name] = (node: PMNode) => codec.applies?.(node) === false
+      ? render(node)
+      : withClipAttributes(render(node), { [CLIP_KIND_ATTR]: codec.kind, ...codec.write(node) })
     codecRules.push({ tag: `${codec.tag}[${CLIP_KIND_ATTR}="${codec.kind}"]`, node: codec.name, getAttrs: codec.read })
   }
   const parser = new PMDOMParser(schema, [...codecRules, ...baseParser.rules])

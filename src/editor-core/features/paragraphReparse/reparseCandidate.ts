@@ -19,7 +19,8 @@
  *          （保存されるファイルの中身が 1 文字も変わらない）。さらに最後の安全網として、文書全体の保存の文字列が、置き換えの前後で
  *          同じことを、transaction を作るとき（`reparseTransaction.ts`）に確かめる。
  *      (c) 今ある書式・node を失わない:
- *          - 元の text 以外の inline node（付箋のマーカー・画像・inline HTML・hardBreak・ルビ・縦中横）が、候補に同じ順で `eq` のまま残る。
+ *          - 元の text 以外の inline node（付箋のマーカー・画像・inline HTML・hardBreak・ルビ・縦中横）が、候補に同じ順で `eq` のまま残る
+ *            （hardBreak だけは、元の書き方 `raw` の違いを許す。行の終わりに打った半角空白は、読み直すと文字から `raw` へ移る）。
  *          - 候補の見える文字が、元の見える文字から文字を取り除いただけの並びになる（見える文字が増えない）。
  *          - 残った各文字に、元で付いていた mark が候補でも付いている（端の空白から太字・斜体・取り消し線が外れるのは、
  *            保存の規則 N1 と同じなので許す）。
@@ -34,6 +35,7 @@
  * 記法（`**a  \nb**`）で「読み込みと同じ結果」にならないので採らない。
  */
 import { Fragment, type Mark, type Node as PMNode, type Schema } from '@tiptap/pm/model'
+import { HARD_BREAK_NODE_NAME } from '../../io/hardBreakSource'
 import { parseMarkdown } from '../../io/parseMarkdown'
 import { serializeMarkdown } from '../../io/serializeMarkdown'
 import type { LineBreakPolicy } from '../../types'
@@ -116,7 +118,7 @@ function newNodeMarks(node: PMNode): readonly Mark[] {
 
 type CandidateItem =
   | { kind: 'char'; ch: string; marks: readonly Mark[]; candOffset: number }
-  | { kind: 'token'; origNodeIndex: number; candOffset: number }
+  | { kind: 'token'; origNodeIndex: number; candOffset: number; node: PMNode }
 
 export type ParagraphReparseAlignment = {
   /** 元の node の順番（`nodeIndex`）→ 候補の中の同じ node の offset（content の先頭からの位置）。 */
@@ -130,11 +132,16 @@ export type ParagraphReparsePlan = {
   alignment: ParagraphReparseAlignment
 }
 
+/** 同じ node か。改行は、元の書き方（行末に打った空白が、文字から改行の `raw` へ移る）だけの違いを同じとみなす。 */
+function isSameInlineNode(candidate: PMNode, original: PMNode): boolean {
+  return candidate.eq(original) || (candidate.type === original.type && candidate.type.name === HARD_BREAK_NODE_NAME)
+}
+
 function alignNodes(origNodes: NodeUnit[], candNodes: NodeUnit[]): Map<number, number> | null {
   const candToOrig = new Map<number, number>()
   let j = 0
   for (let i = 0; i < origNodes.length; i++) {
-    while (j < candNodes.length && !candNodes[j].node.eq(origNodes[i].node)) j++
+    while (j < candNodes.length && !isSameInlineNode(candNodes[j].node, origNodes[i].node)) j++
     if (j >= candNodes.length) return null
     candToOrig.set(candNodes[j].nodeIndex, i)
     j++
@@ -160,7 +167,7 @@ function checkPreservation(orig: Fragment, cand: Fragment): ParagraphReparseAlig
     }
     const matched = candToOrig.get(unit.nodeIndex)
     if (matched !== undefined) {
-      items.push({ kind: 'token', origNodeIndex: matched, candOffset: unit.offset })
+      items.push({ kind: 'token', origNodeIndex: matched, candOffset: unit.offset, node: unit.node })
       continue
     }
     const chars = newNodeChars(unit.node)
@@ -179,12 +186,15 @@ function checkPreservation(orig: Fragment, cand: Fragment): ParagraphReparseAlig
       const unit = origUnits[oi]
       if (!unit || unit.kind !== 'node' || unit.nodeIndex !== item.origNodeIndex) return null
       positionMap.push({ orig: unit.offset, cand: item.candOffset })
-      nodeMatches.push({
-        origOffset: unit.offset,
-        origSize: unit.node.nodeSize,
-        candOffset: item.candOffset,
-        candSize: unit.node.nodeSize,
-      })
+      // 元の書き方が変わった改行は、前後の文字と一緒に置き換える（残す node に数えない）。
+      if (unit.node.eq(item.node)) {
+        nodeMatches.push({
+          origOffset: unit.offset,
+          origSize: unit.node.nodeSize,
+          candOffset: item.candOffset,
+          candSize: unit.node.nodeSize,
+        })
+      }
       oi++
       continue
     }

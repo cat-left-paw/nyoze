@@ -11,6 +11,8 @@ import {
 } from './htmlExportSemantic'
 import { buildWebBookReaderCss } from './webBookReaderCss'
 import { buildWebBookReaderScript } from './webBookReaderScript'
+import { DEFAULT_EXPORT_LANGUAGE, EXPORT_LANGUAGE_TAG_PATTERN } from './singleDocumentExportRequest'
+import { resolveWebBookLabel, type WebBookLabel } from './webBookLabels'
 import {
   buildWebBookAuthorPaletteCss,
   normalizeWebBookPaletteSnapshot,
@@ -99,6 +101,8 @@ export type WebBookExportOptions = HtmlExportOptions & {
    * Book 全体 export では常に渡す。単独文書では省略。
    */
   outlineChapters?: readonly WebBookOutlineChapter[]
+  /** 本の言語（BCP 47。無ければ `ja`）。`<html lang>` と、中の画面の文言（`webBookLabels.ts`）を決める。 */
+  language?: string | null
   /** WB-IMG-2: export container; only main materialization/write behavior reads this. */
   outputProfile?: import('./webBookAssetPlan').WebBookOutputProfile
 }
@@ -123,17 +127,17 @@ function buildInsetOptions(defaultValue: number): string {
 }
 
 /** 常時表示側の compact overlay chrome（layout height を予約しない）。 */
-function buildCompactChrome(): string {
+function buildCompactChrome(t: WebBookLabel): string {
   return [
     '<header class="nyoze-web-book-chrome" data-wb-chrome="">',
-    '<div class="nyoze-web-book-chrome__nav" role="group" aria-label="ページ移動">',
-    '<button type="button" data-wb-prev aria-label="前のページ" title="前のページ">◀</button>',
+    `<div class="nyoze-web-book-chrome__nav" role="group" aria-label="${t('ページ移動')}">`,
+    `<button type="button" data-wb-prev aria-label="${t('前のページ')}" title="${t('前のページ')}">◀</button>`,
     '<span class="nyoze-web-book-chrome__status" data-wb-status aria-live="polite">0%</span>',
-    '<button type="button" data-wb-next aria-label="次のページ" title="次のページ">▶</button>',
+    `<button type="button" data-wb-next aria-label="${t('次のページ')}" title="${t('次のページ')}">▶</button>`,
     '</div>',
     '<span class="nyoze-web-book-chrome__divider" aria-hidden="true"></span>',
-    '<button type="button" data-wb-outline-toggle aria-haspopup="dialog" aria-expanded="false" aria-controls="nyoze-web-book-outline">目次</button>',
-    '<button type="button" data-wb-settings-toggle aria-haspopup="dialog" aria-expanded="false" aria-controls="nyoze-web-book-settings">設定</button>',
+    `<button type="button" data-wb-outline-toggle aria-haspopup="dialog" aria-expanded="false" aria-controls="nyoze-web-book-outline">${t('目次')}</button>`,
+    `<button type="button" data-wb-settings-toggle aria-haspopup="dialog" aria-expanded="false" aria-controls="nyoze-web-book-settings">${t('設定')}</button>`,
     '</header>',
   ].join('')
 }
@@ -143,7 +147,7 @@ function headingFontPressed(current: WebBookHeadingFont, value: WebBookHeadingFo
 }
 
 /** Reader Settings popover（session-only、compact chrome の設定 trigger から開く）。 */
-function buildSettingsPopover(hasAuthorPalette: boolean, headingFont: WebBookHeadingFont): string {
+function buildSettingsPopover(t: WebBookLabel, hasAuthorPalette: boolean, headingFont: WebBookHeadingFont): string {
   const themeOptions = [
     hasAuthorPalette ? '<option value="author" selected>Author / Original</option>' : '',
     `<option value="classic"${hasAuthorPalette ? '' : ' selected'}>Classic</option>`,
@@ -152,135 +156,135 @@ function buildSettingsPopover(hasAuthorPalette: boolean, headingFont: WebBookHea
     '<option value="paper">Paper</option>',
   ].join('')
   return [
-    '<div id="nyoze-web-book-settings" class="nyoze-web-book-settings" data-wb-chrome="" role="dialog" aria-label="表示設定" tabindex="-1" hidden>',
+    `<div id="nyoze-web-book-settings" class="nyoze-web-book-settings" data-wb-chrome="" role="dialog" aria-label="${t('表示設定')}" tabindex="-1" hidden>`,
     '<fieldset class="nyoze-web-book-settings__section">',
-    '<legend>本文</legend>',
+    `<legend>${t('本文')}</legend>`,
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">文字サイズ</span>',
-    '<span class="nyoze-web-book-settings__group" role="group" aria-label="文字サイズ">',
-    '<button type="button" data-wb-scale-decrease aria-label="文字を小さく">A−</button>',
+    `<span class="nyoze-web-book-settings__label">${t('文字サイズ')}</span>`,
+    `<span class="nyoze-web-book-settings__group" role="group" aria-label="${t('文字サイズ')}">`,
+    `<button type="button" data-wb-scale-decrease aria-label="${t('文字を小さく')}">A−</button>`,
     '<span class="nyoze-web-book-settings__value" data-wb-scale-status aria-live="polite">100%</span>',
-    '<button type="button" data-wb-scale-increase aria-label="文字を大きく">A+</button>',
+    `<button type="button" data-wb-scale-increase aria-label="${t('文字を大きく')}">A+</button>`,
     '</span>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">書体</span>',
-    '<span class="nyoze-web-book-settings__segmented" role="group" aria-label="書体">',
-    '<button type="button" data-wb-font="mincho" aria-pressed="true">明朝</button>',
-    '<button type="button" data-wb-font="gothic" aria-pressed="false">ゴシック</button>',
+    `<span class="nyoze-web-book-settings__label">${t('書体')}</span>`,
+    `<span class="nyoze-web-book-settings__segmented" role="group" aria-label="${t('書体')}">`,
+    `<button type="button" data-wb-font="mincho" aria-pressed="true">${t('明朝')}</button>`,
+    `<button type="button" data-wb-font="gothic" aria-pressed="false">${t('ゴシック')}</button>`,
     '</span>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">見出し書体</span>',
-    '<span class="nyoze-web-book-settings__segmented" role="group" aria-label="見出し書体">',
-    `<button type="button" data-wb-heading-font="same-as-body" aria-pressed="${headingFontPressed(headingFont, 'same-as-body')}">本文と同じ</button>`,
-    `<button type="button" data-wb-heading-font="mincho" aria-pressed="${headingFontPressed(headingFont, 'mincho')}">明朝</button>`,
-    `<button type="button" data-wb-heading-font="gothic" aria-pressed="${headingFontPressed(headingFont, 'gothic')}">ゴシック</button>`,
+    `<span class="nyoze-web-book-settings__label">${t('見出し書体')}</span>`,
+    `<span class="nyoze-web-book-settings__segmented" role="group" aria-label="${t('見出し書体')}">`,
+    `<button type="button" data-wb-heading-font="same-as-body" aria-pressed="${headingFontPressed(headingFont, 'same-as-body')}">${t('本文と同じ')}</button>`,
+    `<button type="button" data-wb-heading-font="mincho" aria-pressed="${headingFontPressed(headingFont, 'mincho')}">${t('明朝')}</button>`,
+    `<button type="button" data-wb-heading-font="gothic" aria-pressed="${headingFontPressed(headingFont, 'gothic')}">${t('ゴシック')}</button>`,
     '</span>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">書字方向</span>',
-    '<span class="nyoze-web-book-settings__segmented" role="group" aria-label="書字方向">',
-    '<button type="button" data-wb-writing-mode="vertical-rl" aria-pressed="true">縦書き</button>',
-    '<button type="button" data-wb-writing-mode="horizontal-tb" aria-pressed="false">横書き</button>',
+    `<span class="nyoze-web-book-settings__label">${t('書字方向')}</span>`,
+    `<span class="nyoze-web-book-settings__segmented" role="group" aria-label="${t('書字方向')}">`,
+    `<button type="button" data-wb-writing-mode="vertical-rl" aria-pressed="true">${t('縦書き')}</button>`,
+    `<button type="button" data-wb-writing-mode="horizontal-tb" aria-pressed="false">${t('横書き')}</button>`,
     '</span>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-theme-select">テーマ</label>',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-theme-select">${t('テーマ')}</label>`,
     '<select id="nyoze-web-book-theme-select" data-wb-theme-select aria-label="Reader theme">',
     themeOptions,
     '</select>',
     '</div>',
     '</fieldset>',
     '<fieldset class="nyoze-web-book-settings__section">',
-    '<legend>ページ</legend>',
-    '<span class="nyoze-web-book-settings__hint">上・下余白は最低16pxに選択値を加算します。</span>',
+    `<legend>${t('ページ')}</legend>`,
+    `<span class="nyoze-web-book-settings__hint">${t('上・下余白は最低16pxに選択値を加算します。')}</span>`,
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-top">上余白</label>',
-    '<select id="nyoze-web-book-inset-top" data-wb-page-inset-top aria-label="上余白">',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-top">${t('上余白')}</label>`,
+    `<select id="nyoze-web-book-inset-top" data-wb-page-inset-top aria-label="${t('上余白')}">`,
     buildInsetOptions(32),
     '</select>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-bottom">下余白</label>',
-    '<select id="nyoze-web-book-inset-bottom" data-wb-page-inset-bottom aria-label="下余白">',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-bottom">${t('下余白')}</label>`,
+    `<select id="nyoze-web-book-inset-bottom" data-wb-page-inset-bottom aria-label="${t('下余白')}">`,
     buildInsetOptions(16),
     '</select>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-inline">左右余白</label>',
-    '<select id="nyoze-web-book-inset-inline" data-wb-page-inset-inline aria-label="左右余白">',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-inset-inline">${t('左右余白')}</label>`,
+    `<select id="nyoze-web-book-inset-inline" data-wb-page-inset-inline aria-label="${t('左右余白')}">`,
     buildInsetOptions(16),
     '</select>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">用紙枠</span>',
-    '<button type="button" data-wb-paper-frame aria-pressed="true">表示する</button>',
+    `<span class="nyoze-web-book-settings__label">${t('用紙枠')}</span>`,
+    `<button type="button" data-wb-paper-frame aria-pressed="true">${t('表示する')}</button>`,
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-transition-select">ページ遷移</label>',
-    '<select id="nyoze-web-book-transition-select" data-wb-transition-select aria-label="ページ遷移">',
-    '<option value="none">なし</option>',
-    '<option value="fade" selected>フェード</option>',
-    '<option value="slide">スライド</option>',
-    '<option value="zoom">ズーム</option>',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-transition-select">${t('ページ遷移')}</label>`,
+    `<select id="nyoze-web-book-transition-select" data-wb-transition-select aria-label="${t('ページ遷移')}">`,
+    `<option value="none">${t('なし')}</option>`,
+    `<option value="fade" selected>${t('フェード')}</option>`,
+    `<option value="slide">${t('スライド')}</option>`,
+    `<option value="zoom">${t('ズーム')}</option>`,
     '</select>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-transition-speed">遷移速度</label>',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-transition-speed">${t('遷移速度')}</label>`,
     '<span class="nyoze-web-book-settings__group">',
-    '<input type="range" id="nyoze-web-book-transition-speed" data-wb-transition-speed-range min="200" max="1000" step="50" value="500" aria-label="遷移速度">',
+    `<input type="range" id="nyoze-web-book-transition-speed" data-wb-transition-speed-range min="200" max="1000" step="50" value="500" aria-label="${t('遷移速度')}">`,
     '<span class="nyoze-web-book-settings__value" data-wb-transition-speed-status aria-live="polite">500ms</span>',
     '</span>',
     '</div>',
     '</fieldset>',
     '<fieldset class="nyoze-web-book-settings__section">',
-    '<legend>ヘッダー</legend>',
+    `<legend>${t('ヘッダー')}</legend>`,
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">ヘッダー</span>',
-    '<button type="button" data-wb-header-enabled aria-pressed="true" aria-label="ヘッダーを表示">表示する</button>',
+    `<span class="nyoze-web-book-settings__label">${t('ヘッダー')}</span>`,
+    `<button type="button" data-wb-header-enabled aria-pressed="true" aria-label="${t('ヘッダーを表示')}">${t('表示する')}</button>`,
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-header-align">ヘッダー位置</label>',
-    '<select id="nyoze-web-book-header-align" data-wb-header-align aria-label="ヘッダー位置">',
-    '<option value="left" selected>左</option>',
-    '<option value="center">中央</option>',
-    '<option value="right">右</option>',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-header-align">${t('ヘッダー位置')}</label>`,
+    `<select id="nyoze-web-book-header-align" data-wb-header-align aria-label="${t('ヘッダー位置')}">`,
+    `<option value="left" selected>${t('左')}</option>`,
+    `<option value="center">${t('中央')}</option>`,
+    `<option value="right">${t('右')}</option>`,
     '</select>',
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">タイトル</span>',
-    '<button type="button" data-wb-header-show-title aria-pressed="true" aria-label="ヘッダーにタイトルを表示">表示する</button>',
+    `<span class="nyoze-web-book-settings__label">${t('タイトル')}</span>`,
+    `<button type="button" data-wb-header-show-title aria-pressed="true" aria-label="${t('ヘッダーにタイトルを表示')}">${t('表示する')}</button>`,
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">著者</span>',
-    '<button type="button" data-wb-header-show-author aria-pressed="false" aria-label="ヘッダーに著者を表示">表示する</button>',
+    `<span class="nyoze-web-book-settings__label">${t('著者')}</span>`,
+    `<button type="button" data-wb-header-show-author aria-pressed="false" aria-label="${t('ヘッダーに著者を表示')}">${t('表示する')}</button>`,
     '</div>',
     '</fieldset>',
     '<fieldset class="nyoze-web-book-settings__section">',
-    '<legend>フッター</legend>',
+    `<legend>${t('フッター')}</legend>`,
     '<div class="nyoze-web-book-settings__row">',
-    '<span class="nyoze-web-book-settings__label">フッター</span>',
-    '<button type="button" data-wb-footer-enabled aria-pressed="true" aria-label="フッターを表示">表示する</button>',
+    `<span class="nyoze-web-book-settings__label">${t('フッター')}</span>`,
+    `<button type="button" data-wb-footer-enabled aria-pressed="true" aria-label="${t('フッターを表示')}">${t('表示する')}</button>`,
     '</div>',
     '<div class="nyoze-web-book-settings__row">',
-    '<label class="nyoze-web-book-settings__label" for="nyoze-web-book-footer-align">フッター位置</label>',
-    '<select id="nyoze-web-book-footer-align" data-wb-footer-align aria-label="フッター位置">',
-    '<option value="left">左</option>',
-    '<option value="center">中央</option>',
-    '<option value="right" selected>右</option>',
+    `<label class="nyoze-web-book-settings__label" for="nyoze-web-book-footer-align">${t('フッター位置')}</label>`,
+    `<select id="nyoze-web-book-footer-align" data-wb-footer-align aria-label="${t('フッター位置')}">`,
+    `<option value="left">${t('左')}</option>`,
+    `<option value="center">${t('中央')}</option>`,
+    `<option value="right" selected>${t('右')}</option>`,
     '</select>',
     '</div>',
     '</fieldset>',
     '<div class="nyoze-web-book-settings__footer">',
-    '<button type="button" data-wb-reset>初期設定に戻す</button>',
+    `<button type="button" data-wb-reset>${t('初期設定に戻す')}</button>`,
     '</div>',
     '</div>',
   ].join('')
 }
 
 /** screen 専用 furniture。metadata は既存 pure export input から安全に静的 DOM へ埋め込む。 */
-function buildReaderFurniture(title: string, author: string): { header: string; footer: string } {
+function buildReaderFurniture(t: WebBookLabel, title: string, author: string): { header: string; footer: string } {
   const hasTitle = title.trim().length > 0
   const hasAuthor = author.trim().length > 0
   return {
@@ -295,7 +299,7 @@ function buildReaderFurniture(title: string, author: string): { header: string; 
     ].join('\n'),
     footer: [
       '<footer class="nyoze-web-book-reader-footer" data-wb-reader-footer>',
-      '<span data-wb-footer-pages role="status" aria-live="polite" aria-atomic="true" aria-label="現在のページ 1 / 1">1 / 1</span>',
+      `<span data-wb-footer-pages role="status" aria-live="polite" aria-atomic="true" aria-label="${t('現在のページ')} 1 / 1">1 / 1</span>`,
       '</footer>',
     ].join('\n'),
   }
@@ -328,6 +332,9 @@ export function exportWebBookFromDoc(
   const title = options?.title ?? ''
   const readerTitle = options?.documentInfo?.title?.trim() ? options.documentInfo.title : title
   const readerAuthor = options?.documentInfo?.author ?? ''
+  // 言語の tag として読めない値は、EPUB・PDF と同じく既定（日本語）として扱う。
+  const language = options?.language && EXPORT_LANGUAGE_TAG_PATTERN.test(options.language) ? options.language : DEFAULT_EXPORT_LANGUAGE
+  const t = resolveWebBookLabel(language)
   const authorPaletteSnapshot =
     options?.authorPaletteSnapshot === undefined
       ? undefined
@@ -352,6 +359,7 @@ export function exportWebBookFromDoc(
     chapterStartIndices: options?.chapterStartIndices,
     outlineChapters: options?.outlineChapters,
     autoTcy: autoTcySnapshot,
+    labels: { tableOfContentsTitle: t('目次') },
   })
 
   const readerCss = [
@@ -359,9 +367,9 @@ export function exportWebBookFromDoc(
     buildWebBookReaderCss({ verticalTitlePage: hasExplicitVerticalTitlePage(options) }),
     authorPaletteSnapshot ? buildWebBookAuthorPaletteCss(authorPaletteSnapshot) : '',
   ].filter(Boolean).join('\n\n')
-  const readerScript = buildWebBookReaderScript()
+  const readerScript = buildWebBookReaderScript(t)
   const chapterIsland = buildChapterTitlesIsland(options?.outlineChapters)
-  const readerFurniture = buildReaderFurniture(readerTitle, readerAuthor)
+  const readerFurniture = buildReaderFurniture(t, readerTitle, readerAuthor)
   const authorPaletteAttrs = authorPaletteSnapshot
     ? ` data-wb-author-palette="true" data-wb-author-page-color="${authorPaletteSnapshot.pageColor}" data-wb-author-text-color="${authorPaletteSnapshot.textColor}" data-wb-author-heading-color="${authorPaletteSnapshot.headingColor}"`
     : ''
@@ -377,7 +385,7 @@ export function exportWebBookFromDoc(
   // spliced in as-is, preserving any asset holes it contains.
   const prefix =
     '<!doctype html>\n' +
-    `<html lang="ja" class="nyoze-web-book" data-nyoze-web-book="" data-writing-mode="${writingMode}">\n` +
+    `<html lang="${language}" class="nyoze-web-book" data-nyoze-web-book="" data-writing-mode="${writingMode}">\n` +
     '<head>\n' +
     '<meta charset="utf-8">\n' +
     '<meta name="viewport" content="width=device-width, initial-scale=1">\n' +
@@ -385,10 +393,10 @@ export function exportWebBookFromDoc(
     `<style>\n${readerCss}\n</style>\n` +
     '</head>\n' +
     `<body${bodyAttrs}>\n` +
-    `${buildCompactChrome()}\n` +
-    `${buildSettingsPopover(hasAuthorPalette, headingFont)}\n` +
+    `${buildCompactChrome(t)}\n` +
+    `${buildSettingsPopover(t, hasAuthorPalette, headingFont)}\n` +
     '<div class="nyoze-web-book-backdrop" data-wb-backdrop aria-hidden="true" hidden></div>\n' +
-    '<aside id="nyoze-web-book-outline" class="nyoze-web-book-outline" role="dialog" aria-modal="true" aria-label="目次" tabindex="-1" hidden></aside>\n' +
+    `<aside id="nyoze-web-book-outline" class="nyoze-web-book-outline" role="dialog" aria-modal="true" aria-label="${t('目次')}" tabindex="-1" hidden></aside>\n` +
     '<main class="nyoze-web-book-main">\n' +
     '<div class="nyoze-web-book-paper-frame">\n' +
     `${readerFurniture.header}\n` +

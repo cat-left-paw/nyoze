@@ -16,6 +16,8 @@ export function toEpubOptions(selection: ExternalExportOptionsSelection, include
     blankPageMode: selection.epubBlankPageMode,
     hangingPunctuation: selection.publicationHangingPunctuation,
     lineBreak: selection.publicationLineBreak,
+    bodyFont: selection.epubBodyFont,
+    headingFont: selection.epubHeadingFont,
     pageBreakBeforeHeading: selection.pageBreakBeforeHeading,
     pageBreakBeforeHeadingMaxLevel: selection.pageBreakBeforeHeadingMaxLevel,
     includeDocumentInfo,

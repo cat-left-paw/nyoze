@@ -74,6 +74,7 @@ import { UI_THEME_VALUES } from "../../settings/themeUtils";
 import { isWindowsCompatibilitySectionVisible } from "../../settings/rendererAccessibilitySettings";
 import type { CaretColorMode } from "../../theme/caretColor";
 import { useFocusTrap } from "../hooks/useFocusTrap";
+import { currentUiMessage, fillUiText } from "../i18n/currentUiText";
 import { createUiTextGetter } from "../i18n/uiText";
 import type { InputMethodSettingView } from "../hooks/useInputMethodSetting";
 import { DisplayNumberSlider } from "./DisplayNumberSlider";
@@ -619,7 +620,7 @@ export function DisplaySettingsModal({
   const handleCheckForUpdate = useCallback(async () => {
     const api = window.nyozeBridge?.update;
     if (!api) {
-      setUpdateCheckResult("確認できませんでした");
+      setUpdateCheckResult(currentUiMessage("displaySettings.updateCheckFailed"));
       return;
     }
     setUpdateCheckLoading(true);
@@ -627,14 +628,14 @@ export function DisplaySettingsModal({
     try {
       const result = await api.checkForUpdate();
       if (!result.ok) {
-        setUpdateCheckResult("確認できませんでした");
+        setUpdateCheckResult(currentUiMessage("displaySettings.updateCheckFailed"));
       } else if (result.hasUpdate) {
-        setUpdateCheckResult("新しいバージョンがあります");
+        setUpdateCheckResult(currentUiMessage("displaySettings.updateAvailable"));
       } else {
-        setUpdateCheckResult("最新版です");
+        setUpdateCheckResult(currentUiMessage("displaySettings.updateLatest"));
       }
     } catch {
-      setUpdateCheckResult("確認できませんでした");
+      setUpdateCheckResult(currentUiMessage("displaySettings.updateCheckFailed"));
     } finally {
       setUpdateCheckLoading(false);
     }
@@ -1175,8 +1176,7 @@ export function DisplaySettingsModal({
                     <div className="system-font-list">
                       <div className="system-font-list-header">
                         <span>
-                          {t("displaySettings.systemFonts")}（{systemFonts.length}
-                          件）
+                          {t("displaySettings.systemFonts")}{fillUiText(t("displaySettings.systemFontCount"), { count: systemFonts.length })}
                         </span>
                         <button
                           type="button"
@@ -1953,7 +1953,7 @@ export function DisplaySettingsModal({
                           />
                           <span className="slider-value">
                             {appTitleCustomWidth}/{APP_TITLE_CUSTOM_MAX_LENGTH}
-                            （半角20/全角10目安）
+                            {t("displaySettings.appTitleWidthHint", "helper")}
                           </span>
                         </div>
                       </div>
@@ -2134,7 +2134,7 @@ export function DisplaySettingsModal({
                       {t("displaySettings.toolbarScale")}
                     </div>
                     <div className="setting-item-desc">
-                      トップバー内に収まる範囲で調整します
+                      {t("displaySettings.toolbarScaleDescription", "helper")}
                     </div>
                   </div>
                   <div className="setting-item-control">
@@ -2310,7 +2310,7 @@ export function DisplaySettingsModal({
                       {t("displaySettings.caretColor")}
                     </div>
                     <div className="setting-item-desc">
-                      カーソル（キャレット）の色を指定します
+                      {t("displaySettings.caretColorDescription", "helper")}
                     </div>
                   </div>
                   <div className="setting-item-control">
@@ -2859,7 +2859,7 @@ export function DisplaySettingsModal({
                       {t("displaySettings.support.bugReport")}
                     </div>
                     <div className="setting-item-desc">
-                      不具合報告フォームを開きます
+                      {t("displaySettings.support.bugReportDescription", "helper")}
                     </div>
                   </div>
                   <div className="setting-item-control">
@@ -2878,7 +2878,7 @@ export function DisplaySettingsModal({
                       {t("displaySettings.support.feedback")}
                     </div>
                     <div className="setting-item-desc">
-                      感想・要望のフィードバックフォームを開きます
+                      {t("displaySettings.support.feedbackDescription", "helper")}
                     </div>
                   </div>
                   <div className="setting-item-control">
@@ -2898,9 +2898,9 @@ export function DisplaySettingsModal({
                         {t("displaySettings.support.updateCheck")}
                       </div>
                       <div className="setting-item-desc">
-                        GitHub Releases の公開版を確認します
+                        {t("displaySettings.support.updateDescription", "helper")}
                         <br />
-                        ※主に GitHub zip 版など、Store 版以外の更新確認向けです
+                        {t("displaySettings.support.updateDescriptionNote", "helper")}
                       </div>
                     </div>
                     <div className="setting-item-control">
@@ -2927,9 +2927,9 @@ export function DisplaySettingsModal({
                       {t("displaySettings.support.repository")}
                     </div>
                     <div className="setting-item-desc">
-                      ソースコードと GitHub 配布ページを開きます
+                      {t("displaySettings.support.repositoryDescription", "helper")}
                       <br />
-                      ※Microsoft Store 版は Store アプリのライブラリから更新できます
+                      {t("displaySettings.support.repositoryDescriptionNote", "helper")}
                     </div>
                   </div>
                   <div className="setting-item-control">
@@ -2962,7 +2962,7 @@ export function DisplaySettingsModal({
               onClick={() => {
                 if (
                   window.confirm(
-                    "すべての表示設定を初期値に戻します。よろしいですか？",
+                    t("displaySettings.resetConfirm", "helper"),
                   )
                 ) {
                   onReset();

@@ -1,6 +1,6 @@
 import type { NyozeNotesStore } from './noteStore'
 
-/** hover preview に note データが無いときの既定文言。 */
+/** hover preview に note データが無いときの既定文言（UI が表示の言語の文字を渡さないとき）。 */
 export const NOTE_PREVIEW_FALLBACK = '付箋'
 
 /** hover preview 本文の最大行数。 */
@@ -18,12 +18,12 @@ export type NotePreviewInput = {
  * notes.json の title/text から hover preview 用の短い文字列を作る。
  * 改行は保持するが、行数・文字数で打ち切る。
  */
-export function formatNotePreviewText(input: NotePreviewInput): string {
+export function formatNotePreviewText(input: NotePreviewInput, fallback: string = NOTE_PREVIEW_FALLBACK): string {
   const trimmedTitle = input.title?.trim() ?? ''
   const text = input.text ?? ''
 
   if (trimmedTitle.length === 0 && text.trim().length === 0) {
-    return NOTE_PREVIEW_FALLBACK
+    return fallback
   }
 
   const lines: string[] = []
@@ -47,7 +47,7 @@ export function formatNotePreviewText(input: NotePreviewInput): string {
     result = result.slice(0, NOTE_PREVIEW_MAX_CHARS) + '…'
   }
 
-  return result.length > 0 ? result : NOTE_PREVIEW_FALLBACK
+  return result.length > 0 ? result : fallback
 }
 
 /**
@@ -56,11 +56,12 @@ export function formatNotePreviewText(input: NotePreviewInput): string {
 export function buildNoteAnchorPreviewMap(
   store: NyozeNotesStore,
   relativeFile: string,
+  fallback: string = NOTE_PREVIEW_FALLBACK,
 ): Record<string, string> {
   const map: Record<string, string> = {}
   for (const [id, note] of Object.entries(store.notes)) {
     if (note.file !== relativeFile) continue
-    map[id] = formatNotePreviewText({ title: note.title, text: note.text })
+    map[id] = formatNotePreviewText({ title: note.title, text: note.text }, fallback)
   }
   return map
 }

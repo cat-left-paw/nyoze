@@ -83,6 +83,8 @@ export const FRONT_COUNT_REUSABLE_KEYS: ReadonlySet<SelectionKey> = new Set<Sele
   "pdfManuscriptRunningHeadOnChapterStart",
   "webBookOutputProfile",
   "epubBlankPageMode",
+  "epubBodyFont",
+  "epubHeadingFont",
   "autoTcy",
   "tcyMinDigits",
   "tcyMaxDigits",

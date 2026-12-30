@@ -1,5 +1,6 @@
 import type { DocumentType } from "../../editor-core/io/frontmatterDocumentSettings";
 import type { UiLanguageMode } from "../../settings/types";
+import { fillUiText, readCurrentUiLanguageMode } from "../i18n/currentUiText";
 import { createUiTextGetter } from "../i18n/uiText";
 
 type DocumentTypeNoticeOptions = {
@@ -7,35 +8,21 @@ type DocumentTypeNoticeOptions = {
   dirty: boolean;
 };
 
-function formatDocumentTypeLabelFallback(type: DocumentType): string {
-  if (type === "novel") return "Fiction";
-  if (type === "article") return "Article / Document";
-  return "未設定";
-}
-
 export function formatDocumentTypeLabel(
   type: DocumentType,
-  mode?: UiLanguageMode,
+  mode: UiLanguageMode = "mixed",
 ): string {
-  if (!mode) return formatDocumentTypeLabelFallback(type);
   const t = createUiTextGetter(mode);
   if (type === "novel") return t("documentType.label.novel");
   if (type === "article") return t("documentType.label.article");
   return t("documentType.label.unset");
 }
 
-function formatDocumentTypeSublabelFallback(type: DocumentType): string {
-  // Document Type は文書の性格・改行スタイルを表す（表示方向ではない）。
-  if (type === "novel") return "小説・本文向けの文書スタイル";
-  if (type === "article") return "記事・文書向けの文書スタイル";
-  return "標準の執筆設定を使います";
-}
-
+/** Document Type は文書の性格・改行スタイルを表す（表示方向ではない）。 */
 export function formatDocumentTypeSublabel(
   type: DocumentType,
-  mode?: UiLanguageMode,
+  mode: UiLanguageMode = "mixed",
 ): string {
-  if (!mode) return formatDocumentTypeSublabelFallback(type);
   const t = createUiTextGetter(mode);
   if (type === "novel") return t("documentType.sublabel.novel", "helper");
   if (type === "article") return t("documentType.sublabel.article", "helper");
@@ -59,12 +46,7 @@ export function formatDocumentTypeHelpTooltip(mode: UiLanguageMode): string {
   ].join("\n\n");
 }
 
-function formatDocumentTypeOverrideHelpFallback(): string {
-  return "この文書は文書内の互換設定により、Document Type とは別の改行解釈が固定されています。必要なら Source Mode で互換設定を編集または削除してください。";
-}
-
-export function formatDocumentTypeOverrideHelp(mode?: UiLanguageMode): string {
-  if (!mode) return formatDocumentTypeOverrideHelpFallback();
+export function formatDocumentTypeOverrideHelp(mode: UiLanguageMode = "mixed"): string {
   return createUiTextGetter(mode)("documentType.overrideHelp", "helper");
 }
 
@@ -77,37 +59,43 @@ export function formatDocumentTypeHeaderTooltip(
   return createUiTextGetter(mode)("documentSettings.openPanel");
 }
 
-export function formatDocumentTypeConfirmTitle(type: DocumentType): string {
-  if (type === "article") return "記事・文書 に変更しますか？";
-  if (type === "novel") return "小説・本文 に変更しますか？";
-  return "未設定に変更しますか？";
+/** 変更の確認の題。`mode` を省くと、今の UI の言語（SMALL-FIXES3）。 */
+export function formatDocumentTypeConfirmTitle(
+  type: DocumentType,
+  mode: UiLanguageMode = readCurrentUiLanguageMode(),
+): string {
+  const t = createUiTextGetter(mode);
+  if (type === "article") return t("documentTypeChange.titleArticle");
+  if (type === "novel") return t("documentTypeChange.titleNovel");
+  return t("documentTypeChange.titleUnset");
 }
 
-export function formatDocumentTypeConfirmNote(type: DocumentType): string {
-  if (type === "article") {
-    return "記事・文書 に変更すると、段落の扱いが変わり、『空行区切り』で、一つの段落になります。Paragraph Plain の編集範囲と保存後の見た目が変わる可能性があります。変換は Undo で元に戻せます。";
-  }
-  if (type === null) {
-    return "未設定に変更すると、このタブの既定により段落のまとまり方が変わる場合があります。Paragraph Plain の編集範囲と保存後の見た目が変わる可能性があります。変換は Undo で元に戻せます。";
-  }
-  return "この変更により、段落のまとまり方が変わる場合があります。Paragraph Plain の編集範囲と保存後の見た目が変わる可能性があります。変換は Undo で元に戻せます。";
+export function formatDocumentTypeConfirmNote(
+  type: DocumentType,
+  mode: UiLanguageMode = readCurrentUiLanguageMode(),
+): string {
+  const t = createUiTextGetter(mode);
+  if (type === "article") return t("documentTypeChange.noteArticle", "helper");
+  if (type === null) return t("documentTypeChange.noteUnset", "helper");
+  return t("documentTypeChange.noteOther", "helper");
 }
 
 export function formatDocumentTypeNoticeMessage(
   type: DocumentType,
   options: DocumentTypeNoticeOptions,
+  mode: UiLanguageMode = readCurrentUiLanguageMode(),
 ): string {
+  const t = createUiTextGetter(mode);
   const subject =
     type === "article"
-      ? "記事・文書 向けの改行解釈"
+      ? t("documentTypeNotice.subjectArticle", "helper")
       : type === "novel"
-        ? "小説・本文 向けの改行解釈"
-        : "未設定文書の現在タブ既定の改行解釈";
-  if (options.changed) {
-    return `${subject}を適用しました。段落のまとまり方や Paragraph Plain の編集範囲が変わる場合があります。`;
-  }
-  if (options.dirty) {
-    return `${subject}を確認しました。未保存の変更があります。`;
-  }
-  return `${subject}を確認しました。`;
+        ? t("documentTypeNotice.subjectNovel", "helper")
+        : t("documentTypeNotice.subjectUnset", "helper");
+  const template = options.changed
+    ? t("documentTypeNotice.changed", "helper")
+    : options.dirty
+      ? t("documentTypeNotice.dirty", "helper")
+      : t("documentTypeNotice.same", "helper");
+  return fillUiText(template, { subject });
 }

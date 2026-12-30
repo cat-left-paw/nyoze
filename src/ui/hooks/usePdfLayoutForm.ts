@@ -35,6 +35,7 @@ import {
   pdfCompositionFormOf,
   pdfCompositionFromChoice,
   pdfCompositionPresets,
+  pdfCustomFontSizeStart,
   pdfManuscriptLineSpacingPatch,
   pdfOrientationPatch,
   pdfPaperSizePatch,
@@ -48,9 +49,6 @@ type Patch = Partial<ExternalExportOptionsSelection>
 
 /** 数字の欄。 */
 export type PdfLayoutDraftField = 'charsPerLine' | 'linesPerColumn' | 'fontSize'
-
-/** 文字の大きさを「指定する」にしたときの、計算の結果が無いときの値（pt）。 */
-const FALLBACK_FONT_SIZE_PT = 9
 
 export type PdfLayoutForm = {
   /** 計算に使う書字方向（main と同じ。分からなければ `null`）。 */
@@ -185,9 +183,8 @@ export function usePdfLayoutForm(input: {
       return
     }
     if (selection.pdfFontSize !== 'auto') return
-    // 「指定する」は、今の計算の結果の大きさから始める。
-    const start = preview && (preview.kind === 'ok' ? preview.layout.fontSizePt : preview.kind === 'layout-does-not-fit' ? preview.fontSizePt : null)
-    onChange({ pdfFontSize: start ?? FALLBACK_FONT_SIZE_PT })
+    // 「指定する」は、今の計算の結果の大きさから始める（指定できる範囲へ寄せる）。
+    onChange({ pdfFontSize: pdfCustomFontSizeStart(preview) })
   }
 
   return {

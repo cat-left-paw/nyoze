@@ -6,6 +6,7 @@ import type { EpubInvalidCharacterReport } from '../../../electron/publicationEx
 import type { PublicationEpubWarning } from '../../../electron/publicationEpubBuild'
 import type { UiTextKey } from '../i18n/uiTextRegistry'
 import type { BookExportConversionWarningDisplayItem } from './mapBookExportWarningsToDisplayItems'
+import { conversionWarningText } from './conversionWarningText'
 
 type TextGetter = (key: UiTextKey) => string
 
@@ -47,7 +48,7 @@ export function mapEpubWarningsToDisplayItems(
       }
     } else if (entry.source === 'html') {
       const warning = entry.warning
-      push(warning.code, warning.message, {
+      push(warning.code, conversionWarningText(warning.message), {
         nodeType: warning.nodeType, markType: warning.markType, directive: warning.directive,
       })
     } else if (entry.source === 'image') {

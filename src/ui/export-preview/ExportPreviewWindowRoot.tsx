@@ -54,6 +54,7 @@ import { useExportPreviewEpubExport } from './useExportPreviewEpubExport'
 import { useExportPreviewEpubSettings } from './useExportPreviewEpubSettings'
 import { useExportPreviewExport } from './useExportPreviewExport'
 import { useExportPreviewWebBookExport } from './useExportPreviewWebBookExport'
+import { useCurrentUiLanguageSync } from '../i18n/useCurrentUiText'
 import { useExportPreviewWebBookSettings } from './useExportPreviewWebBookSettings'
 import { useExportPreviewInspector } from './useExportPreviewInspector'
 import { useExportPreviewSettings } from './useExportPreviewSettings'
@@ -133,6 +134,8 @@ export function ExportPreviewWindowRoot() {
   const state = useExportPreviewState()
   const contentRef = useRef<HTMLDivElement | null>(null)
   const mode = state?.uiLanguageMode ?? 'mixed'
+  // 言語を props で受け取らない共有の画面（保存の失敗）のため。
+  useCurrentUiLanguageSync(mode)
   const t = useCallback((key: UiTextKey, variant?: UiTextVariant) => getUiText(mode, key, variant), [mode])
   const settings = useExportPreviewSettings(state)
   const exporter = useExportPreviewExport(state?.scope ?? null, t)

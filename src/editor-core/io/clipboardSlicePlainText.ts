@@ -1,5 +1,6 @@
 import type { Fragment, Node as PMNode, Slice } from '@tiptap/pm/model'
 import { keepPrecedingText, rubyNeedsDelimiter } from './fallbackEmphasis'
+import { hardBreakSource } from './hardBreakSource'
 import { SOURCE_SPELLING_MARK_NAME, writeSourceSpelling } from './sourceSpelling'
 
 /**
@@ -45,8 +46,10 @@ function serializeClipboardLeafishNode(node: PMNode): string {
 function serializeInlineFragmentForClipboard(fragment: Fragment, rawSpelling: boolean): string {
   let out = ''
   let precedingText = ''
-  fragment.forEach((child) => {
-    const text = serializeInlineNodeForClipboard(child, rawSpelling, precedingText)
+  fragment.forEach((child, _offset, index) => {
+    // 選んだ範囲の最後の改行は、`\` を書かない（貼った先で、改行の印でなく文字の `\` に見えるため）。
+    const endsWithMark = child.type.name === 'hardBreak' && index === fragment.childCount - 1 && hardBreakSource(child) === '\\'
+    const text = endsWithMark ? '\n' : serializeInlineNodeForClipboard(child, rawSpelling, precedingText)
     out += text
     precedingText = keepPrecedingText(precedingText, text)
   })
@@ -55,7 +58,7 @@ function serializeInlineFragmentForClipboard(fragment: Fragment, rawSpelling: bo
 
 /**
  * MD-ESCAPE-EXPLICIT1: `rawSpelling` が true（`text/markdown`）のとき、`sourceSpelling` mark のある文字を
- * 元の綴り（`\*` `&amp;`）で書く。false（`text/plain`）は文字そのまま。
+ * 元の綴り（`\*` `&amp;`）で書く。段落の中の改行も、元の書き方（行末の空白・`\`。LINEBREAK-SOURCE1）で書く。false（`text/plain`）は文字そのまま。
  */
 function serializeTextForClipboard(node: PMNode, rawSpelling: boolean): string {
   const text = node.text ?? ''
@@ -68,7 +71,7 @@ function serializeInlineNodeForClipboard(node: PMNode, rawSpelling: boolean, pre
   if (node.isText) return serializeTextForClipboard(node, rawSpelling)
   const encoded = encodeAozoraInlineNode(node, precedingText)
   if (encoded !== null) return encoded
-  if (node.type.name === 'hardBreak') return '\n'
+  if (node.type.name === 'hardBreak') return rawSpelling ? `${hardBreakSource(node)}\n` : '\n'
   if (node.type.name === 'html_inline_atom') return (node.attrs.raw as string) ?? ''
   if (node.type.name === 'noteAnchor') return ''
   if (node.content.size > 0) {

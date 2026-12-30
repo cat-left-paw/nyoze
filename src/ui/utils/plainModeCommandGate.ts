@@ -1,4 +1,6 @@
-import type { WritingMode } from '../../settings/types'
+import type { UiLanguageMode, WritingMode } from '../../settings/types'
+import { readCurrentUiLanguageMode } from '../i18n/currentUiText'
+import { getUiText } from '../i18n/uiText'
 
 export type PlainModeKind = 'paragraph-plain' | 'full-plain'
 
@@ -20,6 +22,8 @@ type ResolveFormattingButtonStateInput = {
   plainModeKind: PlainModeKind | null
   baseDisabled: boolean
   defaultTooltip: string
+  /** 使えないことの文の言語。 */
+  uiLanguageMode?: UiLanguageMode
 }
 
 export function resolvePlainModeKind({
@@ -31,28 +35,24 @@ export function resolvePlainModeKind({
   return null
 }
 
-export function getPlainFormattingUnavailableMessage(kind: PlainModeKind): string {
-  return kind === 'full-plain'
-    ? 'Source Mode 中は書式操作できません'
-    : 'Paragraph Plain 中は書式操作できません'
+/** 段落プレーン編集・Source Mode の間に使えないことの文。`mode` を省くと、今の UI の言語（描画の中では渡す）。 */
+export function getPlainFormattingUnavailableMessage(kind: PlainModeKind, mode: UiLanguageMode = readCurrentUiLanguageMode()): string {
+  return getUiText(mode, kind === 'full-plain' ? 'plainMode.formattingInSource' : 'plainMode.formattingInParagraph', 'helper')
 }
 
-export function getPlainContextMenuUnavailableMessage(kind: PlainModeKind): string {
-  return kind === 'full-plain'
-    ? 'Source Mode 中は editor context menu は使えません'
-    : 'Paragraph Plain 中は editor context menu は使えません'
+export function getPlainContextMenuUnavailableMessage(kind: PlainModeKind, mode: UiLanguageMode = readCurrentUiLanguageMode()): string {
+  return getUiText(mode, kind === 'full-plain' ? 'plainMode.contextMenuInSource' : 'plainMode.contextMenuInParagraph', 'helper')
 }
 
-export function getPlainShortcutUnavailableMessage(kind: PlainModeKind): string {
-  return kind === 'full-plain'
-    ? 'Source Mode 中は editor command shortcut は使えません'
-    : 'Paragraph Plain 中は editor command shortcut は使えません'
+export function getPlainShortcutUnavailableMessage(kind: PlainModeKind, mode: UiLanguageMode = readCurrentUiLanguageMode()): string {
+  return getUiText(mode, kind === 'full-plain' ? 'plainMode.shortcutInSource' : 'plainMode.shortcutInParagraph', 'helper')
 }
 
 export function resolveFormattingButtonState({
   plainModeKind,
   baseDisabled,
   defaultTooltip,
+  uiLanguageMode,
 }: ResolveFormattingButtonStateInput): {
   disabled: boolean
   ariaDisabled: boolean
@@ -68,7 +68,7 @@ export function resolveFormattingButtonState({
     }
   }
 
-  const message = getPlainFormattingUnavailableMessage(plainModeKind)
+  const message = getPlainFormattingUnavailableMessage(plainModeKind, uiLanguageMode)
   return {
     disabled: false,
     ariaDisabled: true,

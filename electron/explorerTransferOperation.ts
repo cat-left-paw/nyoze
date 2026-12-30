@@ -42,6 +42,7 @@ import {
 } from "./bookManifestV3Store";
 import { readNotesStore, relocateNoteFileInProject } from "./noteStore";
 import { moveFileWithOverwriteRollback } from "./destructiveFileOps";
+import { isSameEntryRename } from "./workspaceEntryRename";
 import { toProjectRelativeFilePath, noteFilePathComparisonKey } from "../src/project/notePath";
 import {
   isPathRegisteredInBookManifestV3,
@@ -229,16 +230,25 @@ export async function runExplorerTransferOperation(
     return { ok: true, notesChanged: false, manifestChanged: false };
   }
 
+  // RENAME-CASE1: 大文字と小文字だけを変える改名。destination は元の項目そのものなので「既存」に数えない。
+  const sameEntry = await isSameEntryRename(sourceReal, destReal);
   // destination の既存判定（overwrite / rollback 戦略に使う）。
   let destinationPreExisted: boolean;
   try {
-    destinationPreExisted = fs.existsSync(destReal);
+    destinationPreExisted = !sameEntry && fs.existsSync(destReal);
   } catch {
     destinationPreExisted = false;
   }
   if (destinationPreExisted && !request.overwrite) {
     return { ok: false, reason: "file-operation-failed" };
   }
+
+  const movePhysically = (): Promise<boolean> =>
+    sameEntry
+      ? fs.promises.rename(sourceReal, destReal).then(() => true, () => false)
+      : moveFileWithOverwriteRollback(sourceReal, destReal, request.overwrite, {
+          createBackupBeforeOverwrite: deps.createBackupBeforeOverwrite,
+        });
 
   // Project 所属を解決（source は移動前、dest は親フォルダ経由）。
   const sourceProject = resolveProjectRootWithFs(sourceReal, boundary.getWorkspaceRoot());
@@ -258,12 +268,7 @@ export async function runExplorerTransferOperation(
       }
     }
     // 未登録かつ付箋なしのファイルは物理移動だけ行う（既存挙動の維持）。
-    const moved = await moveFileWithOverwriteRollback(
-      sourceReal,
-      destReal,
-      request.overwrite,
-      { createBackupBeforeOverwrite: deps.createBackupBeforeOverwrite },
-    );
+    const moved = await movePhysically();
     return moved
       ? { ok: true, notesChanged: false, manifestChanged: false }
       : { ok: false, reason: "file-operation-failed" };
@@ -272,12 +277,7 @@ export async function runExplorerTransferOperation(
   // ここから先は同一 Project 内（sourceRoot === destRoot）。null 同士（どちらも project 外）は
   // 物理移動だけ行う。
   if (sourceRoot === null) {
-    const moved = await moveFileWithOverwriteRollback(
-      sourceReal,
-      destReal,
-      request.overwrite,
-      { createBackupBeforeOverwrite: deps.createBackupBeforeOverwrite },
-    );
+    const moved = await movePhysically();
     return moved
       ? { ok: true, notesChanged: false, manifestChanged: false }
       : { ok: false, reason: "file-operation-failed" };
@@ -288,12 +288,7 @@ export async function runExplorerTransferOperation(
   const toRelative = toProjectRelativeFilePath(projectRoot, destReal);
   if (fromRelative === null || toRelative === null) {
     // project 相対へ落とせない（防御的）。metadata 追従できないので物理移動だけ。
-    const moved = await moveFileWithOverwriteRollback(
-      sourceReal,
-      destReal,
-      request.overwrite,
-      { createBackupBeforeOverwrite: deps.createBackupBeforeOverwrite },
-    );
+    const moved = await movePhysically();
     return moved
       ? { ok: true, notesChanged: false, manifestChanged: false }
       : { ok: false, reason: "file-operation-failed" };
@@ -347,12 +342,7 @@ export async function runExplorerTransferOperation(
   }
 
   // --- 物理移動 ---（ここまでで destinationPreExisted=false が保証され、物理 rollback は安全）
-  const moved = await moveFileWithOverwriteRollback(
-    sourceReal,
-    destReal,
-    request.overwrite,
-    { createBackupBeforeOverwrite: deps.createBackupBeforeOverwrite },
-  );
+  const moved = await movePhysically();
   if (!moved) {
     return { ok: false, reason: "file-operation-failed" };
   }

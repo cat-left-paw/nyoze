@@ -1,6 +1,6 @@
 import type { EditorView } from '@tiptap/pm/view'
 import type { NoteColorId } from '../../project/noteColor'
-import { NOTE_PREVIEW_FALLBACK } from '../../project/notePreview'
+import { readEditorMarkText } from '../editorMarkText'
 
 export type NoteAnchorPreviewController = {
   setNoteAnchorPreviews: (previews: Record<string, string>) => void
@@ -16,7 +16,7 @@ export type NoteAnchorPreviewController = {
 export function applyNoteAnchorPreviewsToDom(
   root: ParentNode,
   previews: Readonly<Record<string, string>>,
-  fallback: string = NOTE_PREVIEW_FALLBACK,
+  fallback: string = readEditorMarkText().note,
 ): void {
   const markers = root.querySelectorAll('.note-anchor[data-note-anchor-id]')
   for (const marker of markers) {

@@ -298,7 +298,7 @@ export function usePageViewerLauncher({
     if (!bridge) return
     flushDeferredUiSync?.('page-viewer-open')
     onRecoveryOutput?.('viewer')
-    const markdown = coreRef.current?.peekMarkdown()
+    const markdown = coreRef.current?.peekMarkdownForPageViewer()
     if (markdown === undefined) return
 
     const appearance = buildPageViewerAppearanceSnapshot({

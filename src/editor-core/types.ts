@@ -1,6 +1,8 @@
 import type { SpecialInlineAdjacentPmInspection } from './features/specialInlineBoundaryDiagnostics'
 import type { NoteColorId } from '../project/noteColor'
 import type { DirectiveDescriptor, IndentStepDirection } from './io/customBlockDirective'
+import type { LineEndSpacesMode } from './io/lineEndSpaces'
+import type { LineEndSpacesResult } from './features/lineEndSpacesCommand'
 import type {
   EditMenuCommandResult,
   EditMenuOperation,
@@ -239,6 +241,8 @@ export interface EditorCoreHandle {
    * 'applied' = 置き換えた / 'nothing' = 反映するものがない（transaction は出さない）/ 'unavailable' = 使えない場面（変換中・Paragraph Plain・Source Mode など）。
    */
   reparseCurrentParagraph(): 'applied' | 'nothing' | 'unavailable'
+  /** LINE-END-SPACES1: 文書全体の行末の半角空白を足す・消す（1 つの Undo の単位）。`lines` は変えた行の数。 */
+  convertLineEndSpaces(mode: LineEndSpacesMode): LineEndSpacesResult
 
   /** Canonical token of the directive enclosing the current selection, or null. */
   getCustomBlockDirectiveToken(): string | null
@@ -453,6 +457,8 @@ export interface EditorCoreHandle {
 
   /** Read current editor content as Markdown without emitting save logs */
   peekMarkdown(): string
+  /** ページビューアへ渡す文字列。ページビューアは 1 行ずつ読むので、互換の改行モードの文書だけ、そのための書き方にする。 */
+  peekMarkdownForPageViewer(): string
   getMarkdownVersion(): object
   readPendingParagraphText(): string | null
   readRetainedInputText(): string | null
@@ -645,6 +651,8 @@ export interface EditorCoreHandle {
    */
   focusCurrentEditingOwner(
     handoffFrom?: import('./features/editingFocusOwnerRestore').EditingFocusVacancyNode,
+    /** `keepScroll`: caret の見える所まで scroll しない（EDITOR-TAB-SWITCH-FOCUS1）。 */
+    options?: { keepScroll?: boolean },
   ): 'host-editor' | 'skipped'
   /**
    * 検索 close 後の focus 復帰（host editor。PIS では入力面）。後着 epoch は古い request を skip する。

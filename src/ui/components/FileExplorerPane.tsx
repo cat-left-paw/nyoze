@@ -764,7 +764,7 @@ export function FileExplorerPane({
               type="button"
               className="file-explorer-error-dismiss"
               onClick={onDismissError}
-              aria-label="エラーを閉じる"
+              aria-label={t('explorer.dismissError')}
             >
               ×
             </button>

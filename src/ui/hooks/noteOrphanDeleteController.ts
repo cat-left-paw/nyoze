@@ -1,26 +1,12 @@
 import type { NyozeNote, NyozeNotesStore } from '../../project/noteStore'
 import type { NoteAnchorProjectBridge } from './noteAnchorInsertController'
-import {
-  NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE,
-  NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE,
-  NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE,
-  NOTE_ANCHOR_UNSAVED_FILE_MESSAGE,
-} from './noteAnchorInsertController'
 import { getPlainFormattingUnavailableMessage, type PlainModeKind } from '../utils/plainModeCommandGate'
+import { currentUiMessage } from '../i18n/currentUiText'
 
 /**
  * orphan note（本文 marker なし open note）の整理。
  * notes.json の status を deleted にする soft delete のみ。本文 PM doc / Markdown には触れない。
  */
-
-export const NOTE_ORPHAN_DELETE_WRITE_ERROR_MESSAGE =
-  '付箋データ (notes.json) を保存できませんでした。付箋データは変更していません。'
-
-export const NOTE_ORPHAN_DELETE_NOT_FOUND_MESSAGE =
-  '削除対象の付箋が見つかりません。'
-
-export const NOTE_ORPHAN_DELETE_HAS_MARKER_MESSAGE =
-  '本文中にマーカーがある付箋は、この操作では削除できません。'
 
 export type NoteOrphanDeleteDeps = {
   getActiveFilePath: () => string | null
@@ -65,7 +51,7 @@ export async function prepareOrphanNoteDelete(
   deps: NoteOrphanDeleteDeps,
 ): Promise<NoteOrphanDeletePrepareResult> {
   if (deps.isInternalDoc()) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
   const plainModeKind = deps.getPlainModeKind()
   if (plainModeKind !== null) {
@@ -73,21 +59,21 @@ export async function prepareOrphanNoteDelete(
   }
   const activeFilePath = deps.getActiveFilePath()
   if (!activeFilePath) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_UNSAVED_FILE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unsavedFile') }
   }
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const resolved = await bridge.resolveForFile(activeFilePath)
   if (!resolved.ok || resolved.project === null) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOT_IN_PROJECT_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.notInProject') }
   }
 
   const notes = await bridge.readNotes(activeFilePath)
   if (!notes.ok) {
-    return { kind: 'blocked', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'blocked', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   return { kind: 'ready', activeFilePath }
@@ -101,33 +87,33 @@ export async function commitOrphanNoteDelete(
   },
 ): Promise<NoteOrphanDeleteCommitResult> {
   if (deps.getAnchoredNoteIds().has(options.id)) {
-    return { kind: 'failed', message: NOTE_ORPHAN_DELETE_HAS_MARKER_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.orphanHasMarker') }
   }
 
   const bridge = deps.getBridge()
   if (!bridge) {
-    return { kind: 'failed', message: NOTE_ANCHOR_BRIDGE_UNAVAILABLE_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.unavailable') }
   }
 
   const notes = await bridge.readNotes(options.activeFilePath)
   if (!notes.ok) {
-    return { kind: 'failed', message: NOTE_ANCHOR_NOTES_READ_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.storeReadError') }
   }
 
   const existing: NyozeNote | undefined = notes.store.notes[options.id]
   if (!existing || existing.status !== 'open') {
-    return { kind: 'failed', message: NOTE_ORPHAN_DELETE_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.deleteNotFound') }
   }
 
   const now = new Date().toISOString()
   const store = buildOrphanNoteSoftDeleteStore(notes.store, options.id, now)
   if (!store) {
-    return { kind: 'failed', message: NOTE_ORPHAN_DELETE_NOT_FOUND_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.deleteNotFound') }
   }
 
   const written = await bridge.writeNotes(options.activeFilePath, store)
   if (!written.ok) {
-    return { kind: 'failed', message: NOTE_ORPHAN_DELETE_WRITE_ERROR_MESSAGE }
+    return { kind: 'failed', message: currentUiMessage('noteMessage.writeError') }
   }
 
   return { kind: 'deleted', id: options.id }

@@ -981,6 +981,7 @@ export function saveDisableRendererAccessibilityOnWindows(value: boolean): void 
 const bridge = () => (window as any).nyozeBridge?.settings as {
   read: () => Promise<Record<string, unknown> | null>
   write: (data: Record<string, unknown>) => Promise<boolean>
+  patch: (data: Record<string, unknown>) => Promise<boolean>
 } | undefined
 
 let settingsJsonCache: SettingsJson | null = null
@@ -1038,9 +1039,8 @@ export async function loadSettingsJson(): Promise<SettingsJson> {
   return (await loadSettingsJsonWithStatus()).settings
 }
 
-export async function saveSettingsJson(settings: SettingsJson): Promise<void> {
-  settingsJsonCache = settings
-  // Always mirror to localStorage as fallback
+/** localStorage の写し（`settings.json` を読めないときの控え）。渡した項目だけを書く。 */
+function mirrorSettingsToLocalStorage(settings: Partial<SettingsJson>): void {
   try {
     if (settings.registeredFonts !== undefined) {
       saveRegisteredFonts(settings.registeredFonts)
@@ -1085,18 +1085,29 @@ export async function saveSettingsJson(settings: SettingsJson): Promise<void> {
   } catch {
     // ignore localStorage errors
   }
-  // Primary: write to settings.json via IPC
+}
+
+/** `settings.json` へ書く。失敗しても動きは止めない。 */
+async function sendSettingsToMain(send: () => Promise<boolean> | undefined): Promise<void> {
   try {
-    const api = bridge()
-    if (api) {
-      const ok = await api.write(settings as Record<string, unknown>)
-      if (!ok) console.warn('settings.json write returned false')
-    }
+    const ok = await send()
+    if (ok === false) console.warn('settings.json write returned false')
   } catch (err) {
     console.warn('settings.json write failed:', err)
   }
 }
 
+/** 全体を置き換える。最初の起動の移行（`settings.json` がまだ無いとき）だけに使う。ふだんは `patchSettingsJson`。 */
+export async function saveSettingsJson(settings: SettingsJson): Promise<void> {
+  settingsJsonCache = settings
+  mirrorSettingsToLocalStorage(settings)
+  await sendSettingsToMain(() => bridge()?.write(settings as Record<string, unknown>))
+}
+
+/**
+ * 変えた項目だけを main へ送る（SETTINGS-PATCH1）。この窓の覚え（`settingsJsonCache`）には、ほかの窓が変えた項目の
+ * 新しい値が無いので、覚えから作った全体を送らない。最新の全体は main（`electron/settingsJsonStore.ts`）が持つ。
+ */
 export async function patchSettingsJson(patch: Partial<SettingsJson>): Promise<void> {
   settingsJsonWriteQueue = settingsJsonWriteQueue
     .then(async () => {
@@ -1105,13 +1116,13 @@ export async function patchSettingsJson(patch: Partial<SettingsJson>): Promise<v
         console.warn('patchSettingsJson skipped: current settings unavailable')
         return
       }
-      // RETIRE1: mount時に別settingのwriteが先行してもlegacy opt-inを
-      // 落とさず移行し、成功したwriteには旧keyを残さない。
-      const merged = migrateExperimentalLocalImeSettingForWrite({
+      // RETIRE1: 旧いkeyのopt-inを落とさず移行し、旧keyを残さない（書く中身はmainが同じ移行をする）。
+      settingsJsonCache = migrateExperimentalLocalImeSettingForWrite({
         ...current,
         ...patch,
       })
-      await saveSettingsJson(merged)
+      mirrorSettingsToLocalStorage(patch)
+      await sendSettingsToMain(() => bridge()?.patch(patch as Record<string, unknown>))
     })
     .catch((err) => {
       console.warn('patchSettingsJson queue failed:', err)

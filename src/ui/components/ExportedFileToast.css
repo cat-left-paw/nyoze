@@ -1,0 +1,57 @@
+/* 右上の知らせは、重ねずに上から並べる（書き出しの知らせは長く出るので、ほかの知らせがボタンを隠していた）。 */
+.app-global-toast-stack {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2400;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.app-global-toast-stack > .app-global-toast {
+  position: static;
+}
+
+/* EXPORT-OPEN-FILE1: 書き出しができた知らせのボタン（枠・色は `.app-global-toast` のまま）。 */
+.exported-file-toast {
+  flex-wrap: wrap;
+}
+
+/* 文と「×」が 1 行目、ボタンは 2 行目の右。 */
+.exported-file-toast .app-global-toast-message {
+  flex-basis: 220px;
+}
+
+.exported-file-toast .app-global-toast-close {
+  order: 1;
+}
+
+.exported-file-toast-actions {
+  order: 2;
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.exported-file-toast-actions .exported-file-problem {
+  margin-right: auto;
+}
+
+.exported-file-toast-actions button {
+  padding: 3px 11px;
+  border: 1px solid rgba(255, 255, 255, 0.36);
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.exported-file-toast-actions button:hover {
+  background: rgba(255, 255, 255, 0.14);
+}

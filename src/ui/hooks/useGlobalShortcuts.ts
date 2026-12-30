@@ -89,6 +89,8 @@ export function useGlobalShortcuts({
       ) {
         return
       }
+      // SMALL-FIXES1: Cmd と Ctrl の両方を押す組は、OS とメニュー（Mac の Ctrl+Cmd+F = 全画面）のもの。Nyoze のキーには無い。
+      if (e.metaKey && e.ctrlKey) return
       const mod = e.metaKey || e.ctrlKey
       const shift = e.shiftKey
       const alt = e.altKey

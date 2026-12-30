@@ -19,6 +19,9 @@
  *   新しい attempt を壊さない（stale intent を残さない）。
  */
 
+import type { UiLanguageMode } from "../src/settings/types";
+import { getUiText, type UiTextKey } from "../src/ui/i18n/uiText";
+
 export type AppQuitIntentState =
   | { readonly kind: "idle" }
   /** 明示 quit を受け取り、dirty guard の結論待ち。 */
@@ -165,7 +168,7 @@ export type DirtyCloseDialogCopy = {
 /**
  * intent・platform 別の dialog 文言と並び。
  *
- * `title` は intent / platform によらず同一に保つ（既存の E2E dialog 差し替え helper と
+ * `title` は intent / platform によらず同一に保つ（言語ごとに 1 つ。SMALL-FIXES3）（既存の E2E dialog 差し替え helper と
  * main 側 dialog の識別子を安定させるため）。button の意味は `buttonIndex` の index が
  * 正本で、文字列一致で判定しない。
  *
@@ -177,23 +180,26 @@ export type DirtyCloseDialogCopy = {
 export function buildDirtyCloseDialogCopy(
   intent: DirtyCloseIntent,
   platform: NodeJS.Platform,
+  uiLanguageMode: UiLanguageMode = "ja",
 ): DirtyCloseDialogCopy {
   const buttonIndex = resolveDirtyCloseDialogButtonIndex(platform);
+  // 失うものを決める確認なので、混在の表示では全部を日本語で出す（`exportCloseGuard.ts` の確認と同じ）。
+  const text = (key: UiTextKey) => getUiText(uiLanguageMode, key, "body");
   const labels =
     intent === "app-quit"
-      ? { cancel: "キャンセル", save: "保存して終了", discard: "破棄して終了" }
-      : { cancel: "キャンセル", save: "保存して閉じる", discard: "破棄して閉じる" };
+      ? { cancel: text("common.cancel"), save: text("dirtyClose.saveAndQuit"), discard: text("dirtyClose.discardAndQuit") }
+      : { cancel: text("common.cancel"), save: text("dirtyClose.saveAndClose"), discard: text("dirtyClose.discardAndClose") };
   const buttons: string[] = [];
   buttons[buttonIndex.cancel] = labels.cancel;
   buttons[buttonIndex.save] = labels.save;
   buttons[buttonIndex.discard] = labels.discard;
   return {
-    title: "未保存の変更があります",
+    title: text("dirtyClose.title"),
     message:
       intent === "app-quit"
-        ? "未保存の変更があります。終了しますか？"
-        : "未保存の変更があります。ウインドウを閉じますか？",
-    detail: "保存していない内容は失われます。",
+        ? text("dirtyClose.quitMessage")
+        : text("dirtyClose.closeMessage"),
+    detail: text("dirtyClose.detail"),
     buttons,
     defaultId: buttonIndex.cancel,
     cancelId: buttonIndex.cancel,

@@ -1,6 +1,7 @@
 import { useRef } from 'react'
 import type { RefObject } from 'react'
 import { useFocusTrap } from '../hooks/useFocusTrap'
+import { useCurrentUiText } from '../i18n/useCurrentUiText'
 
 export type PromptModalState = {
   title: string
@@ -62,6 +63,7 @@ export function PromptModal({
   onImageAltChange,
   onImageTitleChange,
 }: PromptModalProps) {
+  const t = useCurrentUiText()
   const overlayRef = useRef<HTMLDivElement>(null)
   useFocusTrap(overlayRef, promptModal !== null)
 
@@ -82,7 +84,7 @@ export function PromptModal({
             <label className='prompt-title'>{promptModal.title}</label>
             <div className='prompt-image-fields'>
               <label className='prompt-field-label'>
-                パス (src)
+                {t('prompt.imageSrc')}
                 <input
                   ref={promptInputRef}
                   className='prompt-input'
@@ -96,7 +98,7 @@ export function PromptModal({
                 />
               </label>
               <label className='prompt-field-label'>
-                代替テキスト (alt)
+                {t('prompt.imageAlt')}
                 <input
                   className='prompt-input'
                   value={imageAlt}
@@ -104,11 +106,11 @@ export function PromptModal({
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') onPromptCancel()
                   }}
-                  placeholder='画像の説明'
+                  placeholder={t('prompt.imageAltPlaceholder')}
                 />
               </label>
               <label className='prompt-field-label'>
-                タイトル (任意)
+                {t('prompt.imageCaption')}
                 <input
                   className='prompt-input'
                   value={imageTitle}
@@ -116,7 +118,7 @@ export function PromptModal({
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') onPromptCancel()
                   }}
-                  placeholder='ツールチップ'
+                  placeholder={t('prompt.imageCaptionPlaceholder')}
                 />
               </label>
             </div>
@@ -129,14 +131,14 @@ export function PromptModal({
                 className={`ruby-bouten-tab${rubyBoutenTab === 'ruby' ? ' active' : ''}`}
                 onClick={() => onRubyBoutenTabChange('ruby')}
               >
-                ルビ
+                {t('prompt.ruby')}
               </button>
               <button
                 type='button'
                 className={`ruby-bouten-tab${rubyBoutenTab === 'bouten' ? ' active' : ''}`}
                 onClick={() => onRubyBoutenTabChange('bouten')}
               >
-                傍点
+                {t('prompt.bouten')}
               </button>
             </div>
             <div className='ruby-bouten-target'>{promptModal.title}</div>
@@ -150,7 +152,7 @@ export function PromptModal({
                   onKeyDown={(e) => {
                     if (e.key === 'Escape') onPromptCancel()
                   }}
-                  placeholder='ルビを入力'
+                  placeholder={t('prompt.rubyPlaceholder')}
                   autoFocus
                 />
               ) : (
@@ -172,21 +174,21 @@ export function PromptModal({
                       className='prompt-input'
                       value={customBoutenInput}
                       onChange={(e) => onCustomBoutenInputChange(e.target.value)}
-                      placeholder='任意の傍点文字を1文字入力'
+                      placeholder={t('prompt.customBoutenPlaceholder')}
                     />
                     <button type='button' onClick={onAddCustomBoutenChar}>
-                      追加
+                      {t('prompt.addBouten')}
                     </button>
                     <button
                       type='button'
                       onClick={onRemoveSelectedCustomBoutenChar}
                       disabled={!customBoutenChars.includes(boutenValue)}
                     >
-                      選択を削除
+                      {t('prompt.removeBouten')}
                     </button>
                   </div>
                   <div className='prompt-note'>
-                    候補はローカル保存されます
+                    {t('prompt.boutenNote', 'helper')}
                   </div>
                 </>
               )}
@@ -209,7 +211,7 @@ export function PromptModal({
         )}
         <div className='prompt-buttons'>
           <button type='button' onClick={onPromptCancel}>
-            キャンセル
+            {t('common.cancel')}
           </button>
           <button type='submit'>OK</button>
         </div>

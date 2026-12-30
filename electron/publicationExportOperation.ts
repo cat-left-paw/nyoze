@@ -29,6 +29,7 @@ import type { PublicationPackageOptions } from "../src/editor-core/export/public
 import type { PublicationTypography } from "../src/editor-core/export/publicationTypography";
 import { parsePublicationTypography } from "./publicationTypographyValidation";
 import type { EpubBlankPageMode } from "../src/editor-core/export/epubBlankPageMode";
+import { applyEpubFonts } from "../src/editor-core/export/epubFonts";
 import type { SingleDocumentExportRequest } from "../src/editor-core/export/singleDocumentExportRequest";
 import {
   normalizeWebBookAutoTcySnapshot,
@@ -81,6 +82,7 @@ import {
   type SingleDocumentExportRequestRefusal,
 } from "./singleDocumentExportRequestValidation";
 import type { ResolveWebBookAssetOriginContext } from "./webBookAssetResolution";
+import { currentUiMessage } from "../src/ui/i18n/currentUiText";
 
 function parseAutoTcySnapshot(raw: unknown): WebBookAutoTcySnapshot | null {
   try {
@@ -320,13 +322,13 @@ export function documentEpubBuildParts(
   payload: DocumentPublicationExportPayload,
   resolveAssetOrigin: ResolveWebBookAssetOriginContext,
 ): EpubBuildParts {
-  const { blankPageMode, hangingPunctuation, lineBreak, ...epubOptions } = payload.options;
+  const { blankPageMode, hangingPunctuation, lineBreak, bodyFont, headingFont, ...epubOptions } = payload.options;
   return {
     source: buildSingleDocumentExportSource(payload.request),
     options: toPackageOptions(epubOptions, payload.autoTcySnapshot),
     blankPageMode,
     typesetting: resolveExportTypesetting({ hangingPunctuation, lineBreak }),
-    typography: payload.typography,
+    typography: applyEpubFonts(payload.typography, { bodyFont, headingFont }),
     resolveAssetOrigin,
   };
 }
@@ -342,7 +344,7 @@ export function bookEpubBuildParts(input: {
   options: BookEpubExportRequest["options"];
 }): EpubBuildParts & { coverToken: string | null } {
   const { epub, autoTcySnapshot } = input.options;
-  const { writingMode, coverToken, blankPageMode, typography, hangingPunctuation, lineBreak, ...epubOptions } = epub;
+  const { writingMode, coverToken, blankPageMode, typography, hangingPunctuation, lineBreak, bodyFont, headingFont, ...epubOptions } = epub;
   const source = buildBookExportSource({
     book: input.book,
     chapters: input.chapters,
@@ -358,7 +360,7 @@ export function bookEpubBuildParts(input: {
     blankPageMode,
     typesetting: resolveExportTypesetting({ hangingPunctuation, lineBreak }),
     coverToken,
-    typography,
+    typography: applyEpubFonts(typography, { bodyFont, headingFont }),
     resolveAssetOrigin: createBookChapterAssetOriginResolver(input.projectRoot, input.chapters),
   };
 }
@@ -454,8 +456,6 @@ export type DocumentPublicationExportIpcResult =
       invalidCharacters?: readonly EpubInvalidCharacterReport[];
     };
 
-const VALIDATION_ERROR_MESSAGE = "書き出し情報が不正です。";
-
 /**
  * 単体の文書を書き出す。EPUB はここで、PDF（`format: 'pdf'`）は `runDocumentPdfExportOperation` で書き出す。
  * 結果は要求の形式の形（EPUB は `{ saved }`、PDF は `{ kind }`）。PDF の deps が無ければ、PDF は内部の誤り。
@@ -469,12 +469,12 @@ export async function runDocumentPublicationExportOperation(
   const parsed = parseDocumentPublicationExportPayload(rawPayload);
   if (!parsed.ok) {
     if (peekDocumentPublicationExportFormat(rawPayload) === "pdf") {
-      return { kind: "validation-failed", errorMessage: VALIDATION_ERROR_MESSAGE, validationReason: parsed.reason };
+      return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidRequest"), validationReason: parsed.reason };
     }
     return {
       saved: false,
       errorKind: "validation",
-      errorMessage: VALIDATION_ERROR_MESSAGE,
+      errorMessage: currentUiMessage("exportError.invalidRequest"),
       validationReason: parsed.reason,
     };
   }
@@ -579,7 +579,7 @@ export async function runBookEpubExportOperation(
   request: BookEpubExportRequest,
 ): Promise<BookEpubExportIpcResult> {
   const realPath = resolveBoundedDocumentPath(boundary, rawFilePath);
-  if (!realPath) return { kind: "validation-failed", errorMessage: "書き出し元のファイルパスが不正です。" };
+  if (!realPath) return { kind: "validation-failed", errorMessage: currentUiMessage("exportError.invalidSourcePath") };
   const project = resolveProjectRootWithFs(realPath, boundary.getWorkspaceRoot());
   if (!project) return { kind: "not-in-project" };
 
